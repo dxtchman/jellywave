@@ -14,14 +14,13 @@ jobs:
         shell: bash {0}
         run: |
           note() { m=$(printf '%s' "$2" | head -c 60000 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g'); echo "::warning title=$1::$m"; }
-          meta=$(curl -sL https://repo1.maven.org/maven2/com/k2fsa/sherpa/onnx/sherpa-onnx-android/maven-metadata.xml)
-          note meta "$meta"
-          ver=$(echo "$meta" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p' | head -1)
-          [ -z "$ver" ] && ver=$(echo "$meta" | sed -n 's:.*<latest>\(.*\)</latest>.*:\1:p' | head -1)
-          base="https://repo1.maven.org/maven2/com/k2fsa/sherpa/onnx/sherpa-onnx-android/$ver"
-          curl -sL -o lib.aar "$base/sherpa-onnx-android-$ver.aar"
-          pom=$(curl -sL "$base/sherpa-onnx-android-$ver.pom")
-          note pom "$pom"
+          rel=$(curl -sL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/latest)
+          ver=$(echo "$rel" | python3 -c 'import sys,json; print(json.load(sys.stdin)["tag_name"])')
+          aars=$(echo "$rel" | python3 -c 'import sys,json; print("\n".join(a["name"]+" "+a["browser_download_url"]+" "+str(a["size"]) for a in json.load(sys.stdin)["assets"] if a["name"].endswith(".aar") or "android" in a["name"].lower()))')
+          note assets "$ver"$'\n'"$aars"
+          url=$(echo "$aars" | grep -E '\.aar ' | grep -viE 'rknn|qnn|static|java' | head -1 | cut -d' ' -f2)
+          note picked "$url"
+          curl -sL -o lib.aar "$url"
           mkdir x; cd x; unzip -q ../lib.aar 2>&1
           note files "$(find . -maxdepth 3 | head -60)"
           mkdir c; cd c; unzip -q ../classes.jar 2>&1
