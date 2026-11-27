@@ -1,0 +1,34 @@
+name: Probe sherpa-onnx
+on:
+  push:
+    branches: [probe]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Inspect
+        shell: bash
+        run: |
+          set -x
+          meta=$(curl -sL https://repo1.maven.org/maven2/com/k2fsa/sherpa/onnx/sherpa-onnx-android/maven-metadata.xml)
+          echo "$meta" | head -40
+          ver=$(echo "$meta" | grep -oP '(?<=<release>)[^<]+' || echo "$meta" | grep -oP '(?<=<latest>)[^<]+')
+          echo "VER=$ver"
+          curl -sL -o lib.aar "https://repo1.maven.org/maven2/com/k2fsa/sherpa/onnx/sherpa-onnx-android/$ver/sherpa-onnx-android-$ver.aar"
+          ls -la lib.aar
+          mkdir x && cd x && unzip -q ../lib.aar && ls -R | head -40
+          mkdir c && cd c && unzip -q ../classes.jar
+          find . -name '*.class' | grep -i tts | head -50
+          out=""
+          for c in $(find . -name '*.class' | grep -iE 'OfflineTts(Config|ModelConfig|KokoroModelConfig)?\.class$|GeneratedAudio\.class$'); do
+            out="$out$(javap -p "$c")"$'\n\n'
+          done
+          echo "$out"
+          msg="VER=$ver"$'\n'"$out"
+          msg=$(printf '%s' "$msg" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+          echo "::warning title=sherpa::$msg"
+          cd ../.. && cat x/AndroidManifest.xml | head -20
