@@ -100,6 +100,7 @@ dependencies {
     // On-device AI voice for the DJ. The workflow downloads this from sherpa-onnx's GitHub release.
     implementation(files("libs/sherpa-onnx.aar"))
 
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

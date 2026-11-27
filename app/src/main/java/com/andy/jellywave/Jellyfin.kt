@@ -63,11 +63,7 @@ object Jellyfin {
         }
     }
 
-    fun normalize(server: String): String {
-        var s = server.trim().trimEnd('/')
-        if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://$s"
-        return s
-    }
+    fun normalize(server: String): String = ServerAddress.normalize(server)
 
     /** Signs in and saves the token. Returns the user's display name. */
     suspend fun login(server: String, user: String, pass: String): String = withContext(Dispatchers.IO) {

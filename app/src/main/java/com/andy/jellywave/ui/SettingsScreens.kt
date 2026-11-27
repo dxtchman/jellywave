@@ -450,7 +450,7 @@ private fun LoginForm() {
         Text("Connect your Jellyfin server to stream, download and sync favorites.", color = JW.dim, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
-            server, { server = it }, label = { Text("Server address") }, placeholder = { Text("192.168.1.20:8096 or https://jelly.example.com") },
+            server, { server = it }, label = { Text("Server address") }, placeholder = { Text("192.168.1.20:8096 or jelly.example.com") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
