@@ -1,0 +1,98 @@
+package com.andy.jellywave
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import java.util.UUID
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+
+/** A setting that is saved to disk and also observable by Compose. */
+class Pref<T>(private val key: String, private val def: T) : ReadWriteProperty<Any?, T> {
+    private var state: MutableState<T>? = null
+
+    private fun st(): MutableState<T> = state ?: mutableStateOf(read()).also { state = it }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun read(): T {
+        val p = Settings.prefs
+        return when (def) {
+            is String -> p.getString(key, def)
+            is Boolean -> p.getBoolean(key, def)
+            is Int -> p.getInt(key, def)
+            is Float -> p.getFloat(key, def)
+            is Long -> p.getLong(key, def)
+            else -> def
+        } as T
+    }
+
+    override fun getValue(thisRef: Any?, property: KProperty<*>): T = st().value
+
+    override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+        st().value = value
+        val e = Settings.prefs.edit()
+        when (value) {
+            is String -> e.putString(key, value)
+            is Boolean -> e.putBoolean(key, value)
+            is Int -> e.putInt(key, value)
+            is Float -> e.putFloat(key, value)
+            is Long -> e.putLong(key, value)
+        }
+        e.apply()
+    }
+}
+
+object Settings {
+    lateinit var prefs: SharedPreferences
+        private set
+
+    fun init(ctx: Context) {
+        if (::prefs.isInitialized) return
+        prefs = ctx.getSharedPreferences("jellywave", Context.MODE_PRIVATE)
+        if (deviceId.isEmpty()) deviceId = UUID.randomUUID().toString()
+    }
+
+    // Jellyfin
+    var server by Pref("server", "")
+    var userName by Pref("user_name", "")
+    var userId by Pref("user_id", "")
+    var token by Pref("token", "")
+    var deviceId by Pref("device_id", "")
+    var serverName by Pref("server_name", "")
+    /** 0 = original quality, otherwise the transcode bitrate in kbps. */
+    var quality by Pref("quality", 0)
+    /** Separate quality for mobile data. 0 = same as Wi-Fi. */
+    var mobileQuality by Pref("mobile_quality", 0)
+    var offline by Pref("offline", false)
+
+    // Library
+    /** 0 all, 1 phone, 2 Jellyfin, 3 downloaded */
+    var sourceFilter by Pref("source_filter", 0)
+    var songSort by Pref("song_sort", 0)
+    var albumSort by Pref("album_sort", 0)
+    var minDurationSec by Pref("min_duration", 30)
+    var homeTab by Pref("home_tab", 0)
+
+    // Playback
+    var replayGain by Pref("replay_gain", true)
+    var rgPreamp by Pref("rg_preamp", 0f)
+    var skipSilence by Pref("skip_silence", false)
+    var speed by Pref("speed", 1f)
+    var pitch by Pref("pitch", 1f)
+    var resumeOnStart by Pref("resume_on_start", true)
+
+    // Equalizer
+    var eqEnabled by Pref("eq_enabled", false)
+    var eqBands by Pref("eq_bands", "0,0,0,0,0,0,0,0,0,0")
+    var eqBass by Pref("eq_bass", 0f)
+    var eqTreble by Pref("eq_treble", 0f)
+    var eqPreamp by Pref("eq_preamp", 0f)
+    var eqPreset by Pref("eq_preset", "Flat")
+    var eqCustom by Pref("eq_custom", "")
+
+    // Look
+    var accent by Pref("accent", 0)
+    var dynamicColors by Pref("dynamic_colors", true)
+    var showSourceBadges by Pref("source_badges", true)
+}

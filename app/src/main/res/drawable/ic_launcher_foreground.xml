@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Jellywave: a row of equalizer bars cresting into a wave. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:pathData="M33,52 L39,52 L39,74 L33,74 Z M43,42 L49,42 L49,74 L43,74 Z M53,34 L59,34 L59,74 L53,74 Z M63,44 L69,44 L69,74 L63,74 Z M73,54 L79,54 L79,74 L73,74 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30"
+                android:startY="74"
+                android:endX="80"
+                android:endY="30">
+                <item android:offset="0" android:color="#FF00A4DC" />
+                <item android:offset="1" android:color="#FFC86BFA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M29,80 Q37,74 45,80 T61,80 T77,80 T85,78" />
+</vector>

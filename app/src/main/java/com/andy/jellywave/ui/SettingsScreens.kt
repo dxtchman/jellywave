@@ -1,0 +1,384 @@
+package com.andy.jellywave.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.andy.jellywave.BuildConfigInfo
+import com.andy.jellywave.Downloads
+import com.andy.jellywave.Eq
+import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Library
+import com.andy.jellywave.Lyrics
+import com.andy.jellywave.PlayerUi
+import com.andy.jellywave.Settings
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+private val qualities = listOf(0 to "Original (no transcoding)", 320 to "320 kbps", 256 to "256 kbps", 192 to "192 kbps", 128 to "128 kbps", 96 to "96 kbps")
+
+@Composable
+private fun Section(title: String) {
+    Text(title.uppercase(), color = JW.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp)
+            if (subtitle != null) Text(subtitle, color = JW.dim, fontSize = 13.sp)
+        }
+        Switch(checked, onChange)
+    }
+}
+
+@Composable
+private fun ChoiceRow(title: String, options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Column(Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Text(title, fontSize = 16.sp)
+            Text(options.firstOrNull { it.first == selected }?.second ?: options[0].second, color = JW.dim, fontSize = 13.sp)
+        }
+        DropdownMenu(open, { open = false }) {
+            options.forEach { (v, label) ->
+                DropdownMenuItem(text = { Text(label, color = if (v == selected) JW.accent else JW.text) }, onClick = { open = false; onSelect(v) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClickRow(title: String, subtitle: String?, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Text(title, fontSize = 16.sp)
+        if (subtitle != null) Text(subtitle, color = JW.dim, fontSize = 13.sp)
+    }
+}
+
+@Composable
+fun SettingsScreen() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var lrcAccess by remember { mutableStateOf(Lyrics.canReadLrcFiles()) }
+    LaunchedEffect(Unit) { lrcAccess = Lyrics.canReadLrcFiles() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        TopBar("Settings")
+
+        Section("Jellyfin")
+        if (Jellyfin.signedIn) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+                Text("Signed in as ${Settings.userName}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(listOf(Settings.serverName, Settings.server).filter { it.isNotBlank() }.joinToString(" • "), color = JW.dim, fontSize = 13.sp)
+                Text(
+                    when {
+                        Library.syncing -> "Syncing…"
+                        Library.syncError != null -> "Last sync failed: ${Library.syncError}"
+                        Library.lastSync > 0 -> "${Library.remote.size} songs • synced ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(Library.lastSync))}"
+                        else -> "Not synced yet"
+                    },
+                    color = if (Library.syncError != null) Color(0xFFFF6B6B) else JW.dim,
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { Library.sync(showToast = true) }, enabled = !Library.syncing && !Settings.offline) { Text("Sync now") }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            Jellyfin.logout()
+                            Library.clearRemote()
+                        }
+                    }) { Text("Sign out") }
+                }
+            }
+        } else {
+            LoginForm()
+        }
+        ChoiceRow("Streaming quality on Wi-Fi", qualities, Settings.quality) { Settings.quality = it }
+        ChoiceRow("Streaming quality on mobile data", listOf(0 to "Same as Wi-Fi") + qualities.drop(1), Settings.mobileQuality) { Settings.mobileQuality = it }
+        SwitchRow("Offline mode", "Only show phone songs and downloads. Nothing streams.", Settings.offline) {
+            Settings.offline = it
+            if (!it) Library.sync()
+        }
+
+        Section("Downloads")
+        ClickRow(
+            "${Downloads.done.size} songs downloaded",
+            "%.1f MB on this phone".format(Locale.US, Downloads.totalBytes / 1_048_576.0) + if (Downloads.progress.isNotEmpty()) " • ${Downloads.progress.size} in progress" else "",
+        ) {}
+        if (Downloads.done.isNotEmpty()) {
+            var confirm by remember { mutableStateOf(false) }
+            ClickRow(if (confirm) "Tap again to delete every download" else "Delete all downloads", null) {
+                if (confirm) { Downloads.deleteAll(); confirm = false } else confirm = true
+            }
+        }
+
+        Section("Playback")
+        SwitchRow("ReplayGain / volume leveling", "Evens out loudness between songs using ReplayGain tags or Jellyfin's normalization.", Settings.replayGain) { Settings.replayGain = it }
+        if (Settings.replayGain) {
+            var pre by remember { mutableFloatStateOf(Settings.rgPreamp) }
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Text("Leveling preamp: %+.1f dB".format(Locale.US, pre), color = JW.dim, fontSize = 13.sp)
+                Slider(pre, { pre = Math.round(it * 2) / 2f }, valueRange = -10f..10f, onValueChangeFinished = { Settings.rgPreamp = pre })
+            }
+        }
+        SwitchRow("Skip silence", "Cuts silent gaps inside songs.", Settings.skipSilence) { PlayerUi.setSkipSilence(it) }
+        SwitchRow("Resume where you left off", "Brings back your last queue when the app opens.", Settings.resumeOnStart) { Settings.resumeOnStart = it }
+        Text("Gapless playback is always on.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+
+        Section("Library")
+        ChoiceRow(
+            "Hide phone audio shorter than",
+            listOf(0 to "Show everything", 15 to "15 seconds", 30 to "30 seconds", 60 to "1 minute", 120 to "2 minutes"),
+            Settings.minDurationSec,
+        ) { Settings.minDurationSec = it; Library.scanLocal() }
+        ClickRow("Rescan phone music", if (Library.scanning) "Scanning…" else "${Library.local.size} songs on this phone") {
+            if (!Library.hasAudioPermission()) UiState.requestPermission() else Library.scanLocal()
+        }
+        SwitchRow("Show source icons", "Cloud / downloaded icons next to Jellyfin songs.", Settings.showSourceBadges) { Settings.showSourceBadges = it }
+
+        Section("Lyrics")
+        ClickRow(
+            if (lrcAccess) ".lrc file access is on" else "Allow reading .lrc files",
+            "Jellyfin lyrics work automatically. For songs on your phone, Jellywave reads a .lrc or .txt file with the same name next to the song. Android needs All files access for that.",
+        ) {
+            val i = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))
+            runCatching { ctx.startActivity(i) }
+        }
+
+        Section("Look")
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(JW.accents.size) { i ->
+                val (name, c) = JW.accents[i]
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { Settings.accent = i }.padding(4.dp)) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(c)
+                            .border(3.dp, if (Settings.accent == i) Color.White else Color.Transparent, CircleShape),
+                    )
+                    Text(name, fontSize = 11.sp, color = JW.dim)
+                }
+            }
+        }
+        SwitchRow("Colors from cover art", "Tints the now playing screen to match the album.", Settings.dynamicColors) { Settings.dynamicColors = it }
+
+        Section("About")
+        Text("Jellywave ${BuildConfigInfo.version(ctx)}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+private fun LoginForm() {
+    val scope = rememberCoroutineScope()
+    var server by remember { mutableStateOf(Settings.server) }
+    var user by remember { mutableStateOf(Settings.userName) }
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Text("Connect your Jellyfin server to stream, download and sync favorites.", color = JW.dim, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            server, { server = it }, label = { Text("Server address") }, placeholder = { Text("192.168.1.20:8096 or https://jelly.example.com") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            pass, { pass = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), modifier = Modifier.fillMaxWidth(),
+        )
+        if (error != null) Text(error!!, color = Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        val name = Jellyfin.login(server, user.trim(), pass)
+                        Library.toast("Signed in as $name")
+                        Library.sync(showToast = true)
+                    } catch (e: Exception) {
+                        error = e.message ?: e.toString()
+                    }
+                    busy = false
+                }
+            },
+            enabled = !busy && server.isNotBlank() && user.isNotBlank(),
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = JW.bg) else Text("Sign in")
+        }
+    }
+}
+
+// ---------------- Equalizer ----------------
+
+@Composable
+fun EqScreen() {
+    var enabled by remember { mutableStateOf(Eq.enabled) }
+    var bands by remember { mutableStateOf(Eq.bands.toList()) }
+    var bass by remember { mutableFloatStateOf(Eq.bass) }
+    var treble by remember { mutableFloatStateOf(Eq.treble) }
+    var preamp by remember { mutableFloatStateOf(Eq.preamp) }
+    var preset by remember { mutableStateOf(Settings.eqPreset) }
+    var tick by remember { mutableIntStateOf(0) }
+
+    fun push(save: Boolean) {
+        Eq.enabled = enabled
+        Eq.bands = bands.toFloatArray()
+        Eq.bass = bass
+        Eq.treble = treble
+        Eq.preamp = preamp
+        if (save) { Eq.save(); Settings.eqPreset = preset } else Eq.version++
+        tick++
+    }
+
+    val customs = remember(tick) {
+        Settings.eqCustom.split('\n').filter { it.contains('=') }.associate { it.substringBefore('=') to Eq.parseBands(it.substringAfter('=')) }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        TopBar("Equalizer") {
+            Switch(enabled, { enabled = it; push(true) }, modifier = Modifier.padding(end = 12.dp))
+        }
+        Text(
+            "Jellywave's own 10-band EQ, so it sounds the same on speakers, wired and Bluetooth.",
+            color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val all = Eq.presets.entries.map { it.key to it.value } + customs.entries.map { it.key to it.value }
+            items(all, key = { it.first }) { (name, values) ->
+                FilterChip(
+                    selected = preset == name,
+                    onClick = {
+                        preset = name
+                        bands = values.toList()
+                        enabled = true
+                        push(true)
+                    },
+                    label = { Text(name) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = JW.accent.copy(alpha = 0.22f), selectedLabelColor = JW.text),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        Column(Modifier.padding(horizontal = 12.dp).alphaIf(!enabled)) {
+            bands.forEachIndexed { i, v ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(Eq.labels[i], fontSize = 12.sp, color = JW.dim, modifier = Modifier.width(36.dp))
+                    Slider(
+                        value = v,
+                        onValueChange = { nv ->
+                            bands = bands.toMutableList().also { it[i] = Math.round(nv * 2) / 2f }
+                            preset = "Custom"
+                            if (!enabled) enabled = true
+                            push(false)
+                        },
+                        onValueChangeFinished = { push(true) },
+                        valueRange = -12f..12f,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("%+.1f".format(Locale.US, v), fontSize = 12.sp, color = JW.dim, modifier = Modifier.width(42.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LabeledSlider("Bass", bass, -12f..12f, { bass = it; if (!enabled) enabled = true; push(false) }) { push(true) }
+            LabeledSlider("Treble", treble, -12f..12f, { treble = it; if (!enabled) enabled = true; push(false) }) { push(true) }
+            LabeledSlider("Preamp", preamp, -12f..6f, { preamp = it; push(false) }) { push(true) }
+        }
+
+        var naming by remember { mutableStateOf(false) }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = {
+                bands = List(10) { 0f }; bass = 0f; treble = 0f; preamp = 0f; preset = "Flat"; push(true)
+            }) { Text("Reset") }
+            OutlinedButton(onClick = { naming = true }) { Text("Save as preset") }
+        }
+        if (naming) {
+            NameDialog("Save preset", "My preset") { name ->
+                naming = false
+                if (name != null) {
+                    val line = name.replace("=", "").replace("\n", "") + "=" + bands.joinToString(",")
+                    Settings.eqCustom = (Settings.eqCustom.split('\n').filter { it.isNotBlank() && !it.startsWith(name + "=") } + line).joinToString("\n")
+                    preset = name
+                    push(true)
+                }
+            }
+        }
+        Text(
+            "Tip: boosting lots of bands can clip. Lower the preamp if loud songs sound harsh. A soft limiter catches the peaks.",
+            color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, onDone: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 13.sp, color = JW.dim, modifier = Modifier.width(56.dp))
+        Slider(value, { onChange(Math.round(it * 2) / 2f) }, valueRange = range, onValueChangeFinished = onDone, modifier = Modifier.weight(1f))
+        Text("%+.1f".format(Locale.US, value), fontSize = 12.sp, color = JW.dim, modifier = Modifier.width(42.dp))
+    }
+}
+
+private fun Modifier.alphaIf(dim: Boolean): Modifier = if (dim) this.alpha(0.45f) else this

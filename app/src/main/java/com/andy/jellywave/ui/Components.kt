@@ -1,0 +1,383 @@
+package com.andy.jellywave.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.andy.jellywave.Album
+import com.andy.jellywave.Downloads
+import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Library
+import com.andy.jellywave.PlayerUi
+import com.andy.jellywave.Settings
+import com.andy.jellywave.Source
+import com.andy.jellywave.Track
+import com.andy.jellywave.formatTime
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+
+sealed interface Route {
+    data object Home : Route
+    data class AlbumR(val key: String) : Route
+    data class ArtistR(val name: String) : Route
+    data class FolderR(val path: String) : Route
+    data class GenreR(val name: String) : Route
+    data class UserPlaylistR(val id: String) : Route
+    data class RemotePlaylistR(val id: String, val name: String) : Route
+    /** favorites, recent, played, most, downloaded */
+    data class SmartR(val kind: String) : Route
+    data object Search : Route
+    data object SettingsR : Route
+    data object EqR : Route
+}
+
+class Nav(val push: (Route) -> Unit, val pop: () -> Unit, val openPlayer: () -> Unit)
+
+val LocalNav = staticCompositionLocalOf<Nav> { error("Nav not provided") }
+
+object UiState {
+    val scope = MainScope()
+    var addToPlaylist by mutableStateOf<List<Track>?>(null)
+    var requestPermission: () -> Unit = {}
+}
+
+@Composable
+fun Art(art: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, size: Int = 300) {
+    Box(
+        modifier.clip(RoundedCornerShape(corner)).background(JW.surface2),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.25f), modifier = Modifier.fillMaxSize(0.42f))
+        if (art != null) {
+            AsyncImage(
+                model = Library.artModel(art, size),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+fun TopBar(title: String, subtitle: String? = null, actions: @Composable () -> Unit = {}) {
+    val nav = LocalNav.current
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = nav.pop) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = JW.dim, maxLines = 1)
+        }
+        actions()
+    }
+}
+
+@Composable
+fun SourceBadge(t: Track) {
+    if (t.source != Source.JELLYFIN || !Settings.showSourceBadges) return
+    val p = Downloads.progress[t.id]
+    when {
+        p != null -> CircularProgressIndicator(progress = { p }, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+        Downloads.done.contains(t.id) -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = JW.accent, modifier = Modifier.size(15.dp))
+        else -> Icon(Icons.Rounded.Cloud, "Jellyfin", tint = JW.faint, modifier = Modifier.size(15.dp))
+    }
+}
+
+@Composable
+fun TrackRow(
+    t: Track,
+    onClick: () -> Unit,
+    number: Int? = null,
+    showArt: Boolean = true,
+    playlistId: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val playing = PlayerUi.currentKey == t.key
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showArt) {
+            Art(t.art, Modifier.size(48.dp), corner = 6.dp, size = 150)
+            Spacer(Modifier.width(12.dp))
+        } else if (number != null) {
+            Text(
+                if (number > 0) number.toString() else "–",
+                color = if (playing) JW.accent else JW.dim,
+                fontSize = 14.sp,
+                modifier = Modifier.width(32.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                t.title,
+                color = if (playing) JW.accent else JW.text,
+                fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SourceBadge(t)
+                if (t.source == Source.JELLYFIN && Settings.showSourceBadges) Spacer(Modifier.width(5.dp))
+                Text(
+                    if (showArt) "${t.artist} • ${t.album}" else "${t.artist} • ${formatTime(t.durationMs)}",
+                    color = JW.dim,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (Library.isFavorite(t)) Icon(Icons.Rounded.Favorite, null, tint = JW.accent, modifier = Modifier.size(14.dp))
+        if (trailing != null) trailing()
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = JW.dim) }
+            TrackMenu(listOf(t), menu, { menu = false }, playlistId = playlistId)
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+}
+
+/** The ⋮ menu for one or more songs. */
+@Composable
+fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, playlistId: String? = null, showGoTo: Boolean = true) {
+    val nav = LocalNav.current
+    val t = tracks.firstOrNull() ?: return
+    val single = tracks.size == 1
+    val jfTracks = tracks.filter { it.source == Source.JELLYFIN }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        MenuItem("Play next", Icons.Rounded.SkipNext) { onDismiss(); PlayerUi.playNext(tracks) }
+        MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { onDismiss(); PlayerUi.addToQueue(tracks) }
+        MenuItem("Add to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { onDismiss(); UiState.addToPlaylist = tracks }
+        if (single) {
+            val fav = Library.isFavorite(t)
+            MenuItem(if (fav) "Remove from favorites" else "Add to favorites", if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) {
+                onDismiss(); Library.toggleFavorite(t)
+            }
+            if (showGoTo) {
+                MenuItem("Go to album", Icons.Rounded.Album) { onDismiss(); nav.push(Route.AlbumR(t.albumKey)) }
+                MenuItem("Go to artist", Icons.Rounded.Person) { onDismiss(); nav.push(Route.ArtistR(t.artistOrAlbumArtist)) }
+            }
+            if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
+                MenuItem("Instant mix", Icons.Rounded.AutoAwesome) { onDismiss(); instantMix(t.id) }
+            }
+        }
+        if (jfTracks.isNotEmpty()) {
+            val allDone = jfTracks.all { Downloads.done.contains(it.id) }
+            if (allDone) {
+                MenuItem("Remove download", Icons.Rounded.Delete) { onDismiss(); Downloads.delete(jfTracks.map { it.id }) }
+            } else if (Jellyfin.signedIn && !Settings.offline) {
+                MenuItem("Download", Icons.Rounded.Download) { onDismiss(); Downloads.enqueue(jfTracks) }
+            }
+        }
+        if (playlistId != null && single) {
+            MenuItem("Remove from playlist", Icons.Rounded.RemoveCircleOutline) { onDismiss(); Library.removeFromPlaylist(playlistId, t.key) }
+        }
+    }
+}
+
+fun instantMix(itemId: String) {
+    UiState.scope.launch {
+        try {
+            val ts = Jellyfin.instantMix(itemId)
+            if (ts.isEmpty()) return@launch Library.toast("Jellyfin had no mix for this")
+            Library.remember(ts)
+            PlayerUi.play(ts)
+        } catch (e: Exception) {
+            Library.toast("Instant mix failed: ${e.message}")
+        }
+    }
+}
+
+@Composable
+fun PlayShuffleRow(tracks: List<Track>, extra: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = { PlayerUi.play(tracks) }, enabled = tracks.isNotEmpty()) {
+            Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Play")
+        }
+        OutlinedButton(onClick = { PlayerUi.play(tracks, shuffled = true) }, enabled = tracks.isNotEmpty()) {
+            Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(6.dp)); Text("Shuffle")
+        }
+        Spacer(Modifier.weight(1f))
+        extra()
+    }
+}
+
+/** Download button for a set of Jellyfin songs (album, playlist...). */
+@Composable
+fun DownloadAllButton(tracks: List<Track>) {
+    val jf = tracks.filter { it.source == Source.JELLYFIN }
+    if (jf.isEmpty()) return
+    val done = jf.count { Downloads.done.contains(it.id) }
+    val busy = jf.any { Downloads.progress.containsKey(it.id) }
+    IconButton(onClick = {
+        if (done == jf.size) Downloads.delete(jf.map { it.id })
+        else if (Jellyfin.signedIn && !Settings.offline) Downloads.enqueue(jf)
+    }) {
+        when {
+            busy -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            done == jf.size -> Icon(Icons.Rounded.DownloadDone, "Remove downloads", tint = JW.accent)
+            else -> Icon(Icons.Rounded.Download, "Download all")
+        }
+    }
+}
+
+@Composable
+fun AlbumCard(a: Album, onClick: () -> Unit) {
+    Column(Modifier.clickable(onClick = onClick).padding(8.dp)) {
+        Art(a.art, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp)
+        Spacer(Modifier.size(6.dp))
+        Text(a.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(a.artist, color = JW.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
+}
+
+@Composable
+fun ListRow(title: String, subtitle: String?, art: String? = null, icon: ImageVector? = null, round: Boolean = false, onClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Box(Modifier.size(52.dp).clip(if (round) CircleShape else RoundedCornerShape(8.dp)).background(JW.surface2), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = JW.accent)
+            }
+        } else {
+            Art(art, Modifier.size(52.dp), corner = if (round) 26.dp else 8.dp, size = 150)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
+    }
+}
+
+@Composable
+fun AddToPlaylistDialog() {
+    val tracks = UiState.addToPlaylist ?: return
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { UiState.addToPlaylist = null },
+        title = { Text(if (tracks.size == 1) "Add \"${tracks[0].title}\" to…" else "Add ${tracks.size} songs to…") },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("New playlist") }, singleLine = true, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        Library.createPlaylist(name, tracks.map { it.key })
+                        Library.toast("Created ${name.ifBlank { "New playlist" }}")
+                        UiState.addToPlaylist = null
+                    }, colors = ButtonDefaults.buttonColors()) { Text("Create") }
+                }
+                if (Library.userPlaylists.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(Library.userPlaylists, key = { it.id }) { p ->
+                            Text(
+                                "${p.name}  ·  ${p.keys.size}",
+                                fontSize = 16.sp,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    Library.addToPlaylist(p.id, tracks.map { it.key })
+                                    Library.toast("Added to ${p.name}")
+                                    UiState.addToPlaylist = null
+                                }.padding(vertical = 12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { UiState.addToPlaylist = null }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun EmptyState(title: String, body: String, action: (@Composable () -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Rounded.MusicNote, null, tint = JW.faint, modifier = Modifier.size(48.dp))
+        Spacer(Modifier.size(12.dp))
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Spacer(Modifier.size(6.dp))
+        Text(body, color = JW.dim, fontSize = 14.sp)
+        if (action != null) {
+            Spacer(Modifier.size(16.dp))
+            action()
+        }
+    }
+}

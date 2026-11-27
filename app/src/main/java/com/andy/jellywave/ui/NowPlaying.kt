@@ -1,0 +1,506 @@
+package com.andy.jellywave.ui
+
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import coil.imageLoader
+import coil.request.ImageRequest
+import com.andy.jellywave.Library
+import com.andy.jellywave.LyricLine
+import com.andy.jellywave.Lyrics
+import com.andy.jellywave.PlayerUi
+import com.andy.jellywave.Settings
+import com.andy.jellywave.SleepTimer
+import com.andy.jellywave.Source
+import com.andy.jellywave.Track
+import com.andy.jellywave.formatTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+/** Pulls a color out of the cover art for the background, like Poweramp does. */
+@Composable
+fun rememberArtColor(art: String?): Color {
+    val ctx = LocalContext.current
+    var color by remember { mutableStateOf(JW.accent.copy(alpha = 0.5f)) }
+    LaunchedEffect(art, Settings.dynamicColors) {
+        if (art == null || !Settings.dynamicColors) {
+            color = JW.accent.copy(alpha = 0.5f)
+            return@LaunchedEffect
+        }
+        val model = Library.artModel(art, 200) ?: return@LaunchedEffect
+        val req = ImageRequest.Builder(ctx).data(model).allowHardware(false).size(160).build()
+        val bmp = (ctx.imageLoader.execute(req).drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val p = withContext(Dispatchers.Default) { androidx.palette.graphics.Palette.from(bmp).generate() }
+        val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.dominantSwatch ?: p.mutedSwatch ?: return@LaunchedEffect
+        color = Color(sw.rgb)
+    }
+    return animateColorAsState(color, tween(600), label = "artColor").value
+}
+
+@Composable
+fun MiniPlayer(onOpen: () -> Unit) {
+    val t = PlayerUi.current ?: return
+    var progress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(t.key) {
+        while (true) {
+            val d = PlayerUi.duration()
+            progress = if (d > 0) (PlayerUi.position().toFloat() / d).coerceIn(0f, 1f) else 0f
+            delay(500)
+        }
+    }
+    var drag by remember { mutableFloatStateOf(0f) }
+    Column(
+        Modifier.fillMaxWidth().background(JW.surface)
+            .clickable(onClick = onOpen)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (drag < -120) PlayerUi.next() else if (drag > 120) PlayerUi.previous()
+                        drag = 0f
+                    },
+                    onHorizontalDrag = { _, amount -> drag += amount },
+                )
+            }
+            .pointerInput(Unit) {
+                var dy = 0f
+                detectVerticalDragGestures(onDragEnd = { if (dy < -60) onOpen(); dy = 0f }, onVerticalDrag = { _, a -> dy += a })
+            },
+    ) {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = JW.accent,
+            trackColor = Color.Transparent,
+        )
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(t.art, Modifier.size(44.dp), corner = 6.dp, size = 150)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = PlayerUi::toggle) {
+                if (PlayerUi.buffering && !PlayerUi.isPlaying) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                else Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", modifier = Modifier.size(30.dp))
+            }
+            IconButton(onClick = PlayerUi::next) { Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(28.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun NowPlayingScreen(onClose: () -> Unit) {
+    val nav = LocalNav.current
+    val t = PlayerUi.current
+    val tint = rememberArtColor(t?.art)
+    var showLyrics by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+
+    var pos by remember { mutableLongStateOf(0L) }
+    var dur by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            pos = PlayerUi.position()
+            dur = PlayerUi.duration()
+            delay(if (showLyrics) 100 else 250)
+        }
+    }
+
+    val bg = Brush.verticalGradient(
+        listOf(lerp(JW.bg, tint, 0.55f), lerp(JW.bg, tint, 0.18f), JW.bg),
+    )
+
+    Box(
+        Modifier.fillMaxSize().background(JW.bg).background(bg)
+            .clickable(enabled = false) {}
+            .pointerInput(Unit) {
+                var dy = 0f
+                detectVerticalDragGestures(onDragEnd = { if (dy > 150) onClose(); dy = 0f }, onVerticalDrag = { _, a -> dy += a })
+            },
+    ) {
+        if (t == null) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close") }
+                EmptyState("Nothing playing", "Pick a song from your library.")
+            }
+            return@Box
+        }
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", modifier = Modifier.size(30.dp)) }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (t.source == Source.JELLYFIN) (if (com.andy.jellywave.Downloads.has(t.id)) "JELLYFIN • DOWNLOADED" else "JELLYFIN • STREAMING") else "ON THIS PHONE",
+                        fontSize = 11.sp, letterSpacing = 1.5.sp, color = JW.dim,
+                    )
+                    Text(t.album, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                    TrackMenu(listOf(t), menu, { menu = false })
+                }
+            }
+
+            Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                AnimatedContent(showLyrics, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
+                    if (lyrics) {
+                        LyricsView(t, pos, Modifier.fillMaxSize())
+                    } else {
+                        var drag by remember { mutableFloatStateOf(0f) }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Art(
+                                t.art,
+                                Modifier.fillMaxWidth().aspectRatio(1f)
+                                    .pointerInput(t.key) {
+                                        detectHorizontalDragGestures(
+                                            onDragEnd = {
+                                                if (drag < -150) PlayerUi.next() else if (drag > 150) PlayerUi.previous()
+                                                drag = 0f
+                                            },
+                                            onHorizontalDrag = { _, a -> drag += a },
+                                        )
+                                    },
+                                corner = 18.dp,
+                                size = 1000,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
+                    Text(
+                        t.artist,
+                        fontSize = 16.sp,
+                        color = JW.dim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) },
+                    )
+                }
+                val fav = Library.isFavorite(t)
+                IconButton(onClick = { Library.toggleFavorite(t) }) {
+                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.text)
+                }
+            }
+
+            SeekBar(pos, dur)
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = PlayerUi::toggleShuffle) {
+                    Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim)
+                }
+                IconButton(onClick = PlayerUi::previous, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(40.dp))
+                }
+                FilledIconButton(
+                    onClick = PlayerUi::toggle,
+                    modifier = Modifier.size(76.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = JW.text, contentColor = JW.bg),
+                ) {
+                    if (PlayerUi.buffering && !PlayerUi.isPlaying) CircularProgressIndicator(Modifier.size(30.dp), color = JW.bg, strokeWidth = 3.dp)
+                    else Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", modifier = Modifier.size(44.dp))
+                }
+                IconButton(onClick = PlayerUi::next, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(40.dp))
+                }
+                IconButton(onClick = PlayerUi::cycleRepeat) {
+                    Icon(
+                        if (PlayerUi.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        "Repeat",
+                        tint = if (PlayerUi.repeat != Player.REPEAT_MODE_OFF) JW.accent else JW.dim,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                ActionButton(Icons.Rounded.FormatQuote, "Lyrics", showLyrics) { showLyrics = !showLyrics }
+                ActionButton(Icons.Rounded.Equalizer, "EQ", com.andy.jellywave.Eq.enabled) { nav.push(Route.EqR) }
+                ActionButton(Icons.Rounded.Timer, sleepLabel(), SleepTimer.active) { sheet = "sleep" }
+                ActionButton(Icons.Rounded.Speed, if (PlayerUi.speed != 1f) "%.2fx".format(PlayerUi.speed) else "Speed", PlayerUi.speed != 1f || PlayerUi.pitch != 1f) { sheet = "speed" }
+                ActionButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", false) { sheet = "queue" }
+            }
+        }
+    }
+
+    if (sheet != null) {
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = sheet == "queue")
+        ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = state, containerColor = JW.surface) {
+            when (sheet) {
+                "queue" -> QueueSheet()
+                "sleep" -> SleepSheet { sheet = null }
+                else -> SpeedSheet()
+            }
+        }
+    }
+}
+
+@Composable
+private fun sleepLabel(): String {
+    if (SleepTimer.endOfTrack) return "End of song"
+    if (SleepTimer.endsAt <= 0) return "Sleep"
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(SleepTimer.endsAt) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    return formatTime((SleepTimer.endsAt - now).coerceAtLeast(0))
+}
+
+@Composable
+private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, label, tint = if (on) JW.accent else JW.text, modifier = Modifier.size(22.dp))
+        Text(label, fontSize = 11.sp, color = if (on) JW.accent else JW.dim, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SeekBar(pos: Long, dur: Long) {
+    var dragging by remember { mutableStateOf(false) }
+    var value by remember { mutableFloatStateOf(0f) }
+    val shown = if (dragging) value else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    Column {
+        Slider(
+            value = shown,
+            onValueChange = { dragging = true; value = it },
+            onValueChangeFinished = {
+                PlayerUi.seekTo((value * dur).toLong())
+                dragging = false
+            },
+            colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.text, inactiveTrackColor = JW.text.copy(alpha = 0.2f)),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Text(formatTime(if (dragging) (value * dur).toLong() else pos), fontSize = 12.sp, color = JW.dim, modifier = Modifier.weight(1f))
+            Text("-" + formatTime((dur - (if (dragging) (value * dur).toLong() else pos)).coerceAtLeast(0)), fontSize = 12.sp, color = JW.dim)
+        }
+    }
+}
+
+@Composable
+private fun LyricsView(t: Track, pos: Long, modifier: Modifier) {
+    var lines by remember(t.key) { mutableStateOf<List<LyricLine>?>(null) }
+    LaunchedEffect(t.key) { lines = Lyrics.load(t) }
+    val l = lines
+    when {
+        l == null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        l.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
+            Text(
+                if (t.source == Source.LOCAL && !Lyrics.canReadLrcFiles())
+                    "No lyrics found.\n\nTo use .lrc files saved next to your songs, turn on file access in Settings → Lyrics."
+                else "No lyrics found for this song.",
+                color = JW.dim, textAlign = TextAlign.Center,
+            )
+        }
+        else -> {
+            val synced = l.first().timeMs >= 0
+            val current = if (synced) l.indexOfLast { it.timeMs <= pos + 300 } else -1
+            val state = rememberLazyListState()
+            LaunchedEffect(current) {
+                if (current >= 0) state.animateScrollToItem((current - 2).coerceAtLeast(0))
+            }
+            LazyColumn(modifier, state = state, contentPadding = PaddingValues(vertical = 40.dp)) {
+                itemsIndexed(l) { i, line ->
+                    val active = i == current
+                    Text(
+                        line.text.ifBlank { "♪" },
+                        fontSize = if (synced) 24.sp else 18.sp,
+                        lineHeight = if (synced) 32.sp else 26.sp,
+                        fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            !synced -> JW.text
+                            active -> JW.text
+                            i < current -> JW.text.copy(alpha = 0.35f)
+                            else -> JW.text.copy(alpha = 0.5f)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = synced) { PlayerUi.seekTo(line.timeMs) }
+                            .padding(vertical = if (synced) 8.dp else 3.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueSheet() {
+    val order = PlayerUi.order
+    val keys = PlayerUi.keys
+    val cur = PlayerUi.index
+    val pos = order.indexOf(cur).coerceAtLeast(0)
+    val upcoming = order.drop(pos)
+    val state = rememberLazyListState()
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Up next", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(
+                    "${upcoming.size} songs • ${formatTime(upcoming.sumOf { Library.get(keys.getOrNull(it))?.durationMs ?: 0L })}" + if (PlayerUi.shuffle) " • shuffled" else "",
+                    color = JW.dim, fontSize = 13.sp,
+                )
+            }
+            TextButton(onClick = PlayerUi::clearUpcoming) { Text("Clear") }
+        }
+        HorizontalDivider(Modifier.padding(top = 8.dp), color = JW.surface2)
+        LazyColumn(state = state, modifier = Modifier.fillMaxWidth()) {
+            itemsIndexed(upcoming, key = { _, w -> "q$w-${keys.getOrNull(w)}" }) { i, w ->
+                val t = Library.get(keys.getOrNull(w)) ?: return@itemsIndexed
+                val isCur = w == cur
+                Row(
+                    Modifier.fillMaxWidth().clickable { PlayerUi.jumpTo(w) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Art(t.art, Modifier.size(42.dp), corner = 6.dp, size = 150)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, color = if (isCur) JW.accent else JW.text, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (!isCur) {
+                        if (!PlayerUi.shuffle) {
+                            if (i > 1) IconButton(onClick = { PlayerUi.move(w, w - 1) }) { Icon(Icons.Rounded.ArrowUpward, "Move up", tint = JW.dim) }
+                            if (i < upcoming.size - 1) IconButton(onClick = { PlayerUi.move(w, w + 1) }) { Icon(Icons.Rounded.ArrowDownward, "Move down", tint = JW.dim) }
+                        }
+                        IconButton(onClick = { PlayerUi.removeAt(w) }) { Icon(Icons.Rounded.Close, "Remove", tint = JW.dim) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepSheet(onDone: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Text("Sleep timer", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text("Music fades out and pauses.", color = JW.dim, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        listOf(5, 10, 15, 20, 30, 45, 60, 90).chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { m ->
+                    TextButton(onClick = { SleepTimer.start(m); onDone() }, modifier = Modifier.weight(1f).clip(CircleShape).background(JW.surface2)) {
+                        Text("$m min")
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        TextButton(onClick = { SleepTimer.atEndOfTrack(); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("At the end of this song") }
+        if (SleepTimer.active) TextButton(onClick = { SleepTimer.cancel(); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Turn off timer", color = JW.accent) }
+    }
+}
+
+@Composable
+private fun SpeedSheet() {
+    var speed by remember { mutableFloatStateOf(PlayerUi.speed) }
+    var pitch by remember { mutableFloatStateOf(PlayerUi.pitch) }
+    var skip by remember { mutableStateOf(Settings.skipSilence) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        Text("Speed & pitch", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("Speed  %.2fx".format(speed), color = JW.dim)
+        Slider(speed, { speed = (it * 20).let { v -> Math.round(v) / 20f } }, valueRange = 0.5f..2f, onValueChangeFinished = { PlayerUi.setPlayback(speed, pitch) })
+        Text("Pitch  %.2fx".format(pitch), color = JW.dim)
+        Slider(pitch, { pitch = (it * 20).let { v -> Math.round(v) / 20f } }, valueRange = 0.5f..2f, onValueChangeFinished = { PlayerUi.setPlayback(speed, pitch) })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Skip silence", modifier = Modifier.weight(1f))
+            Switch(skip, { skip = it; PlayerUi.setSkipSilence(it) })
+        }
+        TextButton(onClick = { speed = 1f; pitch = 1f; PlayerUi.setPlayback(1f, 1f) }) { Text("Reset") }
+        if (abs(speed - 1f) > 0.01f && abs(pitch - 1f) < 0.01f) Text("Tip: set pitch to match speed for a nightcore / slowed effect.", color = JW.faint, fontSize = 12.sp)
+    }
+}

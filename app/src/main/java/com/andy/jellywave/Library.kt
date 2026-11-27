@@ -1,0 +1,388 @@
+package com.andy.jellywave
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+/** Everything Jellywave knows about: phone songs, Jellyfin songs, playlists and favorites. */
+object Library {
+    lateinit var app: Context
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    var local by mutableStateOf(listOf<Track>())
+        private set
+    var remote by mutableStateOf(listOf<Track>())
+        private set
+    var remotePlaylists by mutableStateOf(listOf<RemotePlaylist>())
+        private set
+    var jfFavorites by mutableStateOf(setOf<String>())
+        private set
+    var localFavorites by mutableStateOf(setOf<String>())
+        private set
+    var userPlaylists by mutableStateOf(listOf<UserPlaylist>())
+        private set
+    var playCounts by mutableStateOf(mapOf<String, Int>())
+        private set
+    var recentPlays by mutableStateOf(listOf<String>())
+        private set
+
+    var syncing by mutableStateOf(false)
+        private set
+    var syncError by mutableStateOf<String?>(null)
+        private set
+    var lastSync by mutableStateOf(0L)
+        private set
+    var scanning by mutableStateOf(false)
+        private set
+
+    /** Songs seen in playlists or mixes that aren't in the main cache. */
+    private val extra = HashMap<String, Track>()
+
+    @Volatile
+    private var index: Map<String, Track> = emptyMap()
+
+    private var inited = false
+
+    fun init(ctx: Context) {
+        if (inited) return
+        inited = true
+        app = ctx.applicationContext
+        Settings.init(app)
+        Downloads.init(app)
+        local = readCache("local_tracks.json")
+        remote = readCache("jf_tracks.json")
+        val p = Settings.prefs
+        jfFavorites = p.getString("jf_favs", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        localFavorites = p.getString("local_favs", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        lastSync = p.getLong("last_sync", 0L)
+        userPlaylists = readPlaylists(p.getString("user_playlists", "[]")!!)
+        remotePlaylists = readRemotePlaylists(p.getString("jf_playlists", "[]")!!)
+        playCounts = readCounts(p.getString("play_counts", "{}")!!)
+        recentPlays = p.getString("recent_plays", "")!!.split('\n').filter { it.isNotEmpty() }
+        reindex()
+    }
+
+    private fun reindex() {
+        val m = HashMap<String, Track>(local.size + remote.size + extra.size)
+        extra.values.forEach { m[it.key] = it }
+        remote.forEach { m[it.key] = it }
+        local.forEach { m[it.key] = it }
+        index = m
+    }
+
+    fun get(key: String?): Track? = key?.let { index[it] }
+
+    fun remember(tracks: List<Track>) {
+        var changed = false
+        tracks.forEach { if (!index.containsKey(it.key)) { extra[it.key] = it; changed = true } }
+        if (changed) reindex()
+    }
+
+    // ---------- What's shown ----------
+
+    fun visible(): List<Track> {
+        val offline = Settings.offline
+        val jf = if (offline) remote.filter { Downloads.done.contains(it.id) } else remote
+        return when (Settings.sourceFilter) {
+            1 -> local
+            2 -> jf
+            3 -> remote.filter { Downloads.done.contains(it.id) }
+            else -> local + jf
+        }
+    }
+
+    fun albums(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumKey }.map { (key, ts) ->
+        val sorted = ts.sortedWith(compareBy<Track>({ it.discNo }, { it.trackNo }, { it.title.lowercase() }))
+        val first = sorted.first()
+        Album(
+            key = key,
+            title = first.album,
+            artist = sorted.firstOrNull { it.albumArtist.isNotBlank() }?.albumArtist ?: first.artist,
+            year = sorted.maxOf { it.year },
+            art = sorted.firstNotNullOfOrNull { it.art },
+            source = first.source,
+            tracks = sorted,
+        )
+    }
+
+    fun artists(tracks: List<Track>): List<Artist> =
+        tracks.groupBy { it.artistOrAlbumArtist.trim().lowercase() }
+            .map { (_, ts) -> Artist(ts.first().artistOrAlbumArtist.trim(), ts) }
+            .sortedBy { it.name.lowercase().removePrefix("the ") }
+
+    fun folders(tracks: List<Track>): List<Folder> =
+        tracks.filter { it.source == Source.LOCAL }.groupBy { it.folder }
+            .map { (path, ts) -> Folder(path, ts.sortedWith(compareBy<Track>({ it.discNo }, { it.trackNo }, { it.title.lowercase() }))) }
+            .sortedBy { it.path.lowercase() }
+
+    fun genres(tracks: List<Track>): Map<String, List<Track>> =
+        tracks.filter { it.genre.isNotBlank() }.groupBy { it.genre.trim() }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+
+    // ---------- Artwork ----------
+
+    /** Turns a stored art reference into something Coil can load. */
+    fun artModel(art: String?, size: Int = 600): Any? = when {
+        art == null -> null
+        art.startsWith("jfimg:") -> Jellyfin.imageUrl(art, size)
+        art.startsWith("content://") -> AudioArt(Uri.parse(art))
+        else -> art
+    }
+
+    // ---------- Playback items ----------
+
+    fun metadata(t: Track): MediaMetadata {
+        val artUri = when (t.source) {
+            Source.LOCAL -> t.notifArt?.let { Uri.parse(it) }
+            Source.JELLYFIN -> t.art?.let { Jellyfin.imageUrl(it, 800) }?.let { Uri.parse(it) }
+        }
+        return MediaMetadata.Builder()
+            .setTitle(t.title)
+            .setArtist(t.artist)
+            .setAlbumTitle(t.album)
+            .setAlbumArtist(t.albumArtist)
+            .setArtworkUri(artUri)
+            .setTrackNumber(t.trackNo)
+            .setGenre(t.genre)
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .build()
+    }
+
+    /** A playable item for the player, with a real file or stream address. */
+    fun mediaItemFor(key: String): MediaItem? {
+        val t = index[key] ?: return null
+        val uri = when (t.source) {
+            Source.LOCAL -> t.uri
+            Source.JELLYFIN -> {
+                val f = Downloads.file(t.id)
+                when {
+                    f != null -> Uri.fromFile(f).toString()
+                    Settings.offline || !Jellyfin.signedIn -> return null
+                    else -> Jellyfin.streamUrl(t.id)
+                }
+            }
+        }
+        return MediaItem.Builder().setMediaId(key).setUri(uri).setMediaMetadata(metadata(t)).build()
+    }
+
+    // ---------- Loading ----------
+
+    fun hasAudioPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        return ContextCompat.checkSelfPermission(app, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun scanLocal() {
+        if (!hasAudioPermission() || scanning) return
+        scope.launch {
+            scanning = true
+            try {
+                val list = withContext(Dispatchers.IO) { LocalSource.scan(app, Settings.minDurationSec * 1000L) }
+                local = list
+                reindex()
+                withContext(Dispatchers.IO) { writeCache("local_tracks.json", list) }
+            } finally {
+                scanning = false
+            }
+        }
+    }
+
+    fun sync(showToast: Boolean = false) {
+        if (!Jellyfin.signedIn || syncing || Settings.offline) return
+        scope.launch {
+            syncing = true
+            syncError = null
+            try {
+                val favs = HashSet<String>()
+                val tracks = Jellyfin.fetchTracks(favs)
+                val pls = runCatching { Jellyfin.playlists() }.getOrDefault(remotePlaylists)
+                remote = tracks
+                jfFavorites = favs
+                remotePlaylists = pls
+                lastSync = System.currentTimeMillis()
+                reindex()
+                Settings.prefs.edit()
+                    .putString("jf_favs", favs.joinToString("\n"))
+                    .putLong("last_sync", lastSync)
+                    .putString("jf_playlists", writeRemotePlaylists(pls))
+                    .apply()
+                withContext(Dispatchers.IO) { writeCache("jf_tracks.json", tracks) }
+                if (showToast) toast("Synced ${tracks.size} songs from Jellyfin")
+            } catch (e: Exception) {
+                syncError = e.message ?: e.toString()
+                if (showToast) toast("Sync failed: $syncError")
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    fun clearRemote() {
+        remote = emptyList()
+        remotePlaylists = emptyList()
+        jfFavorites = emptySet()
+        extra.clear()
+        reindex()
+        File(app.filesDir, "jf_tracks.json").delete()
+        Settings.prefs.edit().remove("jf_favs").remove("jf_playlists").apply()
+    }
+
+    private fun readCache(name: String): List<Track> = try {
+        val f = File(app.filesDir, name)
+        if (!f.exists()) emptyList() else {
+            val arr = JSONArray(f.readText())
+            (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun writeCache(name: String, tracks: List<Track>) {
+        val arr = JSONArray()
+        tracks.forEach { arr.put(it.toJson()) }
+        val tmp = File(app.filesDir, "$name.tmp")
+        tmp.writeText(arr.toString())
+        tmp.renameTo(File(app.filesDir, name))
+    }
+
+    // ---------- Favorites ----------
+
+    fun isFavorite(t: Track): Boolean =
+        if (t.source == Source.JELLYFIN) jfFavorites.contains(t.id) else localFavorites.contains(t.key)
+
+    fun toggleFavorite(t: Track) {
+        val fav = !isFavorite(t)
+        if (t.source == Source.JELLYFIN) {
+            jfFavorites = if (fav) jfFavorites + t.id else jfFavorites - t.id
+            Settings.prefs.edit().putString("jf_favs", jfFavorites.joinToString("\n")).apply()
+            scope.launch {
+                try {
+                    Jellyfin.setFavorite(t.id, fav)
+                } catch (e: Exception) {
+                    toast("Couldn't update favorite on Jellyfin: ${e.message}")
+                }
+            }
+        } else {
+            localFavorites = if (fav) localFavorites + t.key else localFavorites - t.key
+            Settings.prefs.edit().putString("local_favs", localFavorites.joinToString("\n")).apply()
+        }
+    }
+
+    // ---------- Play history ----------
+
+    fun notePlayed(key: String) {
+        playCounts = playCounts + (key to ((playCounts[key] ?: 0) + 1))
+        recentPlays = (listOf(key) + recentPlays.filter { it != key }).take(200)
+        val o = JSONObject()
+        playCounts.forEach { (k, v) -> o.put(k, v) }
+        Settings.prefs.edit()
+            .putString("play_counts", o.toString())
+            .putString("recent_plays", recentPlays.joinToString("\n"))
+            .apply()
+    }
+
+    private fun readCounts(s: String): Map<String, Int> = try {
+        val o = JSONObject(s)
+        o.keys().asSequence().associateWith { o.getInt(it) }
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    // ---------- Your playlists ----------
+
+    fun createPlaylist(name: String, keys: List<String> = emptyList()): UserPlaylist {
+        val p = UserPlaylist(UUID.randomUUID().toString(), name.ifBlank { "New playlist" }, keys)
+        userPlaylists = userPlaylists + p
+        savePlaylists()
+        return p
+    }
+
+    fun addToPlaylist(id: String, keys: List<String>) {
+        userPlaylists = userPlaylists.map { if (it.id == id) it.copy(keys = it.keys + keys.filter { k -> k !in it.keys }) else it }
+        savePlaylists()
+    }
+
+    fun removeFromPlaylist(id: String, key: String) {
+        userPlaylists = userPlaylists.map { if (it.id == id) it.copy(keys = it.keys - key) else it }
+        savePlaylists()
+    }
+
+    fun moveInPlaylist(id: String, from: Int, to: Int) {
+        userPlaylists = userPlaylists.map { p ->
+            if (p.id != id || from !in p.keys.indices || to !in p.keys.indices) p else {
+                val l = p.keys.toMutableList()
+                l.add(to, l.removeAt(from))
+                p.copy(keys = l)
+            }
+        }
+        savePlaylists()
+    }
+
+    fun renamePlaylist(id: String, name: String) {
+        userPlaylists = userPlaylists.map { if (it.id == id) it.copy(name = name) else it }
+        savePlaylists()
+    }
+
+    fun deletePlaylist(id: String) {
+        userPlaylists = userPlaylists.filter { it.id != id }
+        savePlaylists()
+    }
+
+    private fun savePlaylists() {
+        val arr = JSONArray()
+        userPlaylists.forEach { p -> arr.put(JSONObject().put("id", p.id).put("name", p.name).put("keys", JSONArray(p.keys))) }
+        Settings.prefs.edit().putString("user_playlists", arr.toString()).apply()
+    }
+
+    private fun readPlaylists(s: String): List<UserPlaylist> = try {
+        val arr = JSONArray(s)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val k = o.getJSONArray("keys")
+            UserPlaylist(o.getString("id"), o.getString("name"), (0 until k.length()).map { k.getString(it) })
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun writeRemotePlaylists(list: List<RemotePlaylist>): String {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("count", it.count).put("art", it.art ?: "")) }
+        return arr.toString()
+    }
+
+    private fun readRemotePlaylists(s: String): List<RemotePlaylist> = try {
+        val arr = JSONArray(s)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            RemotePlaylist(o.getString("id"), o.getString("name"), o.optInt("count"), o.optString("art").ifEmpty { null })
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun toast(msg: String) {
+        Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+    }
+}
