@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -72,6 +74,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,6 +99,7 @@ import com.andy.jellywave.Settings
 import com.andy.jellywave.Source
 import com.andy.jellywave.Track
 import com.andy.jellywave.formatTime
+import kotlinx.coroutines.launch
 
 private val tabs = listOf("For you", "Songs", "Albums", "Artists", "Playlists", "Folders", "Genres")
 
@@ -258,7 +262,7 @@ fun SortButton(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-private val albumSorts = listOf("Title", "Artist", "Year", "Recently added")
+private val albumSorts = listOf("Title", "Artist", "Year", "Recently added", "Favorites first")
 
 @Composable
 private fun AlbumsTab(tracks: List<Track>) {
@@ -270,6 +274,7 @@ private fun AlbumsTab(tracks: List<Track>) {
                 1 -> list.sortedWith(compareBy({ it.artist.lowercase() }, { it.year }))
                 2 -> list.sortedByDescending { it.year }
                 3 -> list.sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }
+                4 -> { val favs = Library.favAlbums; list.sortedBy { it.title.lowercase() }.sortedByDescending { it.key in favs } }
                 else -> list.sortedBy { it.title.lowercase() }
             }
         }
@@ -410,6 +415,10 @@ fun AlbumScreen(key: String) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             TopBar("") {
+                val favAlbum = Library.isFavoriteAlbum(album.key)
+                IconButton(onClick = { Library.toggleFavoriteAlbum(album.key) }) {
+                    Icon(if (favAlbum) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite album", tint = if (favAlbum) JW.accent else JW.text)
+                }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     TrackMenu(tracks, menu, { menu = false }, showGoTo = false)
@@ -492,6 +501,7 @@ fun TrackListScreen(
     loading: Boolean = false,
     empty: String = "Nothing here yet.",
     onReorder: ((Int, Int) -> Unit)? = null,
+    onRemove: ((Int, Track) -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -534,6 +544,7 @@ fun TrackListScreen(
                     playlistId = playlistId,
                     trailing = if (reorder != null) { { DragHandle(reorder, lazyIndex) } } else null,
                     swipe = reorder?.draggingIndex == null,
+                    onRemove = if (onRemove != null) { { onRemove(i, t) } } else null,
                 )
             }
         }
@@ -606,20 +617,50 @@ fun UserPlaylistScreen(id: String) {
 
 @Composable
 fun RemotePlaylistScreen(id: String, name: String) {
-    var tracks by remember(id) { mutableStateOf<List<Track>>(emptyList()) }
+    var entries by remember(id) { mutableStateOf<List<Pair<Track, String>>>(emptyList()) }
     var loading by remember(id) { mutableStateOf(true) }
     var error by remember(id) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(id) {
         try {
-            val ts = Jellyfin.playlistTracks(id)
-            Library.remember(ts)
-            tracks = if (Settings.offline) ts.filter { Downloads.done.contains(it.id) } else ts
+            if (Settings.offline) throw Exception("offline")
+            val es = Jellyfin.playlistEntries(id)
+            Library.remember(es.map { it.first })
+            Library.cachePlaylist(id, es.map { it.first })
+            entries = es
         } catch (e: Exception) {
-            error = e.message
+            // Offline or unreachable: show the copy saved the last time this playlist was opened.
+            val cached = Library.cachedPlaylist(id).map { it to "" }
+            entries = if (Settings.offline) cached.filter { Downloads.done.contains(it.first.id) } else cached
+            if (cached.isEmpty() && !Settings.offline) error = e.message
         }
         loading = false
     }
-    TrackListScreen(name, null, tracks, loading = loading, empty = error?.let { "Couldn't load this playlist: $it" } ?: "This playlist is empty.")
+    val tracks = entries.map { it.first }
+    val pinned = id in Library.pinnedPlaylists
+    val remove: (Int, Track) -> Unit = { i, _ ->
+        val e = entries.getOrNull(i)
+        if (e != null && e.second.isNotEmpty()) {
+            scope.launch {
+                try {
+                    Jellyfin.removeFromPlaylist(id, listOf(e.second))
+                    entries = entries - e
+                    Library.refreshPlaylists()
+                } catch (ex: Exception) {
+                    Library.toast("Couldn't remove it: ${ex.message}")
+                }
+            }
+        }
+    }
+    TrackListScreen(
+        name, null, tracks, loading = loading,
+        empty = error?.let { "Couldn't load this playlist: $it" } ?: if (Settings.offline) "None of this playlist is downloaded." else "This playlist is empty.",
+        onRemove = if (Settings.offline) null else remove,
+    ) {
+        IconButton(onClick = { Library.togglePinned(id) }) {
+            Icon(Icons.Rounded.PushPin, if (pinned) "Stop keeping downloaded" else "Keep downloaded", tint = if (pinned) JW.accent else JW.dim)
+        }
+    }
 }
 
 // ---------------- Search ----------------

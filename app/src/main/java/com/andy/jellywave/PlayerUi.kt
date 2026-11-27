@@ -25,11 +25,18 @@ object PlayerUi {
         private set
     var buffering by mutableStateOf(false)
         private set
+
+    /**
+     * Shuffle is done by actually shuffling the queue (and remembering the original order),
+     * so what you see in the queue is always the real play order and can be rearranged.
+     */
     var shuffle by mutableStateOf(false)
         private set
+    private var unshuffled: List<String> = emptyList()
+
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
         private set
-    /** Playlist (window) indices in the order they'll play. */
+    /** Queue positions in play order. */
     var order by mutableStateOf(listOf<Int>())
         private set
     var keys by mutableStateOf(listOf<String>())
@@ -58,6 +65,9 @@ object PlayerUi {
                 return@addListener
             }
             controller = c
+            if (c.shuffleModeEnabled) c.shuffleModeEnabled = false
+            shuffle = Settings.prefs.getBoolean("shuffle_on", false)
+            unshuffled = Settings.prefs.getString("shuffle_orig", "")!!.split('\n').filter { it.isNotEmpty() }
             c.addListener(listener)
             syncAll(c)
             if (c.mediaItemCount == 0 && Settings.resumeOnStart) restore(c)
@@ -73,9 +83,7 @@ object PlayerUi {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             val c = controller ?: return
-            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
-                syncQueue(c)
-            }
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) syncQueue(c)
             syncState(c)
         }
     }
@@ -89,7 +97,6 @@ object PlayerUi {
         currentKey = c.currentMediaItem?.mediaId
         isPlaying = c.isPlaying
         buffering = c.playbackState == Player.STATE_BUFFERING
-        shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
         index = c.currentMediaItemIndex
         speed = c.playbackParameters.speed
@@ -99,18 +106,7 @@ object PlayerUi {
     private fun syncQueue(c: MediaController) {
         val n = c.mediaItemCount
         keys = (0 until n).map { c.getMediaItemAt(it).mediaId }
-        val tl = c.currentTimeline
-        if (tl.isEmpty) {
-            order = emptyList()
-            return
-        }
-        val list = ArrayList<Int>(n)
-        var i = tl.getFirstWindowIndex(c.shuffleModeEnabled)
-        while (i != C.INDEX_UNSET && list.size < n) {
-            list += i
-            i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled)
-        }
-        order = list
+        order = (0 until n).toList()
     }
 
     private fun restore(c: MediaController) {
@@ -124,15 +120,28 @@ object PlayerUi {
     private fun item(t: Track): MediaItem =
         MediaItem.Builder().setMediaId(t.key).setMediaMetadata(Library.metadata(t)).build()
 
+    private fun setShuffle(on: Boolean, original: List<String>) {
+        shuffle = on
+        unshuffled = original
+        Settings.prefs.edit().putBoolean("shuffle_on", on).putString("shuffle_orig", original.joinToString("\n")).apply()
+    }
+
     // ---------- Actions ----------
 
     fun play(tracks: List<Track>, start: Int = 0, shuffled: Boolean = false, dj: Boolean = false) {
         val c = controller ?: return Library.toast("Player is still starting, try again")
         if (tracks.isEmpty()) return
         if (!dj) Dj.stop()
-        c.shuffleModeEnabled = shuffled
-        val s = if (shuffled) Random.nextInt(tracks.size) else start.coerceIn(0, tracks.size - 1)
-        c.setMediaItems(tracks.map { item(it) }, s, 0L)
+        c.shuffleModeEnabled = false
+        if (shuffled) {
+            val first = Random.nextInt(tracks.size)
+            val list = listOf(tracks[first]) + tracks.filterIndexed { i, _ -> i != first }.shuffled()
+            setShuffle(true, tracks.map { it.key })
+            c.setMediaItems(list.map { item(it) }, 0, 0L)
+        } else {
+            setShuffle(false, emptyList())
+            c.setMediaItems(tracks.map { item(it) }, start.coerceIn(0, tracks.size - 1), 0L)
+        }
         c.prepare()
         c.play()
     }
@@ -174,7 +183,42 @@ object PlayerUi {
     fun position(): Long = controller?.currentPosition ?: 0L
     fun duration(): Long = controller?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: (current?.durationMs ?: 0L)
 
-    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+    /** Shuffle on: the playing song stays, everything else is shuffled after it. Off: the original order comes back. */
+    fun toggleShuffle() {
+        val c = controller ?: return
+        val n = c.mediaItemCount
+        if (n == 0) return setShuffle(!shuffle, emptyList())
+        val cur = c.currentMediaItemIndex.coerceIn(0, n - 1)
+        val items = (0 until n).map { c.getMediaItemAt(it) }
+        val others = items.filterIndexed { i, _ -> i != cur }
+        if (!shuffle) {
+            if (cur != 0) c.moveMediaItem(cur, 0)
+            if (n > 1) c.replaceMediaItems(1, n, others.shuffled())
+            setShuffle(true, items.map { it.mediaId })
+        } else {
+            val curKey = items[cur].mediaId
+            val pool = HashMap<String, ArrayDeque<MediaItem>>()
+            others.forEach { pool.getOrPut(it.mediaId) { ArrayDeque() }.addLast(it) }
+            val before = ArrayList<MediaItem>()
+            val after = ArrayList<MediaItem>()
+            var seenCur = false
+            for (k in unshuffled) {
+                if (!seenCur && k == curKey) { seenCur = true; continue }
+                val it = pool[k]?.removeFirstOrNull() ?: continue
+                if (seenCur) after += it else before += it
+            }
+            // Songs added while shuffled go to the end, in the order they're in now.
+            val used = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<MediaItem, Boolean>())
+            used.addAll(before)
+            used.addAll(after)
+            others.forEach { if (it !in used) after += it }
+            if (cur != 0) c.moveMediaItem(cur, 0)
+            if (n > 1) c.removeMediaItems(1, n)
+            if (after.isNotEmpty()) c.addMediaItems(after)
+            if (before.isNotEmpty()) c.addMediaItems(0, before)
+            setShuffle(false, emptyList())
+        }
+    }
 
     fun cycleRepeat() {
         val c = controller ?: return

@@ -76,11 +76,13 @@ object Dj {
                     if (picked.size >= size) break
                 }
                 if (picked.size < 3) continue
-                picked.forEach { used += it.key; labels[it.key] = mix.title }
-                val l = line(mix, picked[0], first)
-                intros[picked[0].key] = l
+                // When tempos are known, play the set from slowest to fastest so songs flow into each other.
+                val ordered = if (picked.count { Analysis.get(it.key) != null } >= 3) picked.sortedBy { Analysis.get(it.key)?.bpm ?: 999 } else picked
+                ordered.forEach { used += it.key; labels[it.key] = mix.title }
+                val l = line(mix, ordered[0], first)
+                intros[ordered[0].key] = l
                 DjVoice.prepare(l)
-                return picked
+                return ordered
             }
         }
         // Nothing fit the plan (small or untagged library): play a random set.

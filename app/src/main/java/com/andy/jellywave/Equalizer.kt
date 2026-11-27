@@ -32,8 +32,12 @@ object Eq {
     /** Set per song from ReplayGain / Jellyfin normalization. */
     @Volatile var replayGainDb = 0f
 
+    @Volatile var mono = false
+    /** -1 = all left, 0 = centered, 1 = all right. */
+    @Volatile var balance = 0f
+
     @UnstableApi
-    val processor = EqProcessor()
+    val processor = EqProcessor(true)
 
     val presets: LinkedHashMap<String, FloatArray> = linkedMapOf(
         "Flat" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
@@ -57,6 +61,8 @@ object Eq {
         bass = Settings.eqBass
         treble = Settings.eqTreble
         preamp = Settings.eqPreamp
+        mono = Settings.mono
+        balance = Settings.balance
         version++
     }
 
@@ -71,7 +77,36 @@ object Eq {
         Settings.eqBass = bass
         Settings.eqTreble = treble
         Settings.eqPreamp = preamp
+        Settings.mono = mono
+        Settings.balance = balance
         version++
+        if (Settings.eqPerDevice) saveRoute(OutputRoute.key)
+    }
+
+    // ---------- a separate EQ for each output (speaker, headphones, each Bluetooth device) ----------
+
+    fun saveRoute(key: String) {
+        val v = listOf(enabled, bands.joinToString(",") { "%.1f".format(java.util.Locale.US, it) }, bass, treble, preamp, Settings.eqPreset).joinToString("|")
+        Settings.prefs.edit().putString("eq_route_$key", v).apply()
+    }
+
+    /** Switches to the EQ saved for this output. Returns false if none was saved yet. */
+    fun loadRoute(key: String): Boolean {
+        val p = (Settings.prefs.getString("eq_route_$key", null) ?: return false).split('|')
+        if (p.size < 6) return false
+        enabled = p[0] == "true"
+        bands = parseBands(p[1])
+        bass = p[2].toFloatOrNull() ?: 0f
+        treble = p[3].toFloatOrNull() ?: 0f
+        preamp = p[4].toFloatOrNull() ?: 0f
+        Settings.eqPreset = p[5]
+        Settings.eqEnabled = enabled
+        Settings.eqBands = p[1]
+        Settings.eqBass = bass
+        Settings.eqTreble = treble
+        Settings.eqPreamp = preamp
+        version++
+        return true
     }
 
     fun setReplayGain(db: Float) {
@@ -82,9 +117,9 @@ object Eq {
     }
 }
 
-/** A 10-band peaking EQ plus bass/treble shelves, preamp, ReplayGain and a soft limiter. */
+/** A 10-band peaking EQ plus bass/treble shelves, preamp, ReplayGain, mono, balance and a soft limiter. */
 @UnstableApi
-class EqProcessor : BaseAudioProcessor() {
+class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProcessor() {
     private val count = 12 // 10 bands + bass shelf + treble shelf
     private val coef = Array(count) { DoubleArray(5) }
     private val active = BooleanArray(count)
@@ -92,9 +127,14 @@ class EqProcessor : BaseAudioProcessor() {
     private var seen = -1
     private var filtering = false
     private var gain = 1.0
+    private var monoOn = false
+    private var balL = 1.0
+    private var balR = 1.0
+    private val fr = DoubleArray(8)
+    private var vizSkip = false
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount > 8) return AudioProcessor.AudioFormat.NOT_SET
         return inputAudioFormat
     }
 
@@ -127,6 +167,11 @@ class EqProcessor : BaseAudioProcessor() {
         filtering = active.any { it }
         val db = Eq.replayGainDb + (if (on) Eq.preamp else 0f)
         gain = 10.0.pow(db / 20.0)
+        monoOn = Eq.mono
+        val bal = Eq.balance.coerceIn(-1f, 1f).toDouble()
+        balL = if (bal > 0) 1.0 - bal else 1.0
+        balR = if (bal < 0) 1.0 + bal else 1.0
+        if (feedsVisualizer) Viz.sampleRate = (sr / 2).toInt()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -134,39 +179,57 @@ class EqProcessor : BaseAudioProcessor() {
         val bytes = inputBuffer.remaining()
         if (bytes == 0) return
         val out = replaceOutputBuffer(bytes)
-        if (!filtering && abs(gain - 1.0) < 1e-4) {
+        val viz = feedsVisualizer && Viz.enabled
+        val ch = inputAudioFormat.channelCount.coerceIn(1, 8)
+        val stereoFx = ch >= 2 && (monoOn || balL != 1.0 || balR != 1.0)
+        if (!filtering && abs(gain - 1.0) < 1e-4 && !stereoFx && !viz) {
             out.put(inputBuffer)
             out.flip()
             return
         }
-        val ch = inputAudioFormat.channelCount.coerceAtLeast(1)
         if (state.size != ch) state = Array(ch) { DoubleArray(count * 2) }
         val frame = ch * 2
         val g = gain
         val limit = filtering || g > 1.0
+        val x = fr
         while (inputBuffer.remaining() >= frame) {
+            for (c in 0 until ch) x[c] = inputBuffer.short / 32768.0
+            if (monoOn && ch >= 2) {
+                val m = (x[0] + x[1]) * 0.5
+                x[0] = m
+                x[1] = m
+            }
             for (c in 0 until ch) {
-                var x = inputBuffer.short / 32768.0
+                var v = x[c]
                 if (filtering) {
                     val s = state[c]
                     for (i in 0 until count) {
                         if (!active[i]) continue
                         val k = coef[i]
                         val j = i * 2
-                        val y = k[0] * x + s[j]
-                        s[j] = k[1] * x - k[3] * y + s[j + 1]
-                        s[j + 1] = k[2] * x - k[4] * y
-                        x = y
+                        val y = k[0] * v + s[j]
+                        s[j] = k[1] * v - k[3] * y + s[j + 1]
+                        s[j + 1] = k[2] * v - k[4] * y
+                        v = y
                     }
                 }
-                x *= g
-                if (limit) {
-                    val a = abs(x)
-                    if (a > 0.89) x = sign(x) * (0.89 + 0.11 * tanh((a - 0.89) / 0.11))
+                v *= g
+                if (ch >= 2) {
+                    if (c == 0) v *= balL else if (c == 1) v *= balR
                 }
-                out.putShort((x * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort())
+                if (limit) {
+                    val a = abs(v)
+                    if (a > 0.89) v = sign(v) * (0.89 + 0.11 * tanh((a - 0.89) / 0.11))
+                }
+                x[c] = v
+                out.putShort((v * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort())
+            }
+            if (viz) {
+                vizSkip = !vizSkip
+                if (vizSkip) Viz.push((if (ch >= 2) (x[0] + x[1]) * 0.5 else x[0]).toFloat())
             }
         }
+        if (viz) Viz.mark()
         inputBuffer.position(inputBuffer.limit())
         out.flip()
     }

@@ -79,9 +79,13 @@ object Jellyfin {
             if (!r.isSuccessful) throw IOException("Server returned HTTP ${r.code}")
             JSONObject(r.body?.string() ?: "{}")
         }
+        finishLogin(url, json, user)
+    }
+
+    private suspend fun finishLogin(url: String, json: JSONObject, fallbackName: String): String {
         val token = json.str("AccessToken")
         val u = json.getJSONObject("User")
-        val name = u.str("Name", user)
+        val name = u.str("Name", fallbackName)
         val id = u.str("Id")
         val serverName = runCatching {
             http.newCall(request("$url/System/Info/Public", null).build()).execute().use { r -> JSONObject(r.body?.string() ?: "{}").str("ServerName") }
@@ -93,7 +97,42 @@ object Jellyfin {
             Settings.userName = name
             Settings.serverName = serverName
         }
-        name
+        return name
+    }
+
+    // ---------- Quick Connect: sign in with a 6-digit code instead of a password ----------
+
+    /** Returns (secret, code). The code is typed into Jellyfin on a device that's already signed in. */
+    suspend fun quickConnectStart(server: String): Pair<String, String> = withContext(Dispatchers.IO) {
+        val url = normalize(server)
+        var r = http.newCall(request("$url/QuickConnect/Initiate", null).post("".toRequestBody(jsonType)).build()).execute()
+        if (r.code == 405 || r.code == 404) {
+            r.close()
+            r = http.newCall(request("$url/QuickConnect/Initiate", null).build()).execute()
+        }
+        r.use {
+            if (it.code == 401) throw IOException("Quick Connect is turned off on this server")
+            if (!it.isSuccessful) throw IOException("Server returned HTTP ${it.code}")
+            val o = JSONObject(it.body?.string() ?: "{}")
+            o.str("Secret") to o.str("Code")
+        }
+    }
+
+    suspend fun quickConnectPoll(server: String, secret: String): Boolean = withContext(Dispatchers.IO) {
+        http.newCall(request("${normalize(server)}/QuickConnect/Connect?secret=${enc(secret)}", null).build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("Server returned HTTP ${r.code}")
+            JSONObject(r.body?.string() ?: "{}").optBoolean("Authenticated")
+        }
+    }
+
+    suspend fun quickConnectFinish(server: String, secret: String): String = withContext(Dispatchers.IO) {
+        val url = normalize(server)
+        val body = JSONObject().put("Secret", secret).toString().toRequestBody(jsonType)
+        val json = http.newCall(request("$url/Users/AuthenticateWithQuickConnect", null).post(body).build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("Server returned HTTP ${r.code}")
+            JSONObject(r.body?.string() ?: "{}")
+        }
+        finishLogin(url, json, "")
     }
 
     suspend fun logout() {
@@ -194,6 +233,57 @@ object Jellyfin {
         (0 until items.length()).map { parseTrack(items.getJSONObject(it)) }
     }
 
+    /** A playlist's songs paired with their playlist entry ids (needed to remove them). */
+    suspend fun playlistEntries(id: String): List<Pair<Track, String>> = withContext(Dispatchers.IO) {
+        val o = getObj("/Playlists/$id/Items?UserId=${uid()}&Fields=$TRACK_FIELDS")
+        val items = o.optJSONArray("Items") ?: JSONArray()
+        (0 until items.length()).map { items.getJSONObject(it) }.map { parseTrack(it) to it.str("PlaylistItemId") }
+    }
+
+    suspend fun addToPlaylist(playlistId: String, itemIds: List<String>) = withContext(Dispatchers.IO) {
+        itemIds.chunked(50).forEach { send("POST", "/Playlists/$playlistId/Items?ids=${it.joinToString(",")}&userId=${uid()}") }
+    }
+
+    suspend fun removeFromPlaylist(playlistId: String, entryIds: List<String>) = withContext(Dispatchers.IO) {
+        send("DELETE", "/Playlists/$playlistId/Items?entryIds=${entryIds.joinToString(",")}")
+    }
+
+    suspend fun createPlaylist(name: String, itemIds: List<String>) = withContext(Dispatchers.IO) {
+        send("POST", "/Playlists", JSONObject().put("Name", name).put("Ids", JSONArray(itemIds)).put("UserId", uid()).put("MediaType", "Audio"))
+    }
+
+    /** Album-level volume leveling values and which albums are favorites. */
+    suspend fun fetchAlbums(gains: MutableMap<String, Float>, favorites: MutableSet<String>) = withContext(Dispatchers.IO) {
+        var start = 0
+        while (true) {
+            val o = getObj("/Users/${uid()}/Items?IncludeItemTypes=MusicAlbum&Recursive=true&EnableUserData=true&StartIndex=$start&Limit=1000")
+            val items = o.optJSONArray("Items") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val j = items.getJSONObject(i)
+                val id = j.str("Id")
+                if (j.has("NormalizationGain") && !j.isNull("NormalizationGain")) gains[id] = j.getDouble("NormalizationGain").toFloat()
+                if (j.optJSONObject("UserData")?.optBoolean("IsFavorite") == true) favorites += id
+            }
+            start += items.length()
+            if (items.length() == 0 || start >= o.optInt("TotalRecordCount", 0)) break
+        }
+    }
+
+    /** Tells Jellyfin about a play that happened while offline. */
+    suspend fun markPlayed(itemId: String, epochSec: Long) = withContext(Dispatchers.IO) {
+        send("POST", "/Users/${uid()}/PlayedItems/$itemId?datePlayed=${enc(Instant.ofEpochSecond(epochSec).toString())}")
+    }
+
+    /** True when Jellyfin can be reached right now (signed in, not in offline mode, and there's a network). */
+    fun online(): Boolean {
+        if (!signedIn || Settings.offline) return false
+        return try {
+            (Library.app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).activeNetwork != null
+        } catch (e: Exception) {
+            true
+        }
+    }
+
     suspend fun instantMix(itemId: String): List<Track> = withContext(Dispatchers.IO) {
         val o = getObj("/Items/$itemId/InstantMix?UserId=${uid()}&Limit=100&Fields=$TRACK_FIELDS")
         val items = o.optJSONArray("Items") ?: JSONArray()
@@ -237,7 +327,7 @@ object Jellyfin {
             (if (tag.isNotEmpty()) "&tag=$tag" else "") + "&api_key=${Settings.token}"
     }
 
-    private fun onMeteredNetwork(): Boolean = try {
+    fun onMeteredNetwork(): Boolean = try {
         val cm = Library.app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         cm.isActiveNetworkMetered
     } catch (e: Exception) {
@@ -254,6 +344,11 @@ object Jellyfin {
                 "&Container=mp3&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&AudioBitRate=${q * 1000}"
         }
     }
+
+    /** A download that the server converts to a smaller MP3 first. */
+    fun transcodeDownloadUrl(itemId: String, kbps: Int) =
+        "${base()}/Audio/$itemId/stream.mp3?static=false&audioCodec=mp3&audioBitRate=${kbps * 1000}&maxStreamingBitrate=${kbps * 1000}" +
+            "&UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}"
 
     fun downloadUrl(itemId: String) = "${base()}/Items/$itemId/Download?api_key=${Settings.token}"
 

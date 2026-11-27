@@ -1,6 +1,16 @@
 package com.andy.jellywave
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,12 +62,19 @@ object Downloads {
     fun has(id: String) = files.containsKey(id)
     fun file(id: String): File? = files[id]?.takeIf { it.exists() }
 
-    fun enqueue(tracks: List<Track>) {
+    val pendingCount: Int get() = pending.size
+
+    fun enqueue(tracks: List<Track>, quiet: Boolean = false) {
         val todo = tracks.filter { it.source == Source.JELLYFIN && !has(it.id) && pending.add(it.id) }
         if (todo.isEmpty()) return
         progress = progress + todo.associate { it.id to 0f }
         todo.forEach { queue.trySend(it) }
-        toast(if (todo.size == 1) "Downloading ${todo[0].title}" else "Downloading ${todo.size} songs")
+        if (!quiet) toast(if (todo.size == 1) "Downloading ${todo[0].title}" else "Downloading ${todo.size} songs")
+        // A foreground service keeps downloads going after the app is closed.
+        try {
+            ContextCompat.startForegroundService(Library.app, Intent(Library.app, DownloadService::class.java))
+        } catch (e: Exception) {
+        }
     }
 
     private suspend fun setProgress(id: String, p: Float?) = withContext(Dispatchers.Main) {
@@ -67,9 +84,10 @@ object Downloads {
     private suspend fun download(t: Track) {
         val id = t.id
         try {
-            val ext = t.container.ifBlank { "audio" }
+            val q = Settings.downloadQuality
+            val ext = if (q > 0) "mp3" else t.container.ifBlank { "audio" }
             val part = File(dir, "$id.part")
-            val req = Request.Builder().url(Jellyfin.downloadUrl(id)).build()
+            val req = Request.Builder().url(if (q > 0) Jellyfin.transcodeDownloadUrl(id, q) else Jellyfin.downloadUrl(id)).build()
             Jellyfin.http.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
                 val body = r.body ?: throw Exception("empty response")
@@ -99,6 +117,7 @@ object Downloads {
             part.renameTo(final)
             files[id] = final
             withContext(Dispatchers.Main) { refresh() }
+            Analysis.start()
         } catch (e: Exception) {
             File(dir, "$id.part").delete()
             withContext(Dispatchers.Main) { toast("Download failed: ${t.title} (${e.message})") }
@@ -117,5 +136,64 @@ object Downloads {
 
     private fun toast(msg: String) {
         scope.launch(Dispatchers.Main) { Toast.makeText(Library.app, msg, Toast.LENGTH_SHORT).show() }
+    }
+}
+
+/** Keeps the app alive while songs download, with a progress notification. Stops itself when the queue is empty. */
+class DownloadService : Service() {
+    private val h = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            if (Downloads.pendingCount == 0) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            } else {
+                getSystemService(NotificationManager::class.java).notify(ID, build())
+                h.postDelayed(this, 1500)
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Library.init(this)
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
+        try {
+            startForeground(ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } catch (e: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        h.removeCallbacks(tick)
+        h.postDelayed(tick, 1500)
+        return START_NOT_STICKY
+    }
+
+    private fun build(): Notification {
+        val n = Downloads.pendingCount
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle("Downloading music")
+            .setContentText(if (n == 1) "1 song left" else "$n songs left")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(0, 0, true)
+            .build()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        h.removeCallbacks(tick)
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL = "downloads"
+        private const val ID = 4201
     }
 }

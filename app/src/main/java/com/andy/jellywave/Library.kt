@@ -46,6 +46,16 @@ object Library {
     var recentPlays by mutableStateOf(listOf<String>())
         private set
 
+    /** Favorite albums, by album key. Jellyfin ones sync with the server. */
+    var favAlbums by mutableStateOf(setOf<String>())
+        private set
+    /** Jellyfin playlists that are kept downloaded. */
+    var pinnedPlaylists by mutableStateOf(setOf<String>())
+        private set
+    /** Jellyfin album id -> album-level volume leveling, in dB. */
+    @Volatile var albumGain: Map<String, Float> = emptyMap()
+        private set
+
     var syncing by mutableStateOf(false)
         private set
     var syncError by mutableStateOf<String?>(null)
@@ -79,6 +89,15 @@ object Library {
         remotePlaylists = readRemotePlaylists(p.getString("jf_playlists", "[]")!!)
         playCounts = readCounts(p.getString("play_counts", "{}")!!)
         recentPlays = p.getString("recent_plays", "")!!.split('\n').filter { it.isNotEmpty() }
+        favAlbums = p.getString("fav_albums", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        pinnedPlaylists = Settings.autoDlPlaylists.split('\n').filter { it.isNotEmpty() }.toSet()
+        albumGain = try {
+            val o = JSONObject(p.getString("album_gain", "{}")!!)
+            o.keys().asSequence().associateWith { o.getDouble(it).toFloat() }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        Analysis.init()
         reindex()
     }
 
@@ -204,6 +223,7 @@ object Library {
                 withContext(Dispatchers.IO) { writeCache("local_tracks.json", list) }
             } finally {
                 scanning = false
+                Analysis.start()
             }
         }
     }
@@ -228,6 +248,18 @@ object Library {
                     .putString("jf_playlists", writeRemotePlaylists(pls))
                     .apply()
                 withContext(Dispatchers.IO) { writeCache("jf_tracks.json", tracks) }
+                runCatching {
+                    val gains = HashMap<String, Float>()
+                    val favA = HashSet<String>()
+                    Jellyfin.fetchAlbums(gains, favA)
+                    albumGain = gains
+                    favAlbums = favAlbums.filter { !it.startsWith("jf:") }.toSet() + favA.map { "jf:album:$it" }
+                    val o = JSONObject()
+                    gains.forEach { (k, v) -> o.put(k, v.toDouble()) }
+                    Settings.prefs.edit().putString("album_gain", o.toString()).putString("fav_albums", favAlbums.joinToString("\n")).apply()
+                }
+                runCatching { flushPendingPlays() }
+                runCatching { autoDownload() }
                 if (showToast) toast("Synced ${tracks.size} songs from Jellyfin")
             } catch (e: Exception) {
                 syncError = e.message ?: e.toString()
@@ -287,6 +319,96 @@ object Library {
             localFavorites = if (fav) localFavorites + t.key else localFavorites - t.key
             Settings.prefs.edit().putString("local_favs", localFavorites.joinToString("\n")).apply()
         }
+    }
+
+    fun isFavoriteAlbum(key: String) = key in favAlbums
+
+    fun toggleFavoriteAlbum(key: String) {
+        val fav = key !in favAlbums
+        favAlbums = if (fav) favAlbums + key else favAlbums - key
+        Settings.prefs.edit().putString("fav_albums", favAlbums.joinToString("\n")).apply()
+        val id = key.removePrefix("jf:album:")
+        if (key.startsWith("jf:album:") && !id.contains('|') && Jellyfin.signedIn) {
+            scope.launch {
+                try {
+                    Jellyfin.setFavorite(id, fav)
+                } catch (e: Exception) {
+                    toast("Couldn't update favorite on Jellyfin: ${e.message}")
+                }
+            }
+        }
+    }
+
+    // ---------- Jellyfin playlists: keep downloaded, offline copies ----------
+
+    fun togglePinned(playlistId: String) {
+        val on = playlistId !in pinnedPlaylists
+        pinnedPlaylists = if (on) pinnedPlaylists + playlistId else pinnedPlaylists - playlistId
+        Settings.autoDlPlaylists = pinnedPlaylists.joinToString("\n")
+        if (on) {
+            toast("This playlist will stay downloaded")
+            scope.launch { runCatching { autoDownload() } }
+        } else {
+            toast("No longer keeping this playlist downloaded")
+        }
+    }
+
+    fun cachePlaylist(playlistId: String, tracks: List<Track>) {
+        Settings.prefs.edit().putString("plk_$playlistId", tracks.joinToString("\n") { it.key }).apply()
+    }
+
+    fun cachedPlaylist(playlistId: String): List<Track> =
+        Settings.prefs.getString("plk_$playlistId", "")!!.split('\n').mapNotNull { get(it) }
+
+    fun refreshPlaylists() {
+        scope.launch {
+            runCatching {
+                val pls = Jellyfin.playlists()
+                remotePlaylists = pls
+                Settings.prefs.edit().putString("jf_playlists", writeRemotePlaylists(pls)).apply()
+            }
+        }
+    }
+
+    /** Downloads favorites and pinned playlists, if those options are on. */
+    private suspend fun autoDownload() {
+        if (!Settings.autoDlFavorites && pinnedPlaylists.isEmpty()) return
+        if (Settings.offline || (Settings.autoDlWifiOnly && Jellyfin.onMeteredNetwork())) return
+        val want = LinkedHashMap<String, Track>()
+        if (Settings.autoDlFavorites) {
+            remote.forEach { if (it.id in jfFavorites || it.albumKey in favAlbums) want[it.key] = it }
+        }
+        for (pid in pinnedPlaylists) {
+            runCatching {
+                val ts = Jellyfin.playlistTracks(pid)
+                remember(ts)
+                cachePlaylist(pid, ts)
+                ts.forEach { want[it.key] = it }
+            }
+        }
+        Downloads.enqueue(want.values.toList(), quiet = true)
+    }
+
+    // ---------- Plays made while offline, sent to Jellyfin later ----------
+
+    fun addPendingPlay(itemId: String) {
+        val p = Settings.prefs
+        val cur = p.getString("pending_plays", "")!!
+        p.edit().putString("pending_plays", (cur + "\n" + itemId + "|" + System.currentTimeMillis() / 1000).trim()).apply()
+    }
+
+    private suspend fun flushPendingPlays() {
+        val lines = Settings.prefs.getString("pending_plays", "")!!.split('\n').filter { it.contains('|') }
+        if (lines.isEmpty()) return
+        val left = ArrayList<String>()
+        for (l in lines) {
+            try {
+                Jellyfin.markPlayed(l.substringBefore('|'), l.substringAfter('|').toLong())
+            } catch (e: Exception) {
+                left += l
+            }
+        }
+        Settings.prefs.edit().putString("pending_plays", left.joinToString("\n")).apply()
     }
 
     // ---------- Play history ----------

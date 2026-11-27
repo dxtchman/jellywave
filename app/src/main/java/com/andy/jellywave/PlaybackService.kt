@@ -96,6 +96,7 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         Library.init(this)
         Eq.load()
+        OutputRoute.start(this)
 
         player = buildPlayer(this, Eq.processor, handleFocus = true)
         player.skipSilenceEnabled = Settings.skipSilence
@@ -129,6 +130,7 @@ class PlaybackService : MediaLibraryService() {
         reportedId?.let { id -> val pos = lastPos; io.launch { Jellyfin.reportStop(id, pos) } }
         main.removeCallbacksAndMessages(null)
         Engine.player = null
+        OutputRoute.stop()
         tail?.release()
         tail = null
         session?.release()
@@ -159,6 +161,8 @@ class PlaybackService : MediaLibraryService() {
         if (player.currentPosition >= minOf(dur / 2, 240_000L)) {
             countedKey = key
             Library.notePlayed(key)
+            val t = Library.get(key)
+            if (t != null && t.source == Source.JELLYFIN && !Jellyfin.online()) Library.addPendingPlay(t.id)
         }
     }
 
@@ -179,18 +183,20 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onTracksChanged(tracks: Tracks) {
             if (!localGainPending || !Settings.replayGain) return
+            var trackGain: Float? = null
+            var albumGain: Float? = null
             for (group in tracks.groups) {
                 if (group.type != C.TRACK_TYPE_AUDIO || group.length == 0) continue
                 val md = group.getTrackFormat(0).metadata ?: continue
                 for (i in 0 until md.length()) {
-                    val gain = parseGain(md.get(i).toString())
-                    if (gain != null) {
-                        localGainPending = false
-                        Eq.setReplayGain(gain + Settings.rgPreamp)
-                        return
-                    }
+                    val entry = md.get(i).toString()
+                    if (trackGain == null) trackGain = parseGain(trackGainRegex, entry)
+                    if (albumGain == null) albumGain = parseGain(albumGainRegex, entry)
                 }
             }
+            val gain = (if (Settings.rgMode == 1) albumGain ?: trackGain else trackGain ?: albumGain) ?: return
+            localGainPending = false
+            Eq.setReplayGain(gain + Settings.rgPreamp)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -231,7 +237,8 @@ class PlaybackService : MediaLibraryService() {
             Eq.setReplayGain(0f)
             return
         }
-        val g = t.gainDb
+        val albumG = if (Settings.rgMode == 1 && t.source == Source.JELLYFIN) Library.albumGain[t.albumKey.removePrefix("jf:album:")] else null
+        val g = albumG ?: t.gainDb
         if (g != null) {
             localGainPending = false
             Eq.setReplayGain(g + Settings.rgPreamp)
@@ -241,10 +248,11 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private val gainRegex = Regex("""replaygain_track_gain\D{0,40}?(-?\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE)
+    private val trackGainRegex = Regex("""replaygain_track_gain\D{0,40}?(-?\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE)
+    private val albumGainRegex = Regex("""replaygain_album_gain\D{0,40}?(-?\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE)
 
-    private fun parseGain(entry: String): Float? =
-        gainRegex.find(entry)?.groupValues?.get(1)?.replace(',', '.')?.toFloatOrNull()?.coerceIn(-24f, 24f)
+    private fun parseGain(regex: Regex, entry: String): Float? =
+        regex.find(entry)?.groupValues?.get(1)?.replace(',', '.')?.toFloatOrNull()?.coerceIn(-24f, 24f)
 
     private fun saveQueue() {
         if (!::player.isInitialized) return
@@ -258,7 +266,7 @@ class PlaybackService : MediaLibraryService() {
     // ---------- crossfade ----------
 
     private var tail: ExoPlayer? = null
-    private val tailProcessor = EqProcessor()
+    private val tailProcessor = EqProcessor(false)
     private var armedFor: String? = null
     private var fading = false
     private var fadeStep = 0

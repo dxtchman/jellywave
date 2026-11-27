@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
@@ -78,6 +79,7 @@ import com.andy.jellywave.Album
 import com.andy.jellywave.Downloads
 import com.andy.jellywave.Jellyfin
 import com.andy.jellywave.Library
+import com.andy.jellywave.Mixes
 import com.andy.jellywave.PlayerUi
 import com.andy.jellywave.Settings
 import com.andy.jellywave.Source
@@ -192,6 +194,7 @@ fun TrackRow(
     playlistId: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     swipe: Boolean = true,
+    onRemove: (() -> Unit)? = null,
 ) {
     val playing = PlayerUi.currentKey == t.key
     var menu by remember { mutableStateOf(false) }
@@ -254,7 +257,7 @@ fun TrackRow(
         if (!selecting) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = JW.dim) }
-                TrackMenu(listOf(t), menu, { menu = false }, playlistId = playlistId)
+                TrackMenu(listOf(t), menu, { menu = false }, playlistId = playlistId, onRemove = onRemove)
             }
         }
     }
@@ -268,7 +271,7 @@ private fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
 
 /** The ⋮ menu for one or more songs. */
 @Composable
-fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, playlistId: String? = null, showGoTo: Boolean = true) {
+fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, playlistId: String? = null, showGoTo: Boolean = true, onRemove: (() -> Unit)? = null) {
     val nav = LocalNav.current
     val t = tracks.firstOrNull() ?: return
     val single = tracks.size == 1
@@ -286,6 +289,11 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
                 MenuItem("Go to album", Icons.Rounded.Album) { onDismiss(); nav.push(Route.AlbumR(t.albumKey)) }
                 MenuItem("Go to artist", Icons.Rounded.Person) { onDismiss(); nav.push(Route.ArtistR(t.artistOrAlbumArtist)) }
             }
+            MenuItem("Song radio", Icons.Rounded.Radio) {
+                onDismiss()
+                val mix = Mixes.radio(t)
+                if (mix.size < 4) Library.toast("Not enough similar songs yet") else PlayerUi.play(mix)
+            }
             if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
                 MenuItem("Instant mix", Icons.Rounded.AutoAwesome) { onDismiss(); instantMix(t.id) }
             }
@@ -300,6 +308,9 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
         }
         if (playlistId != null && single) {
             MenuItem("Remove from playlist", Icons.Rounded.RemoveCircleOutline) { onDismiss(); Library.removeFromPlaylist(playlistId, t.key) }
+        }
+        if (onRemove != null && single) {
+            MenuItem("Remove from playlist", Icons.Rounded.RemoveCircleOutline) { onDismiss(); onRemove() }
         }
     }
 }
@@ -404,7 +415,7 @@ fun AddToPlaylistDialog() {
                 }
                 if (Library.userPlaylists.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    LazyColumn(Modifier.heightIn(max = 190.dp)) {
                         items(Library.userPlaylists, key = { it.id }) { p ->
                             Text(
                                 "${p.name}  ·  ${p.keys.size}",
@@ -413,6 +424,44 @@ fun AddToPlaylistDialog() {
                                     Library.addToPlaylist(p.id, tracks.map { it.key })
                                     Library.toast("Added to ${p.name}")
                                     UiState.addToPlaylist = null
+                                }.padding(vertical = 12.dp),
+                            )
+                        }
+                    }
+                }
+                val jfIds = tracks.filter { it.source == Source.JELLYFIN }.map { it.id }
+                if (jfIds.isNotEmpty() && Jellyfin.signedIn && !Settings.offline) {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                    Text("On your Jellyfin server", color = JW.dim, fontSize = 12.sp)
+                    TextButton(onClick = {
+                        val n = name.ifBlank { "New playlist" }
+                        UiState.addToPlaylist = null
+                        UiState.scope.launch {
+                            try {
+                                Jellyfin.createPlaylist(n, jfIds)
+                                Library.toast("Created $n on Jellyfin")
+                                Library.refreshPlaylists()
+                            } catch (e: Exception) {
+                                Library.toast("Couldn't create the playlist: ${e.message}")
+                            }
+                        }
+                    }) { Text("Create \"${name.ifBlank { "New playlist" }}\" on Jellyfin") }
+                    LazyColumn(Modifier.heightIn(max = 160.dp)) {
+                        items(Library.remotePlaylists, key = { "jf" + it.id }) { p ->
+                            Text(
+                                "${p.name}  ·  ${p.count}",
+                                fontSize = 16.sp,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    UiState.addToPlaylist = null
+                                    UiState.scope.launch {
+                                        try {
+                                            Jellyfin.addToPlaylist(p.id, jfIds)
+                                            Library.toast("Added to ${p.name} on Jellyfin")
+                                            Library.refreshPlaylists()
+                                        } catch (e: Exception) {
+                                            Library.toast("Couldn't add to ${p.name}: ${e.message}")
+                                        }
+                                    }
                                 }.padding(vertical = 12.dp),
                             )
                         }

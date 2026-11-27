@@ -7,7 +7,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -68,6 +72,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,7 +86,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -102,6 +111,8 @@ import com.andy.jellywave.Settings
 import com.andy.jellywave.SleepTimer
 import com.andy.jellywave.Source
 import com.andy.jellywave.Track
+import com.andy.jellywave.Viz
+import com.andy.jellywave.Waveforms
 import com.andy.jellywave.formatTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -188,6 +199,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showLyrics by remember { mutableStateOf(Settings.lyricsOpen) }
     var lyricLines by remember(t?.key) { mutableStateOf<List<LyricLine>?>(null) }
     LaunchedEffect(t?.key) { if (t != null) lyricLines = Lyrics.load(t) }
+    var wave by remember(t?.key) { mutableStateOf<FloatArray?>(null) }
+    LaunchedEffect(t?.key, Settings.waveform) { wave = if (t != null && Settings.waveform) Waveforms.load(t) else null }
     var sheet by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
 
@@ -267,6 +280,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
+            if (Settings.visualizer && !showLyrics) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(t.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
@@ -299,7 +313,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         .clickable { showLyrics = true; Settings.lyricsOpen = true },
                 )
             }
-            SeekBar(pos, dur)
+            SeekBar(pos, dur, wave)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = PlayerUi::toggleShuffle) {
@@ -372,11 +386,10 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 @Composable
-private fun SeekBar(pos: Long, dur: Long) {
+private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?) {
     var dragging by remember { mutableStateOf(false) }
     var value by remember { mutableFloatStateOf(0f) }
     // After a seek, keep showing where you let go until the player has actually moved there.
-    // Without this the bar flicks back to the old time for a moment.
     var pending by remember { mutableStateOf<Long?>(null) }
     val target = pending
     LaunchedEffect(pos) {
@@ -395,21 +408,103 @@ private fun SeekBar(pos: Long, dur: Long) {
         else -> pos
     }
     val shown = if (dragging) value else if (dur > 0) (shownMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    val onChange: (Float) -> Unit = { dragging = true; value = it }
+    val onDone: () -> Unit = {
+        val ms = (value * dur).toLong()
+        pending = ms
+        PlayerUi.seekTo(ms)
+        dragging = false
+    }
     Column {
-        Slider(
-            value = shown,
-            onValueChange = { dragging = true; value = it },
-            onValueChangeFinished = {
-                val ms = (value * dur).toLong()
-                pending = ms
-                PlayerUi.seekTo(ms)
-                dragging = false
-            },
-            colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.text, inactiveTrackColor = JW.text.copy(alpha = 0.2f)),
-        )
+        if (wave != null) {
+            WaveBar(wave, shown, onChange, onDone)
+        } else {
+            Slider(
+                value = shown,
+                onValueChange = onChange,
+                onValueChangeFinished = onDone,
+                colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.text, inactiveTrackColor = JW.text.copy(alpha = 0.2f)),
+            )
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Text(formatTime(shownMs), fontSize = 12.sp, color = JW.dim, modifier = Modifier.weight(1f))
             Text("-" + formatTime((dur - shownMs).coerceAtLeast(0)), fontSize = 12.sp, color = JW.dim)
+        }
+    }
+}
+
+/** The seek bar drawn as the song's waveform. Tap or drag anywhere on it. */
+@Composable
+private fun WaveBar(wave: FloatArray, progress: Float, onChange: (Float) -> Unit, onDone: () -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
+    Canvas(
+        Modifier.fillMaxWidth().height(52.dp).padding(vertical = 4.dp).pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                change((down.position.x / size.width).coerceIn(0f, 1f))
+                drag(down.id) { c ->
+                    c.consume()
+                    change((c.position.x / size.width).coerceIn(0f, 1f))
+                }
+                done()
+            }
+        },
+    ) {
+        val n = wave.size
+        val w = size.width / n
+        val mid = size.height / 2f
+        for (i in 0 until n) {
+            val h = (wave[i] * size.height).coerceAtLeast(w * 0.6f)
+            val x = i * w + w / 2f
+            val played = (i + 0.5f) / n <= progress
+            drawLine(
+                color = if (played) JW.text else JW.text.copy(alpha = 0.25f),
+                start = Offset(x, mid - h / 2f),
+                end = Offset(x, mid + h / 2f),
+                strokeWidth = w * 0.62f,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/** Live bars that move with the music. */
+@Composable
+private fun VizBars(modifier: Modifier) {
+    val bands = 36
+    val levels = remember { FloatArray(bands) }
+    val tmp = remember { FloatArray(bands) }
+    var frame by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        Viz.enabled = true
+        onDispose { Viz.enabled = false }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            Viz.spectrum(tmp)
+            for (i in 0 until bands) {
+                val v = tmp[i]
+                levels[i] = if (v > levels[i]) levels[i] * 0.4f + v * 0.6f else levels[i] * 0.86f + v * 0.14f
+            }
+            frame++
+            delay(33)
+        }
+    }
+    Canvas(modifier) {
+        if (frame < 0) return@Canvas
+        val w = size.width / bands
+        for (i in 0 until bands) {
+            val h = (levels[i] * size.height).coerceAtLeast(2f)
+            val x = i * w + w / 2f
+            drawLine(
+                color = JW.text.copy(alpha = 0.3f + 0.5f * levels[i]),
+                start = Offset(x, size.height),
+                end = Offset(x, size.height - h),
+                strokeWidth = w * 0.55f,
+                cap = StrokeCap.Round,
+            )
         }
     }
 }
@@ -469,7 +564,7 @@ private fun QueueSheet() {
     val upcoming = order.drop(pos)
     val state = rememberLazyListState()
     val local = remember(upcoming, keys) { mutableStateListOf<Int>().apply { addAll(upcoming) } }
-    val canDrag = !PlayerUi.shuffle
+    val canDrag = true
     val reorder = remember(upcoming, keys) {
         ReorderState(
             state, header = 0, minPos = 1, count = { local.size },
@@ -484,7 +579,7 @@ private fun QueueSheet() {
                 Text("Up next", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(
                     "${upcoming.size} songs • ${formatTime(upcoming.sumOf { Library.get(keys.getOrNull(it))?.durationMs ?: 0L })}" +
-                        if (PlayerUi.shuffle) " • shuffled (turn off shuffle to reorder)" else " • hold ≡ to reorder, swipe to remove",
+                        (if (PlayerUi.shuffle) " • shuffled" else "") + " • hold ≡ to reorder, swipe to remove",
                     color = JW.dim, fontSize = 12.sp,
                 )
             }

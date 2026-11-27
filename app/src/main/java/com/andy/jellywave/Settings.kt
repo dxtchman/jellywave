@@ -95,6 +95,23 @@ object Settings {
     var djAiVoice by Pref("dj_ai_voice", 1)
     var djRate by Pref("dj_rate", 1.0f)
 
+    // Downloads
+    /** 0 = original file, otherwise an MP3 at this many kbps. */
+    var downloadQuality by Pref("download_quality", 0)
+    var autoDlFavorites by Pref("auto_dl_favs", false)
+    var autoDlWifiOnly by Pref("auto_dl_wifi", true)
+    var autoDlPlaylists by Pref("auto_dl_playlists", "")
+
+    // Sound
+    /** 0 = level each song, 1 = level by album. */
+    var rgMode by Pref("rg_mode", 0)
+    var mono by Pref("mono", false)
+    var balance by Pref("balance", 0f)
+    var eqPerDevice by Pref("eq_per_device", false)
+    var visualizer by Pref("visualizer", true)
+    var waveform by Pref("waveform", true)
+    var analyze by Pref("analyze", true)
+
     // Gestures: next, queue, favorite, playlist, download, none
     var swipeRight by Pref("swipe_right", "next")
     var swipeLeft by Pref("swipe_left", "queue")

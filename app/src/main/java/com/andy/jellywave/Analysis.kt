@@ -1,0 +1,315 @@
+package com.andy.jellywave
+
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.ByteOrder
+import java.nio.ShortBuffer
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** Decodes a song file to raw audio so it can be measured (tempo, energy, waveform). */
+object AudioDecode {
+    /**
+     * Hands 16-bit PCM chunks to [onChunk] (buffer, channels, sampleRate, time in microseconds).
+     * Return false from onChunk to stop early. [maxUs] = 0 decodes to the end.
+     */
+    fun decode(src: String, startUs: Long, maxUs: Long, onChunk: (ShortBuffer, Int, Int, Long) -> Boolean): Boolean {
+        val ex = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            if (src.startsWith("content://")) ex.setDataSource(Library.app, Uri.parse(src), null) else ex.setDataSource(src)
+            var format: MediaFormat? = null
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    ex.selectTrack(i)
+                    format = f
+                    break
+                }
+            }
+            val fmt = format ?: return false
+            if (startUs > 0) ex.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+            codec = c
+            c.configure(fmt, null, null, 0)
+            c.start()
+            var sr = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            val info = MediaCodec.BufferInfo()
+            var inDone = false
+            var firstPts = -1L
+            var idle = 0
+            while (idle < 400) {
+                var progressed = false
+                if (!inDone) {
+                    val ii = c.dequeueInputBuffer(5000)
+                    if (ii >= 0) {
+                        val buf = c.getInputBuffer(ii)!!
+                        val n = ex.readSampleData(buf, 0)
+                        if (n < 0) {
+                            c.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inDone = true
+                        } else {
+                            c.queueInputBuffer(ii, 0, n, ex.sampleTime, 0)
+                            ex.advance()
+                        }
+                        progressed = true
+                    }
+                }
+                val oi = c.dequeueOutputBuffer(info, 5000)
+                if (oi >= 0) {
+                    progressed = true
+                    var go = true
+                    if (info.size > 0) {
+                        val ob = c.getOutputBuffer(oi)!!
+                        ob.position(info.offset)
+                        ob.limit(info.offset + info.size)
+                        if (firstPts < 0) firstPts = info.presentationTimeUs
+                        go = onChunk(ob.order(ByteOrder.nativeOrder()).asShortBuffer(), ch, sr, info.presentationTimeUs)
+                    }
+                    c.releaseOutputBuffer(oi, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return true
+                    if (!go) return true
+                    if (maxUs > 0 && firstPts >= 0 && info.presentationTimeUs - firstPts > maxUs) return true
+                } else if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val of = c.outputFormat
+                    sr = of.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    ch = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    if (of.containsKey(MediaFormat.KEY_PCM_ENCODING) && of.getInteger(MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT) return false
+                    progressed = true
+                }
+                idle = if (progressed) 0 else idle + 1
+            }
+            return false
+        } catch (e: Throwable) {
+            return false
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { ex.release() }
+        }
+    }
+}
+
+/**
+ * Measures each song's tempo (BPM) and energy so mixes can work without genre tags.
+ * Works on songs stored on the phone and on downloads; runs quietly in the background.
+ */
+object Analysis {
+    class Feat(val bpm: Int, val energy: Float)
+
+    private val map = ConcurrentHashMap<String, Feat>()
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var running = false
+
+    /** How many songs have been measured. */
+    var count by mutableIntStateOf(0)
+        private set
+
+    private fun file() = File(Library.app.filesDir, "analysis.json")
+
+    fun init() {
+        try {
+            val o = JSONObject(file().readText())
+            for (k in o.keys()) {
+                val a = o.getJSONArray(k)
+                map[k] = Feat(a.getInt(0), a.getDouble(1).toFloat())
+            }
+        } catch (e: Exception) {
+        }
+        count = map.values.count { it.energy >= 0f }
+    }
+
+    fun get(key: String): Feat? = map[key]?.takeIf { it.energy >= 0f }
+
+    /** A file the decoder can open for this song, or null if it only exists as a stream. */
+    fun source(t: Track): String? = when (t.source) {
+        Source.LOCAL -> t.uri.ifEmpty { null }
+        Source.JELLYFIN -> Downloads.file(t.id)?.path
+    }
+
+    private fun save() {
+        val o = JSONObject()
+        map.forEach { (k, f) -> o.put(k, JSONArray().put(f.bpm).put(if (f.energy.isFinite()) f.energy.toDouble() else -1.0)) }
+        val tmp = File(Library.app.filesDir, "analysis.json.tmp")
+        tmp.writeText(o.toString())
+        tmp.renameTo(file())
+        val n = map.values.count { it.energy >= 0f }
+        main.post { count = n }
+    }
+
+    fun start() {
+        if (running || !Settings.analyze) return
+        running = true
+        thread(name = "jw-analysis", isDaemon = true, priority = Thread.MIN_PRIORITY) {
+            try {
+                var done = 0
+                val todo = (Library.local + Library.remote.filter { Downloads.has(it.id) }).filter { !map.containsKey(it.key) }
+                for (t in todo) {
+                    if (!Settings.analyze) break
+                    val src = source(t) ?: continue
+                    val f = try { analyze(src, t.durationMs) } catch (e: Throwable) { null }
+                    map[t.key] = f ?: Feat(0, -1f)
+                    done++
+                    if (done % 20 == 0) save()
+                    Thread.sleep(40)
+                }
+                if (done > 0) save()
+            } catch (e: Throwable) {
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    private fun analyze(src: String, durationMs: Long): Feat? {
+        // 40 seconds from about a third of the way in is enough to judge a song.
+        val startUs = if (durationMs > 100_000) durationMs * 300L else 0L
+        val env = FloatArray(9000)
+        var envN = 0
+        var acc = 0.0
+        var n = 0
+        var frame = 0
+        var sumSq = 0.0
+        var total = 0L
+        AudioDecode.decode(src, startUs, 40_000_000L) { buf, ch, sr, _ ->
+            if (frame == 0) frame = (sr / 200).coerceAtLeast(1)
+            val c = ch.coerceAtLeast(1)
+            while (buf.remaining() >= c) {
+                var m = 0f
+                for (i in 0 until c) m += buf.get()
+                val x = m / (c * 32768f)
+                val sq = (x * x).toDouble()
+                acc += sq
+                sumSq += sq
+                total++
+                n++
+                if (n >= frame) {
+                    if (envN < env.size) env[envN++] = sqrt(acc / n).toFloat()
+                    acc = 0.0
+                    n = 0
+                }
+            }
+            envN < env.size
+        }
+        if (envN < 2000 || total == 0L) return null
+
+        // Onset strength: how sharply the loudness jumps from one moment to the next.
+        val o = FloatArray(envN)
+        var mean = 0f
+        for (i in 1 until envN) {
+            val d = ln(1f + 60f * env[i]) - ln(1f + 60f * env[i - 1])
+            o[i] = if (d > 0f) d else 0f
+            mean += o[i]
+        }
+        mean /= envN
+        val onset = (mean / 0.02f).coerceIn(0f, 1f)
+        for (i in 0 until envN) o[i] -= mean
+
+        // Tempo: the beat spacing (60–180 BPM) at which the onsets line up with themselves best.
+        var best = 0.0
+        var bestLag = 100
+        for (lag in 67..200) {
+            var s = 0.0
+            val lim = envN - lag
+            var i = 0
+            while (i < lim) {
+                s += o[i] * o[i + lag]
+                i++
+            }
+            val bpm = 12000.0 / lag
+            val z = ln(bpm / 120.0) / ln(2.0) / 0.7
+            val v = s / lim * exp(-0.5 * z * z)
+            if (v > best) {
+                best = v
+                bestLag = lag
+            }
+        }
+        val rmsDb = 10.0 * log10(sumSq / total + 1e-12)
+        val loud = ((rmsDb + 28.0) / 20.0).coerceIn(0.0, 1.0)
+        val energy = (0.65 * loud + 0.35 * onset).toFloat()
+        return Feat((12000.0 / bestLag).roundToInt(), energy)
+    }
+}
+
+/** The shape of a song's loudness over time, drawn as the seek bar. */
+object Waveforms {
+    private const val N = 140
+    private val mem = HashMap<String, FloatArray>()
+
+    suspend fun load(t: Track): FloatArray? = withContext(Dispatchers.IO) {
+        val cached = synchronized(mem) { mem[t.key] }
+        if (cached != null) return@withContext cached
+        if (t.durationMs < 5_000 || t.durationMs > 1_500_000) return@withContext null
+        val src = Analysis.source(t) ?: return@withContext null
+        val dir = File(Library.app.filesDir, "wave").apply { mkdirs() }
+        val f = File(dir, Integer.toHexString(t.key.hashCode()) + "_" + t.durationMs + ".w")
+        val w: FloatArray? = if (f.exists() && f.length() == N.toLong()) {
+            val b = f.readBytes()
+            FloatArray(N) { (b[it].toInt() and 0xff) / 255f }
+        } else {
+            compute(src, t.durationMs)?.also { a ->
+                runCatching { f.writeBytes(ByteArray(N) { (a[it] * 255f).toInt().coerceIn(0, 255).toByte() }) }
+            }
+        }
+        if (w != null) synchronized(mem) {
+            if (mem.size > 30) mem.clear()
+            mem[t.key] = w
+        }
+        w
+    }
+
+    private fun compute(src: String, durationMs: Long): FloatArray? {
+        val sums = DoubleArray(N)
+        val counts = IntArray(N)
+        val durUs = durationMs * 1000.0
+        AudioDecode.decode(src, 0L, 0L) { buf, ch, _, pts ->
+            val idx = (pts / durUs * N).toInt().coerceIn(0, N - 1)
+            var s = 0.0
+            var c = 0
+            val step = ch.coerceAtLeast(1) * 4
+            var i = buf.position()
+            val end = buf.limit()
+            while (i < end) {
+                val x = buf.get(i) / 32768.0
+                s += x * x
+                c++
+                i += step
+            }
+            if (c > 0) {
+                sums[idx] += s / c
+                counts[idx]++
+            }
+            true
+        }
+        if (counts.count { it > 0 } < N / 3) return null
+        val out = FloatArray(N)
+        var max = 0f
+        for (i in 0 until N) {
+            out[i] = if (counts[i] > 0) sqrt(sums[i] / counts[i]).toFloat() else if (i > 0) out[i - 1] else 0f
+            if (out[i] > max) max = out[i]
+        }
+        if (max <= 0f) return null
+        for (i in 0 until N) out[i] = (out[i] / max).toDouble().pow(0.8).toFloat().coerceIn(0.04f, 1f)
+        return out
+    }
+}

@@ -176,6 +176,20 @@ fun SettingsScreen() {
         }
 
         Section("Downloads")
+        ChoiceRow(
+            "Download quality",
+            listOf(0 to "Original files (best quality)") + qualities.drop(1).map { it.first to "${it.second} MP3 (smaller)" },
+            Settings.downloadQuality,
+        ) { Settings.downloadQuality = it }
+        SwitchRow("Auto-download favorites", "Keeps your hearted songs and albums on this phone after each sync.", Settings.autoDlFavorites) {
+            Settings.autoDlFavorites = it
+            if (it) Library.sync()
+        }
+        SwitchRow("Auto-download on Wi-Fi only", null, Settings.autoDlWifiOnly) { Settings.autoDlWifiOnly = it }
+        Text(
+            "To keep a Jellyfin playlist downloaded, open it and tap the pin. Downloads keep going after you close the app.",
+            color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp),
+        )
         ClickRow(
             "${Downloads.done.size} songs downloaded",
             "%.1f MB on this phone".format(Locale.US, Downloads.totalBytes / 1_048_576.0) + if (Downloads.progress.isNotEmpty()) " • ${Downloads.progress.size} in progress" else "",
@@ -190,6 +204,11 @@ fun SettingsScreen() {
         Section("Playback")
         SwitchRow("ReplayGain / volume leveling", "Evens out loudness between songs using ReplayGain tags or Jellyfin's normalization.", Settings.replayGain) { Settings.replayGain = it }
         if (Settings.replayGain) {
+            ChoiceRow(
+                "Level by",
+                listOf(0 to "Song (every song equally loud)", 1 to "Album (keeps an album's loud and quiet songs as the artist made them)"),
+                Settings.rgMode,
+            ) { Settings.rgMode = it }
             var pre by remember { mutableFloatStateOf(Settings.rgPreamp) }
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Text("Leveling preamp: %+.1f dB".format(Locale.US, pre), color = JW.dim, fontSize = 13.sp)
@@ -239,6 +258,14 @@ fun SettingsScreen() {
             listOf(0 to "Show everything", 15 to "15 seconds", 30 to "30 seconds", 60 to "1 minute", 120 to "2 minutes"),
             Settings.minDurationSec,
         ) { Settings.minDurationSec = it; Library.scanLocal() }
+        SwitchRow(
+            "Analyze songs for smarter mixes",
+            "Measures tempo and energy of songs on your phone and downloads, so moods work without genre tags. ${com.andy.jellywave.Analysis.count} songs measured so far.",
+            Settings.analyze,
+        ) {
+            Settings.analyze = it
+            if (it) com.andy.jellywave.Analysis.start()
+        }
         ClickRow("Rescan phone music", if (Library.scanning) "Scanning…" else "${Library.local.size} songs on this phone") {
             if (!Library.hasAudioPermission()) UiState.requestPermission() else Library.scanLocal()
         }
@@ -273,6 +300,9 @@ fun SettingsScreen() {
         }
         SwitchRow("Colors from cover art", "Tints the now playing screen to match the album.", Settings.dynamicColors) { Settings.dynamicColors = it }
 
+        SwitchRow("Visualizer", "Bars that move with the music on the now playing screen.", Settings.visualizer) { Settings.visualizer = it }
+        SwitchRow("Waveform seek bar", "Shows the shape of the song. Works for songs on your phone and downloads.", Settings.waveform) { Settings.waveform = it }
+
         Section("About")
         Text("Jellywave ${BuildConfigInfo.version(ctx)}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(40.dp))
@@ -287,6 +317,29 @@ private fun LoginForm() {
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var qcSecret by remember { mutableStateOf<String?>(null) }
+    var qcCode by remember { mutableStateOf("") }
+    LaunchedEffect(qcSecret) {
+        val secret = qcSecret ?: return@LaunchedEffect
+        try {
+            var done = false
+            var tries = 0
+            while (!done && tries < 100) {
+                kotlinx.coroutines.delay(3000)
+                tries++
+                if (Jellyfin.quickConnectPoll(server, secret)) {
+                    val name = Jellyfin.quickConnectFinish(server, secret)
+                    Library.toast("Signed in as $name")
+                    Library.sync(showToast = true)
+                    done = true
+                }
+            }
+            if (!done) error = "Quick Connect timed out. Try again."
+        } catch (e: Exception) {
+            error = "Quick Connect failed: ${e.message}"
+        }
+        qcSecret = null
+    }
     Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text("Connect your Jellyfin server to stream, download and sync favorites.", color = JW.dim, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
@@ -300,7 +353,32 @@ private fun LoginForm() {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), modifier = Modifier.fillMaxWidth(),
         )
         if (error != null) Text(error!!, color = Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        if (qcSecret != null) {
+            Text(
+                "Quick Connect code: $qcCode",
+                fontSize = 22.sp, fontWeight = FontWeight.Bold, color = JW.accent, modifier = Modifier.padding(top = 10.dp),
+            )
+            Text(
+                "On a device that's already signed in to Jellyfin, open your user menu → Quick Connect and enter this code. Waiting…",
+                color = JW.dim, fontSize = 13.sp,
+            )
+        }
         Spacer(Modifier.height(10.dp))
+        TextButton(
+            onClick = {
+                error = null
+                scope.launch {
+                    try {
+                        val (secret, code) = Jellyfin.quickConnectStart(server)
+                        qcCode = code
+                        qcSecret = secret
+                    } catch (e: Exception) {
+                        error = "Quick Connect isn't available: ${e.message}"
+                    }
+                }
+            },
+            enabled = !busy && server.isNotBlank() && qcSecret == null,
+        ) { Text("Sign in with a Quick Connect code instead") }
         Button(
             onClick = {
                 busy = true
@@ -334,6 +412,8 @@ fun EqScreen() {
     var preamp by remember { mutableFloatStateOf(Eq.preamp) }
     var preset by remember { mutableStateOf(Settings.eqPreset) }
     var tick by remember { mutableIntStateOf(0) }
+    var mono by remember { mutableStateOf(Eq.mono) }
+    var balance by remember { mutableFloatStateOf(Eq.balance) }
 
     fun push(save: Boolean) {
         Eq.enabled = enabled
@@ -341,7 +421,9 @@ fun EqScreen() {
         Eq.bass = bass
         Eq.treble = treble
         Eq.preamp = preamp
-        if (save) { Eq.save(); Settings.eqPreset = preset } else Eq.version++
+        Eq.mono = mono
+        Eq.balance = balance
+        if (save) { Settings.eqPreset = preset; Eq.save() } else Eq.version++
         tick++
     }
 
@@ -399,6 +481,28 @@ fun EqScreen() {
             LabeledSlider("Bass", bass, -12f..12f, { bass = it; if (!enabled) enabled = true; push(false) }) { push(true) }
             LabeledSlider("Treble", treble, -12f..12f, { treble = it; if (!enabled) enabled = true; push(false) }) { push(true) }
             LabeledSlider("Preamp", preamp, -12f..6f, { preamp = it; push(false) }) { push(true) }
+        }
+
+        SwitchRow(
+            "Separate EQ for each output",
+            "Remembers a different EQ for the speaker, wired headphones and each Bluetooth device, and switches on its own. Now playing through: ${com.andy.jellywave.OutputRoute.name}.",
+            Settings.eqPerDevice,
+        ) {
+            Settings.eqPerDevice = it
+            if (it) Eq.saveRoute(com.andy.jellywave.OutputRoute.key)
+        }
+        SwitchRow("Mono", "Plays the same sound in both ears.", mono) { mono = it; push(true) }
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Balance", fontSize = 16.sp, modifier = Modifier.width(76.dp))
+            Text("L", color = JW.dim, fontSize = 12.sp)
+            Slider(
+                balance,
+                { balance = Math.round(it * 10) / 10f; push(false) },
+                valueRange = -1f..1f,
+                onValueChangeFinished = { push(true) },
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+            )
+            Text("R", color = JW.dim, fontSize = 12.sp)
         }
 
         var naming by remember { mutableStateOf(false) }

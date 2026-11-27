@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy.jellywave.DjVoice
+import com.andy.jellywave.Kokoro
 import com.andy.jellywave.Settings
 import java.util.Locale
 
@@ -59,6 +62,7 @@ fun VoiceScreen() {
     var gender by remember { mutableStateOf("All") }
     var accent by remember { mutableStateOf("All") }
     var rate by remember { mutableFloatStateOf(Settings.djRate) }
+    LaunchedEffect(Unit) { Kokoro.warmUp() }
     val list = DjVoice.voices.filter { (gender == "All" || it.gender == gender) && (accent == "All" || it.accent == accent) }
 
     LazyColumn(Modifier.fillMaxSize()) {
@@ -68,6 +72,8 @@ fun VoiceScreen() {
                 "Natural AI voices built into Jellywave. They run on your phone, so they're free and work offline. Tap a voice to pick it, or ▶ to hear it.",
                 color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
+            if (Kokoro.status.isNotEmpty()) Text(Kokoro.status, color = JW.accent, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+            Kokoro.error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) }
             Spacer(Modifier.height(8.dp))
             Chips(listOf("All", "Female", "Male"), gender) { gender = it }
             Spacer(Modifier.height(6.dp))
@@ -87,7 +93,10 @@ fun VoiceScreen() {
                     Text(v.name, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                     Text("${v.gender} • ${v.accent}", color = JW.dim, fontSize = 13.sp)
                 }
-                IconButton(onClick = { DjVoice.preview(v.sid) }) { Icon(Icons.Rounded.PlayCircle, "Preview", modifier = Modifier.size(30.dp)) }
+                IconButton(onClick = { DjVoice.preview(v.sid) }) {
+                    if (Kokoro.busySid == v.sid) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Rounded.PlayCircle, "Preview", modifier = Modifier.size(30.dp))
+                }
             }
         }
         item {

@@ -20,25 +20,44 @@ data class Mix(
  * Mixes reshuffle once a day.
  */
 object Mixes {
-    private class Mood(val id: String, val title: String, val sub: String, val c1: Long, val c2: Long, val words: List<String>)
+    /**
+     * A mood is matched by genre tag when a song has one. Songs with no genre are matched by their
+     * measured energy and tempo instead. Moods marked featOnly always use the measurements.
+     */
+    private class Mood(
+        val id: String, val title: String, val sub: String, val c1: Long, val c2: Long,
+        val words: List<String>,
+        val featOnly: Boolean = false,
+        val feat: ((Analysis.Feat) -> Boolean)? = null,
+    )
 
     private val moods = listOf(
         Mood("chill", "Chill", "Laid-back and easy", 0xFF3A7BD5, 0xFF00D2FF,
-            listOf("chill", "lo-fi", "lofi", "ambient", "downtempo", "trip hop", "trip-hop", "acoustic", "jazz", "bossa", "chillhop", "chillwave", "soul", "chillstep")),
+            listOf("chill", "lo-fi", "lofi", "ambient", "downtempo", "trip hop", "trip-hop", "acoustic", "jazz", "bossa", "chillhop", "chillwave", "soul", "chillstep"),
+            feat = { it.energy < 0.36f }),
         Mood("hype", "Hype", "Heavy drops, high energy", 0xFFFF416C, 0xFFFF4B2B,
-            listOf("dubstep", "riddim", "drum and bass", "drum & bass", "drum n bass", "dnb", "hardstyle", "trap", "bass music", "metal", "hardcore", "brostep", "punk", "tearout", "neurofunk", "jungle")),
+            listOf("dubstep", "riddim", "drum and bass", "drum & bass", "drum n bass", "dnb", "hardstyle", "trap", "bass music", "metal", "hardcore", "brostep", "punk", "tearout", "neurofunk", "jungle"),
+            feat = { it.energy > 0.74f }),
         Mood("party", "Party", "Dance floor ready", 0xFF8E2DE2, 0xFFFF00CC,
-            listOf("house", "dance", "edm", "electro", "disco", "techno", "club", "future bass", "reggaeton", "big room", "trance", "electronic")),
+            listOf("house", "dance", "edm", "electro", "disco", "techno", "club", "future bass", "reggaeton", "big room", "trance", "electronic"),
+            feat = { it.energy > 0.56f && it.bpm in 114..136 }),
         Mood("focus", "Focus", "Fewer words, more flow", 0xFF11998E, 0xFF38EF7D,
-            listOf("classical", "instrumental", "ambient", "soundtrack", "score", "piano", "post-rock", "minimal", "lo-fi", "lofi", "new age")),
+            listOf("classical", "instrumental", "ambient", "soundtrack", "score", "piano", "post-rock", "minimal", "lo-fi", "lofi", "new age"),
+            feat = { it.energy < 0.28f }),
         Mood("night", "Late Night", "After-hours vibes", 0xFF141E30, 0xFF6A3093,
-            listOf("r&b", "rnb", "synthwave", "darkwave", "deep house", "neo soul", "neo-soul", "slowed", "witch house", "phonk", "vaporwave")),
+            listOf("r&b", "rnb", "synthwave", "darkwave", "deep house", "neo soul", "neo-soul", "slowed", "witch house", "phonk", "vaporwave"),
+            feat = { it.energy in 0.3f..0.55f && it.bpm < 112 }),
         Mood("feelgood", "Feel Good", "Instant mood boost", 0xFFF7971E, 0xFFFFD200,
-            listOf("funk", "pop", "reggae", "motown", "ska", "country", "afrobeat", "k-pop", "kpop", "j-pop", "disco")),
+            listOf("funk", "pop", "reggae", "motown", "ska", "country", "afrobeat", "k-pop", "kpop", "j-pop", "disco"),
+            feat = { it.energy in 0.5f..0.74f && it.bpm in 95..126 }),
         Mood("rap", "Rap Caviar", "Bars on bars", 0xFF232526, 0xFFE52D27,
             listOf("hip hop", "hip-hop", "rap", "drill", "grime", "trap")),
         Mood("rock", "Rock Out", "Guitars up", 0xFF603813, 0xFFB29F94,
             listOf("rock", "alternative", "grunge", "emo", "indie", "metalcore", "pop punk")),
+        Mood("workout", "Workout", "Fast and loud, by the numbers", 0xFFCB2D3E, 0xFFEF473A,
+            emptyList(), featOnly = true, feat = { it.energy > 0.66f && it.bpm in 120..180 }),
+        Mood("winddown", "Wind Down", "The quietest songs you own", 0xFF2C3E50, 0xFF4CA1AF,
+            emptyList(), featOnly = true, feat = { it.energy < 0.24f }),
     )
 
     private var cacheKey = ""
@@ -54,7 +73,7 @@ object Mixes {
         val tracks = Library.visible()
         val counts = Library.playCounts
         val recent = Library.recentPlays
-        val key = "${day()}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}"
+        val key = "${day()}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}"
         if (key == cacheKey) return cache
         val out = generate(tracks, counts, recent)
         cacheKey = key
@@ -81,10 +100,45 @@ object Mixes {
         return out
     }
 
-    private fun matches(t: Track, words: List<String>): Boolean {
+    private fun matches(t: Track, m: Mood): Boolean {
         val g = t.genre.lowercase()
-        if (g.isBlank()) return false
-        return words.any { w -> g == w || g.contains(w) }
+        if (!m.featOnly && g.isNotBlank()) return m.words.any { w -> g == w || g.contains(w) }
+        val f = Analysis.get(t.key) ?: return false
+        return m.feat?.invoke(f) ?: false
+    }
+
+    /** "Song radio": songs that go with this one (same artist or genre, similar tempo, energy and era). */
+    fun radio(seed: Track): List<Track> {
+        val r = Random(System.nanoTime())
+        val sf = Analysis.get(seed.key)
+        val sArtist = seed.artistOrAlbumArtist.lowercase()
+        val sGenre = seed.genre.trim().lowercase()
+        val scored = Library.visible().filter { it.key != seed.key }.map { t ->
+            var s = r.nextDouble() * 1.5
+            if (t.artistOrAlbumArtist.lowercase() == sArtist) s += 3.0
+            if (sGenre.isNotEmpty() && t.genre.trim().lowercase() == sGenre) s += 3.0
+            if (t.albumKey == seed.albumKey) s += 0.5
+            if (seed.year > 0 && t.year > 0 && kotlin.math.abs(t.year - seed.year) <= 5) s += 1.0
+            val f = Analysis.get(t.key)
+            if (sf != null && f != null) {
+                if (kotlin.math.abs(f.bpm - sf.bpm) <= 8) s += 2.0
+                if (kotlin.math.abs(f.energy - sf.energy) <= 0.15f) s += 2.0
+            }
+            if (Library.isFavorite(t)) s += 0.5
+            t to s
+        }.filter { it.second >= 3.0 }.sortedByDescending { it.second }.map { it.first }
+        val seen = HashMap<String, Int>()
+        val out = ArrayList<Track>()
+        out += seed
+        for (t in scored) {
+            val a = t.artistOrAlbumArtist.lowercase()
+            val n = seen[a] ?: 0
+            if (n >= (if (a == sArtist) 6 else 3)) continue
+            seen[a] = n + 1
+            out += t
+            if (out.size >= 50) break
+        }
+        return out
     }
 
     private fun generate(tracks: List<Track>, counts: Map<String, Int>, recent: List<String>): List<Mix> {
@@ -143,7 +197,7 @@ object Mixes {
 
         // Moods
         moods.forEach { m ->
-            val pool = tracks.filter { matches(it, m.words) }.shuffled(rnd(m.id))
+            val pool = tracks.filter { matches(it, m) }.shuffled(rnd(m.id))
             val list = spread(pool, 3, 50)
             if (list.size >= 8) out += Mix("mood_${m.id}", "mood", m.title, m.sub, m.c1, m.c2, list)
         }
