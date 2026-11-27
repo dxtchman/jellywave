@@ -72,7 +72,7 @@ fun VoiceScreen() {
         item {
             TopBar("DJ voice")
             Text(
-                "Natural AI voices built into Jellywave. They run on your phone, so they're free and work offline. Tap a voice to pick it, or ▶ to hear it.",
+                "41 natural AI voices built into Jellywave. They run on your phone, so they're free and work offline. Tap a voice to pick it, or ▶ to hear it.",
                 color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
             if (Kokoro.status.isNotEmpty()) Text(Kokoro.status, color = JW.accent, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
@@ -80,7 +80,10 @@ fun VoiceScreen() {
             Spacer(Modifier.height(8.dp))
             Chips(listOf("All", "Female", "Male"), gender) { gender = it }
             Spacer(Modifier.height(6.dp))
-            Chips(listOf("All", "American", "British"), accent) { accent = it }
+            Chips(listOf("All") + DjVoice.accents, accent) { accent = it }
+            if (accent !in listOf("All", "American", "British")) {
+                Text("These voices are made for other languages, so they speak English with an accent. Some sound better than others.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            }
             Spacer(Modifier.height(6.dp))
         }
         items(list, key = { it.sid }) { v ->

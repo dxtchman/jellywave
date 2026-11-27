@@ -92,7 +92,7 @@ object Settings {
     // DJ
     var djVoice by Pref("dj_voice", true)
     var djName by Pref("dj_name", "")
-    var djAiVoice by Pref("dj_ai_voice", 1)
+    var djAiVoice by Pref("dj_voice_v1", 3)
     var djRate by Pref("dj_rate", 1.0f)
 
     // Downloads

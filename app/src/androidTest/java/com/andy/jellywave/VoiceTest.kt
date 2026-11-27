@@ -14,7 +14,7 @@ class VoiceTest {
     fun djVoiceSpeaks() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         Library.init(ctx)
-        for (sid in listOf(1, 9)) {
+        for (sid in listOf(3, 26, 31)) {
             val report = Kokoro.diagnose(sid, play = false)
             report.lines().forEach { Log.i("JWTEST", "[voice $sid] $it") }
             assertTrue("Voice $sid failed:\n$report", report.contains("RESULT OK"))

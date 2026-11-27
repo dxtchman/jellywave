@@ -22,21 +22,31 @@ import java.util.concurrent.Executors
 object DjVoice {
     data class AiVoice(val sid: Int, val name: String, val gender: String, val accent: String)
 
+    private fun v(sid: Int, name: String, g: String, accent: String) = AiVoice(sid, name, g, accent)
+
+    /** Kokoro v1.0 voices. The non-English ones speak English with their accent. */
     val voices = listOf(
-        AiVoice(0, "Aria", "Female", "American"),
-        AiVoice(1, "Bella", "Female", "American"),
-        AiVoice(2, "Nicole", "Female", "American"),
-        AiVoice(3, "Sarah", "Female", "American"),
-        AiVoice(4, "Sky", "Female", "American"),
-        AiVoice(5, "Adam", "Male", "American"),
-        AiVoice(6, "Michael", "Male", "American"),
-        AiVoice(7, "Emma", "Female", "British"),
-        AiVoice(8, "Isabella", "Female", "British"),
-        AiVoice(9, "George", "Male", "British"),
-        AiVoice(10, "Lewis", "Male", "British"),
+        v(3, "Heart", "Female", "American"), v(2, "Bella", "Female", "American"), v(7, "Nova", "Female", "American"),
+        v(9, "Sarah", "Female", "American"), v(6, "Nicole", "Female", "American"), v(10, "Sky", "Female", "American"),
+        v(0, "Alloy", "Female", "American"), v(1, "Aoede", "Female", "American"), v(4, "Jessica", "Female", "American"),
+        v(5, "Kore", "Female", "American"), v(8, "River", "Female", "American"),
+        v(16, "Michael", "Male", "American"), v(11, "Adam", "Male", "American"), v(15, "Liam", "Male", "American"),
+        v(17, "Onyx", "Male", "American"), v(12, "Echo", "Male", "American"), v(13, "Eric", "Male", "American"),
+        v(14, "Fenrir", "Male", "American"), v(18, "Puck", "Male", "American"), v(19, "Santa", "Male", "American"),
+        v(21, "Emma", "Female", "British"), v(22, "Isabella", "Female", "British"), v(20, "Alice", "Female", "British"),
+        v(23, "Lily", "Female", "British"), v(26, "George", "Male", "British"), v(25, "Fable", "Male", "British"),
+        v(24, "Daniel", "Male", "British"), v(27, "Lewis", "Male", "British"),
+        v(31, "Priya", "Female", "Indian"), v(32, "Asha", "Female", "Indian"), v(33, "Omar", "Male", "Indian"), v(34, "Ravi", "Male", "Indian"),
+        v(30, "Siwis", "Female", "French"),
+        v(35, "Sara", "Female", "Italian"), v(36, "Nicola", "Male", "Italian"),
+        v(28, "Dora", "Female", "Spanish"), v(29, "Alex", "Male", "Spanish"),
+        v(42, "Dora", "Female", "Brazilian"), v(43, "Alex", "Male", "Brazilian"),
+        v(37, "Alpha", "Female", "Japanese"), v(41, "Kumo", "Male", "Japanese"),
     )
 
-    fun current(): AiVoice = voices.firstOrNull { it.sid == Settings.djAiVoice } ?: voices[1]
+    val accents = listOf("American", "British", "Indian", "French", "Italian", "Spanish", "Brazilian", "Japanese")
+
+    fun current(): AiVoice = voices.firstOrNull { it.sid == Settings.djAiVoice } ?: voices[0]
 
     /** Pre-renders a line so it plays instantly when its song starts. */
     fun prepare(text: String) = Kokoro.prepare(text, Settings.djAiVoice)
@@ -53,7 +63,7 @@ object DjVoice {
 /** Kokoro (int8) via sherpa-onnx. The model ships inside the APK under assets/kokoro. */
 object Kokoro {
     private const val ASSETS = "kokoro"
-    private const val DATA_VERSION = 1
+    private const val DATA_VERSION = 2
 
     private val worker = Executors.newSingleThreadExecutor()
     private val playExec = Executors.newSingleThreadExecutor()
@@ -102,9 +112,20 @@ object Kokoro {
     @Volatile var log: String = ""
         private set
 
-    private fun config(model: String, voices: String, tokens: String) = OfflineTtsConfig(
+    /** British voices use the British pronunciation dictionary; all others use the American one. */
+    private fun british(sid: Int) = sid in 20..27
+    @Volatile private var engineBritish = false
+
+    private fun config(prefix: String, gb: Boolean) = OfflineTtsConfig(
         model = OfflineTtsModelConfig(
-            kokoro = OfflineTtsKokoroModelConfig(model = model, voices = voices, tokens = tokens, dataDir = espeakDir().path),
+            kokoro = OfflineTtsKokoroModelConfig(
+                model = "$prefix/model.int8.onnx",
+                voices = "$prefix/voices.bin",
+                tokens = "$prefix/tokens.txt",
+                dataDir = espeakDir().path,
+                lexicon = "$prefix/" + if (gb) "lexicon-gb-en.txt" else "lexicon-us-en.txt",
+                lang = if (gb) "en-gb" else "en-us",
+            ),
             numThreads = 4,
             debug = false,
             provider = "cpu",
@@ -118,7 +139,7 @@ object Kokoro {
         if (!marker.exists()) {
             dir.deleteRecursively()
             dir.mkdirs()
-            for (f in listOf("model.int8.onnx", "voices.bin", "tokens.txt")) {
+            for (f in listOf("model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-gb-en.txt")) {
                 Library.app.assets.open("$ASSETS/$f").use { input -> File(dir, f).outputStream().use { input.copyTo(it, 1 shl 16) } }
             }
             marker.writeText("")
@@ -126,25 +147,26 @@ object Kokoro {
         return dir
     }
 
-    private fun engine(): OfflineTts {
-        engine?.let { return it }
+    private fun engine(sid: Int = Settings.djAiVoice): OfflineTts {
+        val gb = british(sid)
+        engine?.let { if (engineBritish == gb) return it }
         synchronized(this) {
-            engine?.let { return it }
+            engine?.let { if (engineBritish == gb) return it else { it.release(); engine = null; synchronized(cache) { cache.clear() } } }
             val t0 = System.currentTimeMillis()
             val e = try {
                 // Fast path: read the model straight from the APK.
-                OfflineTts(Library.app.assets, config("$ASSETS/model.int8.onnx", "$ASSETS/voices.bin", "$ASSETS/tokens.txt")).also {
+                OfflineTts(Library.app.assets, config(ASSETS, gb)).also {
                     log += "Loaded voice model from app in ${System.currentTimeMillis() - t0} ms\n"
                 }
             } catch (first: Throwable) {
                 log += "Loading from app failed (${first.javaClass.simpleName}: ${first.message}); copying model to storage\n"
-                val d = modelFiles()
-                OfflineTts(null, config(File(d, "model.int8.onnx").path, File(d, "voices.bin").path, File(d, "tokens.txt").path)).also {
+                OfflineTts(null, config(modelFiles().path, gb)).also {
                     log += "Loaded voice model from storage in ${System.currentTimeMillis() - t0} ms\n"
                 }
             }
             if (e.numSpeakers() <= 0) throw IllegalStateException("voice model has no speakers")
             engine = e
+            engineBritish = gb
             return e
         }
     }
@@ -160,7 +182,7 @@ object Kokoro {
             try {
                 val am = Library.app.assets
                 line("Model files: " + (am.list(ASSETS)?.joinToString(", ") ?: "none"))
-                for (name in listOf("model.int8.onnx", "voices.bin", "tokens.txt")) {
+                for (name in listOf("model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-gb-en.txt")) {
                     val size = try { am.openFd("$ASSETS/$name").use { it.length } } catch (e: Exception) { -1L }
                     line("  $name: " + if (size >= 0) "%.1f MB".format(java.util.Locale.US, size / 1048576.0) else "compressed or missing")
                 }
@@ -168,7 +190,7 @@ object Kokoro {
                 val dir = espeakDir()
                 line("Pronunciation data: ${dir.walk().count { it.isFile }} files (${System.currentTimeMillis() - t0} ms)")
                 log = ""
-                val e = engine()
+                val e = engine(sid)
                 sb.append(log)
                 line("Sample rate ${e.sampleRate()} Hz, ${e.numSpeakers()} voices")
                 val t1 = System.currentTimeMillis()
@@ -201,7 +223,8 @@ object Kokoro {
     private fun render(text: String, sid: Int): GeneratedAudio {
         val k = key(text, sid)
         synchronized(cache) { cache[k] }?.let { return it }
-        val audio = engine().generate(text, sid, Settings.djRate)
+        val audio = engine(sid).generate(text, sid, Settings.djRate)
+        if (audio.samples.isEmpty()) throw IllegalStateException("the voice produced no sound")
         synchronized(cache) { cache[k] = audio }
         return audio
     }
