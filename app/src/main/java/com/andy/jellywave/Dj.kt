@@ -34,6 +34,7 @@ object Dj {
         intros.clear()
         labels.clear()
         step = 0
+        Kokoro.warmUp()
         val first = nextSet(first = true)
         val second = nextSet()
         active = first.isNotEmpty()

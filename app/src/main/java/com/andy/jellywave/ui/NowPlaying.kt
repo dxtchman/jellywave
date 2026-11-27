@@ -72,6 +72,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,7 +81,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -465,39 +468,54 @@ private fun QueueSheet() {
     val pos = order.indexOf(cur).coerceAtLeast(0)
     val upcoming = order.drop(pos)
     val state = rememberLazyListState()
+    val local = remember(upcoming, keys) { mutableStateListOf<Int>().apply { addAll(upcoming) } }
+    val canDrag = !PlayerUi.shuffle
+    val reorder = remember(upcoming, keys) {
+        ReorderState(
+            state, header = 0, minPos = 1, count = { local.size },
+            onMove = { a, b -> local.add(b, local.removeAt(a)) },
+            // Without shuffle, upcoming songs are the playlist from the current song on.
+            onDrop = { from, to -> PlayerUi.move(cur + from, cur + to) },
+        )
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Up next", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(
-                    "${upcoming.size} songs • ${formatTime(upcoming.sumOf { Library.get(keys.getOrNull(it))?.durationMs ?: 0L })}" + if (PlayerUi.shuffle) " • shuffled" else "",
-                    color = JW.dim, fontSize = 13.sp,
+                    "${upcoming.size} songs • ${formatTime(upcoming.sumOf { Library.get(keys.getOrNull(it))?.durationMs ?: 0L })}" +
+                        if (PlayerUi.shuffle) " • shuffled (turn off shuffle to reorder)" else " • hold ≡ to reorder, swipe to remove",
+                    color = JW.dim, fontSize = 12.sp,
                 )
             }
             TextButton(onClick = PlayerUi::clearUpcoming) { Text("Clear") }
         }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = JW.surface2)
         LazyColumn(state = state, modifier = Modifier.fillMaxWidth()) {
-            itemsIndexed(upcoming, key = { _, w -> "q$w-${keys.getOrNull(w)}" }) { i, w ->
+            itemsIndexed(local, key = { _, w -> "q$w" }) { i, w ->
                 val t = Library.get(keys.getOrNull(w)) ?: return@itemsIndexed
                 val isCur = w == cur
-                Row(
-                    Modifier.fillMaxWidth().clickable { PlayerUi.jumpTo(w) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Art(t.art, Modifier.size(42.dp), corner = 6.dp, size = 150)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t.title, color = if (isCur) JW.accent else JW.text, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (!isCur) {
-                        if (!PlayerUi.shuffle) {
-                            if (i > 1) IconButton(onClick = { PlayerUi.move(w, w - 1) }) { Icon(Icons.Rounded.ArrowUpward, "Move up", tint = JW.dim) }
-                            if (i < upcoming.size - 1) IconButton(onClick = { PlayerUi.move(w, w + 1) }) { Icon(Icons.Rounded.ArrowDownward, "Move down", tint = JW.dim) }
+                val dragging = reorder.isDragging(i)
+                val row: @Composable () -> Unit = {
+                    Row(
+                        Modifier.fillMaxWidth().background(if (isCur) JW.accent.copy(alpha = 0.12f) else JW.surface)
+                            .clickable { PlayerUi.jumpTo(w) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Art(t.art, Modifier.size(42.dp), corner = 6.dp, size = 150)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(t.title, color = if (isCur) JW.accent else JW.text, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (isCur) "Now playing • ${t.artist}" else t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = { PlayerUi.removeAt(w) }) { Icon(Icons.Rounded.Close, "Remove", tint = JW.dim) }
+                        if (!isCur && canDrag) DragHandle(reorder, i) else Spacer(Modifier.size(48.dp))
                     }
+                }
+                Box(
+                    if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.offset; shadowElevation = 12f }
+                    else Modifier.animateItem(),
+                ) {
+                    if (isCur || reorder.draggingIndex != null) row() else SwipeToRemove(onRemove = { PlayerUi.removeAt(w) }) { row() }
                 }
             }
         }

@@ -43,6 +43,10 @@ android {
         // sherpa-onnx may be built with a newer Kotlin; its API is plain enough to use anyway.
         freeCompilerArgs += "-Xskip-metadata-version-check"
     }
+    androidResources {
+        // The voice model is read straight from the APK, so keep it uncompressed.
+        noCompress += listOf("onnx", "bin")
+    }
     packaging {
         jniLibs { useLegacyPackaging = false }
         resources { excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES") }
@@ -78,5 +82,4 @@ dependencies {
 
     // On-device AI voice for the DJ. The workflow downloads this from sherpa-onnx's GitHub release.
     implementation(files("libs/sherpa-onnx.aar"))
-    implementation("org.apache.commons:commons-compress:1.27.1")
 }

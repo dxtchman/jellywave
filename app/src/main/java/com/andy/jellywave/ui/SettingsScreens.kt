@@ -105,6 +105,22 @@ private fun ChoiceRow(title: String, options: List<Pair<Int, String>>, selected:
 }
 
 @Composable
+private fun StringChoiceRow(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Column(Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Text(title, fontSize = 16.sp)
+            Text(options.firstOrNull { it.first == selected }?.second ?: options[0].second, color = JW.dim, fontSize = 13.sp)
+        }
+        DropdownMenu(open, { open = false }) {
+            options.forEach { (v, label) ->
+                DropdownMenuItem(text = { Text(label, color = if (v == selected) JW.accent else JW.text) }, onClick = { open = false; onSelect(v) })
+            }
+        }
+    }
+}
+
+@Composable
 private fun ClickRow(title: String, subtitle: String?, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text(title, fontSize = 16.sp)
@@ -116,7 +132,6 @@ private fun ClickRow(title: String, subtitle: String?, onClick: () -> Unit) {
 fun SettingsScreen() {
     val ctx = LocalContext.current
     val nav = LocalNav.current
-    LaunchedEffect(Unit) { com.andy.jellywave.Kokoro.installed }
     val scope = rememberCoroutineScope()
     var lrcAccess by remember { mutableStateOf(Lyrics.canReadLrcFiles()) }
     LaunchedEffect(Unit) { lrcAccess = Lyrics.canReadLrcFiles() }
@@ -197,10 +212,7 @@ fun SettingsScreen() {
         SwitchRow("DJ talks between sets", "The DJ introduces each set out loud.", Settings.djVoice) { Settings.djVoice = it }
         ClickRow(
             "DJ voice",
-            if (Settings.djEngine == "ai") {
-                val v = com.andy.jellywave.DjVoice.aiVoices.firstOrNull { it.sid == Settings.djAiVoice }
-                "AI voice: ${v?.name ?: "?"} (${v?.gender}, ${v?.accent})" + if (!com.andy.jellywave.Kokoro.installedState) " • not downloaded yet" else ""
-            } else "Phone voice" + if (Settings.djPhoneVoice.isEmpty()) " (default)" else "",
+            com.andy.jellywave.DjVoice.current().let { "${it.name} (${it.gender}, ${it.accent})" },
         ) { nav.push(Route.VoiceR) }
         var djName by remember { mutableStateOf(Settings.djName) }
         OutlinedTextField(
@@ -210,6 +222,15 @@ fun SettingsScreen() {
             placeholder = { Text(Settings.userName.ifBlank { "Your name" }) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        )
+
+        Section("Gestures")
+        val swipeOptions = swipeActions.map { it.id }.zip(swipeActions.map { it.label })
+        StringChoiceRow("Swipe a song right", swipeOptions, Settings.swipeRight) { Settings.swipeRight = it }
+        StringChoiceRow("Swipe a song left", swipeOptions, Settings.swipeLeft) { Settings.swipeLeft = it }
+        Text(
+            "Long-press songs to select several at once. In your playlists and the queue, hold ≡ to drag songs into a new order.",
+            color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp),
         )
 
         Section("Library")

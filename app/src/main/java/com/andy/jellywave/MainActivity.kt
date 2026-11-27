@@ -49,6 +49,7 @@ import com.andy.jellywave.ui.NowPlayingScreen
 import com.andy.jellywave.ui.RemotePlaylistScreen
 import com.andy.jellywave.ui.Route
 import com.andy.jellywave.ui.SearchScreen
+import com.andy.jellywave.ui.SelectionBar
 import com.andy.jellywave.ui.SettingsScreen
 import com.andy.jellywave.ui.SmartScreen
 import com.andy.jellywave.ui.UiState
@@ -109,10 +110,12 @@ fun App() {
         Nav(
             push = { r ->
                 playerOpen = false
+                UiState.clearSelection()
                 if (stack.lastOrNull() != r) stack = stack + r
             },
             pop = {
                 when {
+                    UiState.selected.isNotEmpty() -> UiState.clearSelection()
                     playerOpen -> playerOpen = false
                     stack.size > 1 -> {
                         holder.removeState(stack.last().toString())
@@ -123,7 +126,7 @@ fun App() {
             openPlayer = { playerOpen = true },
         )
     }
-    BackHandler(enabled = playerOpen || stack.size > 1) { nav.pop() }
+    BackHandler(enabled = playerOpen || stack.size > 1 || UiState.selected.isNotEmpty()) { nav.pop() }
 
     CompositionLocalProvider(LocalNav provides nav) {
         Box(Modifier.fillMaxSize().background(JW.bg)) {
@@ -148,6 +151,7 @@ fun App() {
                         }
                     }
                 }
+                SelectionBar()
                 MiniPlayer(onOpen = { playerOpen = true })
                 Spacer(Modifier.navigationBarsPadding())
             }

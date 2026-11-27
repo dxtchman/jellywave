@@ -28,6 +28,16 @@ jobs:
           mkdir -p app/libs
           curl -fsSL -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar
 
+      - name: Get Kokoro voices (bundled into the APK)
+        run: |
+          curl -fsSL -o kokoro.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2
+          tar xjf kokoro.tar.bz2
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/kokoro
+          mv kokoro-int8-en-v0_19 app/src/main/assets/kokoro
+          rm -f app/src/main/assets/kokoro/README.md
+          du -sh app/src/main/assets/kokoro
+
       - name: Build
         shell: bash
         run: |

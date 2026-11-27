@@ -1,6 +1,8 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
@@ -61,6 +65,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +111,33 @@ object UiState {
     val scope = MainScope()
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
     var requestPermission: () -> Unit = {}
+
+    // Multi-select
+    var selected by mutableStateOf(listOf<Track>())
+        private set
+    var selectedKeys by mutableStateOf(setOf<String>())
+        private set
+    var selectionPlaylist by mutableStateOf<String?>(null)
+        private set
+
+    fun toggle(t: Track, playlistId: String?) {
+        if (t.key in selectedKeys) {
+            selected = selected.filter { it.key != t.key }
+            selectedKeys = selectedKeys - t.key
+        } else {
+            if (selected.isEmpty()) selectionPlaylist = playlistId
+            else if (selectionPlaylist != playlistId) selectionPlaylist = null
+            selected = selected + t
+            selectedKeys = selectedKeys + t.key
+        }
+        if (selected.isEmpty()) selectionPlaylist = null
+    }
+
+    fun clearSelection() {
+        selected = emptyList()
+        selectedKeys = emptySet()
+        selectionPlaylist = null
+    }
 }
 
 @Composable
@@ -149,6 +182,7 @@ fun SourceBadge(t: Track) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     t: Track,
@@ -157,13 +191,32 @@ fun TrackRow(
     showArt: Boolean = true,
     playlistId: String? = null,
     trailing: (@Composable () -> Unit)? = null,
+    swipe: Boolean = true,
 ) {
     val playing = PlayerUi.currentKey == t.key
     var menu by remember { mutableStateOf(false) }
+    val selecting = UiState.selected.isNotEmpty()
+    val isSelected = t.key in UiState.selectedKeys
+    val haptic = LocalHapticFeedback.current
+    SwipeActions(t, enabled = swipe && !selecting) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth()
+            .background(if (isSelected) JW.accent.copy(alpha = 0.16f) else Color.Transparent)
+            .combinedClickable(
+                onClick = { if (selecting) UiState.toggle(t, playlistId) else onClick() },
+                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); UiState.toggle(t, playlistId) },
+            )
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selecting) {
+            Icon(
+                if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                null,
+                tint = if (isSelected) JW.accent else JW.faint,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        }
         if (showArt) {
             Art(t.art, Modifier.size(48.dp), corner = 6.dp, size = 150)
             Spacer(Modifier.width(12.dp))
@@ -198,10 +251,13 @@ fun TrackRow(
         }
         if (Library.isFavorite(t)) Icon(Icons.Rounded.Favorite, null, tint = JW.accent, modifier = Modifier.size(14.dp))
         if (trailing != null) trailing()
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = JW.dim) }
-            TrackMenu(listOf(t), menu, { menu = false }, playlistId = playlistId)
+        if (!selecting) {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = JW.dim) }
+                TrackMenu(listOf(t), menu, { menu = false }, playlistId = playlistId)
+            }
         }
+    }
     }
 }
 

@@ -92,11 +92,12 @@ object Settings {
     // DJ
     var djVoice by Pref("dj_voice", true)
     var djName by Pref("dj_name", "")
-    /** "ai" (Kokoro, on-device) or "phone" (Android text-to-speech). */
-    var djEngine by Pref("dj_engine", "phone")
     var djAiVoice by Pref("dj_ai_voice", 1)
-    var djPhoneVoice by Pref("dj_phone_voice", "")
     var djRate by Pref("dj_rate", 1.0f)
+
+    // Gestures: next, queue, favorite, playlist, download, none
+    var swipeRight by Pref("swipe_right", "next")
+    var swipeLeft by Pref("swipe_left", "queue")
 
     // Equalizer
     var eqEnabled by Pref("eq_enabled", false)

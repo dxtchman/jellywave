@@ -68,13 +68,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -487,10 +491,22 @@ fun TrackListScreen(
     playlistId: String? = null,
     loading: Boolean = false,
     empty: String = "Nothing here yet.",
+    onReorder: ((Int, Int) -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    val local = remember(tracks) { mutableStateListOf<Track>().apply { addAll(tracks) } }
+    val drop by rememberUpdatedState(onReorder)
+    val reorder = remember(onReorder != null) {
+        if (onReorder == null) null else ReorderState(
+            listState, header = 1, minPos = 0, count = { local.size },
+            onMove = { a, b -> local.add(b, local.removeAt(a)) },
+            onDrop = { a, b -> drop?.invoke(a, b) },
+        )
+    }
+    val shown: List<Track> = if (reorder != null) local else tracks
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item {
             TopBar(title, subtitle ?: "${tracks.size} songs • ${formatTime(tracks.sumOf { it.durationMs })}") {
                 actions()
@@ -505,8 +521,21 @@ fun TrackListScreen(
         }
         if (loading) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         else if (tracks.isEmpty()) item { EmptyState("Empty", empty) }
-        itemsIndexed(tracks, key = { i, t -> "$i-${t.key}" }) { i, t ->
-            TrackRow(t, onClick = { PlayerUi.play(tracks, i) }, playlistId = playlistId)
+        itemsIndexed(shown, key = { i, t -> if (reorder != null) "r" + t.key else "$i-${t.key}" }) { i, t ->
+            val lazyIndex = i + 1
+            val dragging = reorder?.isDragging(lazyIndex) == true
+            Box(
+                if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = reorder?.offset ?: 0f; shadowElevation = 12f }
+                else Modifier.animateItem(),
+            ) {
+                TrackRow(
+                    t,
+                    onClick = { PlayerUi.play(shown, i) },
+                    playlistId = playlistId,
+                    trailing = if (reorder != null) { { DragHandle(reorder, lazyIndex) } } else null,
+                    swipe = reorder?.draggingIndex == null,
+                )
+            }
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
@@ -556,7 +585,10 @@ fun UserPlaylistScreen(id: String) {
     val tracks = p.keys.mapNotNull { Library.get(it) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    TrackListScreen(p.name, null, tracks, playlistId = p.id, empty = "Use ⋮ → Add to playlist on any song.") {
+    TrackListScreen(
+        p.name, null, tracks, playlistId = p.id, empty = "Use ⋮ → Add to playlist on any song.",
+        onReorder = { from, to -> Library.moveInPlaylist(p.id, from, to) },
+    ) {
         IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") }
         IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Delete") }
     }

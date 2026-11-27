@@ -351,7 +351,7 @@ class PlaybackService : MediaLibraryService() {
     private fun speak(text: String) {
         duckVol = 0.25f
         applyVolume()
-        DjVoice.speak(this, text) { unduck() }
+        DjVoice.speak(text) { unduck() }
     }
 
     private fun unduck() {
