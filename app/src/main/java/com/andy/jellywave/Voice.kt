@@ -98,22 +98,102 @@ object Kokoro {
         }
     }
 
+    /** Steps taken the last time the voice was loaded or tested, shown on the voice screen. */
+    @Volatile var log: String = ""
+        private set
+
+    private fun config(model: String, voices: String, tokens: String) = OfflineTtsConfig(
+        model = OfflineTtsModelConfig(
+            kokoro = OfflineTtsKokoroModelConfig(model = model, voices = voices, tokens = tokens, dataDir = espeakDir().path),
+            numThreads = 4,
+            debug = false,
+            provider = "cpu",
+        ),
+    )
+
+    /** Copies the model files out of the APK, for the fallback way of loading. */
+    private fun modelFiles(): File {
+        val dir = File(Library.app.filesDir, "kokoro-model")
+        val marker = File(dir, ".v$DATA_VERSION")
+        if (!marker.exists()) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            for (f in listOf("model.int8.onnx", "voices.bin", "tokens.txt")) {
+                Library.app.assets.open("$ASSETS/$f").use { input -> File(dir, f).outputStream().use { input.copyTo(it, 1 shl 16) } }
+            }
+            marker.writeText("")
+        }
+        return dir
+    }
+
     private fun engine(): OfflineTts {
         engine?.let { return it }
-        val cfg = OfflineTtsConfig(
-            model = OfflineTtsModelConfig(
-                kokoro = OfflineTtsKokoroModelConfig(
-                    model = "$ASSETS/model.int8.onnx",
-                    voices = "$ASSETS/voices.bin",
-                    tokens = "$ASSETS/tokens.txt",
-                    dataDir = espeakDir().path,
-                ),
-                numThreads = 4,
-                debug = false,
-                provider = "cpu",
-            ),
-        )
-        return OfflineTts(Library.app.assets, cfg).also { engine = it }
+        synchronized(this) {
+            engine?.let { return it }
+            val t0 = System.currentTimeMillis()
+            val e = try {
+                // Fast path: read the model straight from the APK.
+                OfflineTts(Library.app.assets, config("$ASSETS/model.int8.onnx", "$ASSETS/voices.bin", "$ASSETS/tokens.txt")).also {
+                    log += "Loaded voice model from app in ${System.currentTimeMillis() - t0} ms\n"
+                }
+            } catch (first: Throwable) {
+                log += "Loading from app failed (${first.javaClass.simpleName}: ${first.message}); copying model to storage\n"
+                val d = modelFiles()
+                OfflineTts(null, config(File(d, "model.int8.onnx").path, File(d, "voices.bin").path, File(d, "tokens.txt").path)).also {
+                    log += "Loaded voice model from storage in ${System.currentTimeMillis() - t0} ms\n"
+                }
+            }
+            if (e.numSpeakers() <= 0) throw IllegalStateException("voice model has no speakers")
+            engine = e
+            return e
+        }
+    }
+
+    /**
+     * Runs every step of the voice and reports what happened. Used by the "Test voice" button and by the
+     * automated emulator test on GitHub. Ends with a line starting "RESULT".
+     */
+    fun diagnose(sid: Int, play: Boolean): String {
+        val f = java.util.concurrent.FutureTask<String> {
+            val sb = StringBuilder()
+            fun line(x: String) { sb.append(x).append('\n') }
+            try {
+                val am = Library.app.assets
+                line("Model files: " + (am.list(ASSETS)?.joinToString(", ") ?: "none"))
+                for (name in listOf("model.int8.onnx", "voices.bin", "tokens.txt")) {
+                    val size = try { am.openFd("$ASSETS/$name").use { it.length } } catch (e: Exception) { -1L }
+                    line("  $name: " + if (size >= 0) "%.1f MB".format(java.util.Locale.US, size / 1048576.0) else "compressed or missing")
+                }
+                val t0 = System.currentTimeMillis()
+                val dir = espeakDir()
+                line("Pronunciation data: ${dir.walk().count { it.isFile }} files (${System.currentTimeMillis() - t0} ms)")
+                log = ""
+                val e = engine()
+                sb.append(log)
+                line("Sample rate ${e.sampleRate()} Hz, ${e.numSpeakers()} voices")
+                val t1 = System.currentTimeMillis()
+                val a = e.generate("Testing, testing. This is your DJ voice.", sid, 1f)
+                var peak = 0f
+                for (v in a.samples) { val x = kotlin.math.abs(v); if (x > peak) peak = x }
+                line("Generated %.1f s of speech in %d ms (peak level %.2f)".format(java.util.Locale.US, a.samples.size.toFloat() / a.sampleRate, System.currentTimeMillis() - t1, peak))
+                val audio = Library.app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                val vol = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                line("Media volume: $vol of ${audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)}" + if (vol == 0) " (turned all the way down!)" else "")
+                if (play) main.post { play(a) {} }
+                line(if (a.samples.isNotEmpty() && peak > 0.01f) "RESULT OK" else "RESULT SILENT: the voice produced no sound")
+            } catch (t: Throwable) {
+                failed = true
+                line("RESULT FAIL: ${t.javaClass.name}: ${t.message}")
+                t.stackTrace.take(6).forEach { line("    at $it") }
+            }
+            sb.toString()
+        }
+        worker.execute(f)
+        return try {
+            f.get(180, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            "RESULT FAIL: timed out after 3 minutes (${e.javaClass.simpleName})"
+        }
     }
 
     private fun key(text: String, sid: Int) = "$sid|${Settings.djRate}|$text"
@@ -134,7 +214,7 @@ object Kokoro {
     private fun describe(e: Throwable) = "Voice failed: ${e.javaClass.simpleName}" + (e.message?.let { ": $it" } ?: "")
 
     fun prepare(text: String, sid: Int) {
-        if (failed) return
+        if (failed && engine == null) return
         worker.execute { runCatching { render(text, sid) } }
     }
 

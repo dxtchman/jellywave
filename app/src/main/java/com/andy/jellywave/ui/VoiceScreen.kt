@@ -62,6 +62,8 @@ fun VoiceScreen() {
     var gender by remember { mutableStateOf("All") }
     var accent by remember { mutableStateOf("All") }
     var rate by remember { mutableFloatStateOf(Settings.djRate) }
+    var testing by remember { mutableStateOf(false) }
+    var testLog by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { Kokoro.warmUp() }
     val list = DjVoice.voices.filter { (gender == "All" || it.gender == gender) && (accent == "All" || it.accent == accent) }
 
@@ -97,6 +99,33 @@ fun VoiceScreen() {
                     if (Kokoro.busySid == v.sid) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Rounded.PlayCircle, "Preview", modifier = Modifier.size(30.dp))
                 }
+            }
+        }
+        item {
+            SectionTitle("Voice check")
+            Text("If you can't hear the voice, run this and send me a screenshot of the result.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    if (!testing) {
+                        testing = true
+                        testLog = "Running…"
+                        val sid = Settings.djAiVoice
+                        Thread {
+                            val r = Kokoro.diagnose(sid, play = true)
+                            android.os.Handler(android.os.Looper.getMainLooper()).post { testLog = r; testing = false }
+                        }.start()
+                    }
+                }) { Text(if (testing) "Testing…" else "Test voice") }
+                if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+            if (testLog.isNotEmpty()) {
+                Text(
+                    testLog,
+                    fontSize = 12.sp,
+                    color = if (testLog.contains("RESULT OK")) JW.text else androidx.compose.ui.graphics.Color(0xFFFF8A8A),
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                )
             }
         }
         item {

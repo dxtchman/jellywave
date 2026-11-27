@@ -15,7 +15,12 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         // Built for 64-bit ARM phones only (like the S25 Ultra); keeps the on-device voice engine small.
-        ndk { abiFilters += "arm64-v8a" }
+        ndk {
+            abiFilters += "arm64-v8a"
+            // The automated voice test runs on an x86_64 emulator.
+            if (project.hasProperty("withX86")) abiFilters += "x86_64"
+        }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // A fixed key, so each new build installs as an update instead of needing an uninstall.
@@ -46,6 +51,8 @@ android {
     androidResources {
         // The voice model is read straight from the APK, so keep it uncompressed.
         noCompress += listOf("onnx", "bin")
+        // Package every voice data file, including ones whose names start with "." or "_".
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
     packaging {
         jniLibs { useLegacyPackaging = false }
@@ -82,4 +89,7 @@ dependencies {
 
     // On-device AI voice for the DJ. The workflow downloads this from sherpa-onnx's GitHub release.
     implementation(files("libs/sherpa-onnx.aar"))
+
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
