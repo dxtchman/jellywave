@@ -1,0 +1,24 @@
+name: Probe models
+on:
+  push:
+    branches: [probe2]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect
+        shell: bash {0}
+        run: |
+          note() { m=$(printf '%s' "$2" | head -c 60000 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g'); echo "::warning title=$1::$m"; }
+          rel=$(curl -sL -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/tts-models")
+          list=$(echo "$rel" | python3 -c 'import sys,json; d=json.load(sys.stdin); print("\n".join("%s %.0fMB"%(a["name"],a["size"]/1048576) for a in d.get("assets",[]) if "kokoro" in a["name"].lower()))')
+          note kokoro "$list"
+          for f in kokoro-int8-en-v0_19.tar.bz2 kokoro-en-v0_19.tar.bz2; do
+            if echo "$list" | grep -q "^$f "; then
+              curl -sL -o m.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$f"
+              tar xjf m.tar.bz2
+              note "layout-$f" "$(du -sh kokoro*/* | head -30)"
+              break
+            fi
+          done
+          exit 0
