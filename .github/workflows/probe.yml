@@ -11,24 +11,24 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Inspect
-        shell: bash
+        shell: bash {0}
         run: |
-          set -x
+          note() { m=$(printf '%s' "$2" | head -c 60000 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g'); echo "::warning title=$1::$m"; }
           meta=$(curl -sL https://repo1.maven.org/maven2/com/k2fsa/sherpa/onnx/sherpa-onnx-android/maven-metadata.xml)
-          echo "$meta" | head -40
-          ver=$(echo "$meta" | grep -oP '(?<=<release>)[^<]+' || echo "$meta" | grep -oP '(?<=<latest>)[^<]+')
-          echo "VER=$ver"
-          curl -sL -o lib.aar "https://repo1.maven.org/maven2/com/k2fsa/sherpa/onnx/sherpa-onnx-android/$ver/sherpa-onnx-android-$ver.aar"
-          ls -la lib.aar
-          mkdir x && cd x && unzip -q ../lib.aar && ls -R | head -40
-          mkdir c && cd c && unzip -q ../classes.jar
-          find . -name '*.class' | grep -i tts | head -50
+          note meta "$meta"
+          ver=$(echo "$meta" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p' | head -1)
+          [ -z "$ver" ] && ver=$(echo "$meta" | sed -n 's:.*<latest>\(.*\)</latest>.*:\1:p' | head -1)
+          base="https://repo1.maven.org/maven2/com/k2fsa/sherpa/onnx/sherpa-onnx-android/$ver"
+          curl -sL -o lib.aar "$base/sherpa-onnx-android-$ver.aar"
+          pom=$(curl -sL "$base/sherpa-onnx-android-$ver.pom")
+          note pom "$pom"
+          mkdir x; cd x; unzip -q ../lib.aar 2>&1
+          note files "$(find . -maxdepth 3 | head -60)"
+          mkdir c; cd c; unzip -q ../classes.jar 2>&1
+          note ttsclasses "$(find . -name '*.class' | grep -i tts | head -60)"
           out=""
-          for c in $(find . -name '*.class' | grep -iE 'OfflineTts(Config|ModelConfig|KokoroModelConfig)?\.class$|GeneratedAudio\.class$'); do
+          for c in $(find . -name '*.class' | grep -iE '/(OfflineTts|OfflineTtsConfig|OfflineTtsModelConfig|OfflineTtsKokoroModelConfig|GeneratedAudio)\.class$'); do
             out="$out$(javap -p "$c")"$'\n\n'
           done
-          echo "$out"
-          msg="VER=$ver"$'\n'"$out"
-          msg=$(printf '%s' "$msg" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
-          echo "::warning title=sherpa::$msg"
-          cd ../.. && cat x/AndroidManifest.xml | head -20
+          note sherpa "VER=$ver"$'\n'"$out"
+          exit 0
