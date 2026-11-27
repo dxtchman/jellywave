@@ -13,27 +13,28 @@ jobs:
         shell: bash {0}
         run: |
           note() { m=$(printf '%s' "$2" | head -c 60000 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g'); echo "::warning title=$1::$m"; }
-          curl -fsSL -o k.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2
+          curl -fsSL -o k.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2
           tar xjf k.tar.bz2
-          d=kokoro-int8-en-v0_19
-          note files "total=$(find $d/espeak-ng-data -type f | wc -l)
-          special: $(find $d/espeak-ng-data | grep -E '/[._!][^/]*$' | head -20)
-          top: $(ls $d/espeak-ng-data | head -40)"
-          pip install -q sherpa-onnx==2.0.3 soundfile 2>&1 | tail -2
+          d=kokoro-int8-multi-lang-v1_0
+          note files "$(cd $d && du -sh * | head -30)"
+          pip install -q sherpa-onnx==2.0.3 2>&1 | tail -2
           cat > t.py <<'PY'
-          import sherpa_onnx, sys, inspect
-          d="kokoro-int8-en-v0_19"
-          for extra in [dict(), dict(lang="en-us"), dict(lexicon="")]:
+          import sherpa_onnx, time
+          d="kokoro-int8-multi-lang-v1_0"
+          import os
+          lex=[f for f in os.listdir(d) if f.startswith("lexicon")]
+          print("lexicons", lex)
+          for name,lexicon,lang,sid in [("us",f"{d}/lexicon-us-en.txt","en-us",3),("gb",f"{d}/lexicon-gb-en.txt","en-gb",21),("us-nolang",f"{d}/lexicon-us-en.txt","",3)]:
               try:
-                  k=sherpa_onnx.OfflineTtsKokoroModelConfig(model=f"{d}/model.int8.onnx", voices=f"{d}/voices.bin", tokens=f"{d}/tokens.txt", data_dir=f"{d}/espeak-ng-data", **extra)
-                  c=sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(kokoro=k, num_threads=2, debug=True))
+                  k=sherpa_onnx.OfflineTtsKokoroModelConfig(model=f"{d}/model.int8.onnx", voices=f"{d}/voices.bin", tokens=f"{d}/tokens.txt", data_dir=f"{d}/espeak-ng-data", lexicon=lexicon, lang=lang)
+                  c=sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(kokoro=k, num_threads=2, debug=(name=="us")))
                   t=sherpa_onnx.OfflineTts(c)
-                  a=t.generate("Testing, testing. This is your DJ voice.", sid=1, speed=1.0)
-                  print("EXTRA", extra, "samples", len(a.samples), "sr", a.sample_rate)
+                  t0=time.time()
+                  a=t.generate("Hey Andy, it's your DJ. Let's start with some songs you've had on repeat.", sid=sid, speed=1.0)
+                  print(name, "samples", len(a.samples), "sr", a.sample_rate, "secs", round(time.time()-t0,2), "speakers", t.num_speakers)
               except Exception as e:
-                  print("EXTRA", extra, "ERR", e)
-          print("GenerationConfig" , hasattr(sherpa_onnx, "GenerationConfig"))
+                  print(name, "ERR", e)
           PY
-          out=$(python t.py 2>&1 | tail -40)
+          out=$(python t.py 2>&1 | grep -vE "^\s*$" | grep -E "lexicons|samples|ERR|speaker_names|Failed|lexicon|lang" | head -30)
           note python "$out"
           exit 0
