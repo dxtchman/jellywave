@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,14 +81,25 @@ object Library {
 
     private var inited = false
 
+    /** True once the saved song lists have been read from disk (done off the main thread at startup). */
+    var loaded by mutableStateOf(false)
+        private set
+    private val loadedSignal = CompletableDeferred<Unit>()
+
+    /** Waits until the saved song lists are in memory. */
+    suspend fun awaitLoaded() = loadedSignal.await()
+
+    /** Runs [block] on the main thread once the saved song lists are in memory. */
+    fun whenLoaded(block: () -> Unit) {
+        if (loaded) block() else scope.launch { awaitLoaded(); block() }
+    }
+
     fun init(ctx: Context) {
         if (inited) return
         inited = true
         app = ctx.applicationContext
         Settings.init(app)
         Downloads.init(app)
-        local = readCache("local_tracks.json")
-        remote = readCache("jf_tracks.json")
         val p = Settings.prefs
         jfFavorites = p.getString("jf_favs", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         localFavorites = p.getString("local_favs", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
@@ -105,11 +117,24 @@ object Library {
             emptyMap()
         }
         favArtists = p.getString("fav_artists", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
-        audiobooks = readCache("jf_books.json")
-        extra.putAll(audiobooks.associateBy { it.key })
-        Analysis.init()
         Podcasts.init()
         reindex()
+        // A big library's song lists take a while to parse, so read them off the main thread.
+        // Anything that needs them waits with awaitLoaded() / whenLoaded().
+        scope.launch {
+            val (l, r, b) = withContext(Dispatchers.IO) {
+                Analysis.init()
+                Triple(readCache("local_tracks.json"), readCache("jf_tracks.json"), readCache("jf_books.json"))
+            }
+            local = l
+            remote = r
+            audiobooks = b
+            extra.putAll(b.associateBy { it.key })
+            reindex()
+            loaded = true
+            loadedSignal.complete(Unit)
+            Widget.refresh(app)
+        }
     }
 
     private fun reindex() {
@@ -228,9 +253,10 @@ object Library {
 
     fun scanLocal() {
         if (!hasAudioPermission() || scanning) return
+        scanning = true
         scope.launch {
-            scanning = true
             try {
+                awaitLoaded()
                 val list = withContext(Dispatchers.IO) { LocalSource.scan(app, Settings.minDurationSec * 1000L) }
                 local = list
                 reindex()
@@ -244,10 +270,11 @@ object Library {
 
     fun sync(showToast: Boolean = false) {
         if (!Jellyfin.signedIn || syncing || Settings.offline) return
+        syncing = true
+        syncError = null
         scope.launch {
-            syncing = true
-            syncError = null
             try {
+                awaitLoaded()
                 val favs = HashSet<String>()
                 val tracks = Jellyfin.fetchTracks(favs)
                 val pls = runCatching { Jellyfin.playlists() }.getOrDefault(remotePlaylists)
@@ -302,10 +329,19 @@ object Library {
         remote = emptyList()
         remotePlaylists = emptyList()
         jfFavorites = emptySet()
+        audiobooks = emptyList()
+        albumGain = emptyMap()
+        // Jellyfin album and artist favorites belong to that server; phone ones stay.
+        favAlbums = favAlbums.filter { !it.startsWith("jf:") }.toSet()
         extra.clear()
+        extra.putAll(Podcasts.episodes.values.flatten().associateBy { it.key })
         reindex()
         File(app.filesDir, "jf_tracks.json").delete()
-        Settings.prefs.edit().remove("jf_favs").remove("jf_playlists").apply()
+        File(app.filesDir, "jf_books.json").delete()
+        Settings.prefs.edit()
+            .remove("jf_favs").remove("jf_playlists").remove("album_gain")
+            .putString("fav_albums", favAlbums.joinToString("\n"))
+            .apply()
     }
 
     private fun readCache(name: String): List<Track> = try {

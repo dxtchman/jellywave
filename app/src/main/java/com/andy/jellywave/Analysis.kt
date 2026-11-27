@@ -141,7 +141,8 @@ object Analysis {
             }
         } catch (e: Exception) {
         }
-        count = map.values.count { it.energy >= 0f }
+        val n = map.values.count { it.energy >= 0f }
+        main.post { count = n }
     }
 
     fun get(key: String): Feat? = map[key]?.takeIf { it.energy >= 0f }
@@ -165,19 +166,27 @@ object Analysis {
     }
 
     fun start() {
-        if (running || !Settings.analyze) return
+        // Before the saved results are loaded, a run would redo everything and overwrite them.
+        if (running || !Settings.analyze || !Library.loaded) return
         running = true
         thread(name = "jw-analysis", isDaemon = true, priority = Thread.MIN_PRIORITY) {
             try {
                 var done = 0
-                val streams = Settings.analyzeStreams
-                // Phone songs and downloads first, then streamed songs. Songs measured before beat grids existed get redone once.
-                val todo = (Library.local + Library.remote.filter { Downloads.has(it.id) } + (if (streams) Library.remote.filter { !Downloads.has(it.id) } else emptyList()))
+                var streamed = 0
+                // Phone songs and downloads first, then the streamed songs you actually listen to.
+                // Songs measured before beat grids existed get redone once.
+                val todo = (Library.local + Library.remote.filter { Downloads.has(it.id) } + (if (Settings.analyzeStreams) streamPriority() else emptyList()))
+                    .distinctBy { it.key }
                     .filter { val f = map[it.key]; f == null || (f.energy >= 0f && f.period == 0f) }
                 for (t in todo) {
                     if (!Settings.analyze) break
                     val src = source(t) ?: continue
-                    if (src.startsWith("http")) Thread.sleep(400)
+                    if (src.startsWith("http")) {
+                        // Each streamed song reads ~10 MB of the original file from the server, so cap each run.
+                        if (streamed >= MAX_STREAMED_PER_RUN) break
+                        streamed++
+                        Thread.sleep(400)
+                    }
                     val f = try { analyze(src, t.durationMs) } catch (e: Throwable) { null }
                     map[t.key] = f ?: Feat(0, -1f)
                     done++
@@ -190,6 +199,25 @@ object Analysis {
                 running = false
             }
         }
+    }
+
+    /** Streamed songs measured per run, at most. A whole library would mean downloading hundreds of GB. */
+    private const val MAX_STREAMED_PER_RUN = 150
+
+    /**
+     * The streamed (not downloaded) Jellyfin songs worth measuring, most useful first:
+     * what's queued, what you've played recently or most, then your favorites.
+     */
+    private fun streamPriority(): List<Track> {
+        val out = LinkedHashMap<String, Track>()
+        fun add(t: Track?) { if (t != null && t.source == Source.JELLYFIN && !Downloads.has(t.id)) out.putIfAbsent(t.key, t) }
+        Queue.load().keys.forEach { add(Library.get(it)) }
+        Library.recentPlays.forEach { add(Library.get(it)) }
+        Library.playCounts.entries.sortedByDescending { it.value }.take(300).forEach { add(Library.get(it.key)) }
+        Library.remote.forEach { t ->
+            if (t.id in Library.jfFavorites || t.albumKey in Library.favAlbums || t.artistOrAlbumArtist.lowercase() in Library.favArtists) add(t)
+        }
+        return out.values.toList()
     }
 
     /** Loudness envelope of a 40 s window, 200 values per second, plus where it starts in the song. */

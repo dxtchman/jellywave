@@ -178,7 +178,7 @@ fun SettingsScreen() {
         Section("Downloads")
         ChoiceRow(
             "Download quality",
-            listOf(0 to "Original files (best quality)") + qualities.drop(1).map { it.first to "${it.second} MP3 (smaller)" },
+            listOf(0 to "Original files (best quality)") + qualities.drop(1).map { it.first to "${it.second} Opus (smaller)" },
             Settings.downloadQuality,
         ) { Settings.downloadQuality = it }
         SwitchRow("Auto-download favorites", "Keeps your hearted songs and albums on this phone after each sync.", Settings.autoDlFavorites) {
@@ -268,7 +268,7 @@ fun SettingsScreen() {
         }
         SwitchRow(
             "Analyze streamed songs too",
-            "Measures Jellyfin songs that aren't downloaded, on Wi-Fi only. Reads part of each song from your server.",
+            "Measures streamed songs you queue, play often or favorite, on Wi-Fi only, up to 150 at a time. Each one reads about 10 MB from your server.",
             Settings.analyzeStreams,
         ) {
             Settings.analyzeStreams = it

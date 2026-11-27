@@ -27,6 +27,16 @@ object Jellyfin {
     private const val VERSION = "0.1"
     private const val TRACK_FIELDS = "DateCreated,Genres,ParentId"
 
+    /**
+     * Lower-quality streams and downloads are converted to Opus (an Ogg Opus file, which Jellyfin calls the
+     * "opus" container, as its web player does): it sounds better than MP3 at the same bitrate, and the file
+     * records the encoder delay, so albums stay gapless (MP3 streams add gaps).
+     */
+    const val TRANSCODE_EXT = "opus"
+    private const val OPUS = "TranscodingContainer=opus&TranscodingProtocol=http&AudioCodec=opus"
+    /** Files already small enough are played as they are when they're in one of these formats. */
+    private const val DIRECT_CONTAINERS = "opus,ogg,mp3,aac"
+
     val signedIn: Boolean get() = Settings.token.isNotEmpty() && Settings.server.isNotEmpty() && Settings.userId.isNotEmpty()
 
     private fun base() = Settings.server.trimEnd('/')
@@ -356,20 +366,24 @@ object Jellyfin {
         false
     }
 
+    /** The streaming bitrate to use right now in kbps, or 0 for the original file. */
+    fun streamQuality(): Int =
+        if (Settings.dataSaver) 96 else if (Settings.mobileQuality != 0 && onMeteredNetwork()) Settings.mobileQuality else Settings.quality
+
     fun streamUrl(itemId: String): String {
-        val q = if (Settings.dataSaver) 96 else if (Settings.mobileQuality != 0 && onMeteredNetwork()) Settings.mobileQuality else Settings.quality
+        val q = streamQuality()
         val common = "UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}"
         return if (q <= 0) {
             "${base()}/Audio/$itemId/stream?static=true&$common"
         } else {
             "${base()}/Audio/$itemId/universal?$common&MaxStreamingBitrate=${q * 1000}" +
-                "&Container=mp3&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&AudioBitRate=${q * 1000}"
+                "&Container=$DIRECT_CONTAINERS&$OPUS&AudioBitRate=${q * 1000}"
         }
     }
 
-    /** A download that the server converts to a smaller MP3 first. */
+    /** A download that the server converts to a smaller Opus file first. */
     fun transcodeDownloadUrl(itemId: String, kbps: Int) =
-        "${base()}/Audio/$itemId/stream.mp3?static=false&audioCodec=mp3&audioBitRate=${kbps * 1000}&maxStreamingBitrate=${kbps * 1000}" +
+        "${base()}/Audio/$itemId/stream.$TRANSCODE_EXT?static=false&audioCodec=opus&audioBitRate=${kbps * 1000}&maxStreamingBitrate=${kbps * 1000}" +
             "&UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}"
 
     fun downloadUrl(itemId: String) = "${base()}/Items/$itemId/Download?api_key=${Settings.token}"
@@ -381,7 +395,7 @@ object Jellyfin {
         .put("PositionTicks", posMs * 10_000)
         .put("IsPaused", paused)
         .put("CanSeek", true)
-        .put("PlayMethod", if (Settings.quality > 0) "Transcode" else "DirectStream")
+        .put("PlayMethod", if (streamQuality() > 0) "Transcode" else "DirectStream")
 
     fun reportStart(itemId: String) {
         if (!signedIn || Settings.offline || privateSession()) return

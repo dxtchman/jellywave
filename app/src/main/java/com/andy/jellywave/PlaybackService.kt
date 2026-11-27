@@ -53,6 +53,10 @@ object Engine {
     @Volatile var bitPerfect = false
     /** Asks the service to rebuild audio output (after USB or bit-perfect changes). */
     @Volatile var reconfigure: (() -> Unit)? = null
+    /** The sleep timer's fade-out level, multiplied into the player volume. */
+    @Volatile var sleepVol = 1f
+    /** Asks the service to re-apply the volume (after [sleepVol] changes). */
+    @Volatile var volumeChanged: (() -> Unit)? = null
 }
 
 @UnstableApi
@@ -73,7 +77,7 @@ class PlaybackService : MediaLibraryService() {
     // Volume is made of a few parts multiplied together, so fades, DJ voice-overs and the sleep timer don't fight.
     private var fadeVol = 1f
     private var duckVol = 1f
-    private fun applyVolume() { player.volume = (fadeVol * duckVol).coerceIn(0f, 1f) }
+    private fun applyVolume() { player.volume = (fadeVol * duckVol * Engine.sleepVol).coerceIn(0f, 1f) }
 
     // ---------- setup ----------
 
@@ -119,6 +123,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
         Engine.player = player
         Engine.reconfigure = { main.post { reconfigureOutput() } }
+        Engine.volumeChanged = { main.post { applyVolume() } }
         main.post(crossfadeTick)
         main.post(lyricTick)
         Widget.refresh(this)
@@ -141,6 +146,7 @@ class PlaybackService : MediaLibraryService() {
         main.removeCallbacksAndMessages(null)
         Engine.player = null
         Engine.reconfigure = null
+        Engine.volumeChanged = null
         if (Engine.casting) { Engine.casting = false; LocalServer.stop() }
         runCatching { BitPerfect.clear(this) }
         OutputRoute.stop()
@@ -349,6 +355,11 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
 
+            // "Stop at the end of this song" needs the song to really end; a crossfade would skip past it.
+            if (SleepTimer.endOfTrack) {
+                if (armedFor != null && !fading) cancelCrossfade()
+                return
+            }
             if (player.repeatMode == Player.REPEAT_MODE_ONE || !player.hasNextMediaItem() || Engine.bitPerfect) return
             val nextItem = player.getMediaItemAt(player.nextMediaItemIndex)
             val plan = planned?.takeIf { it.instance == instance } ?: makePlan(instance, cur, nextItem, dur)?.also { planned = it } ?: return
@@ -436,7 +447,7 @@ class PlaybackService : MediaLibraryService() {
                 val x = (fadeStep.toFloat() / steps).coerceIn(0f, 1f)
                 fadeVol = sin(x * PI / 2).toFloat()
                 applyVolume()
-                t.volume = (cos(x * PI / 2).toFloat() * duckVol).coerceIn(0f, 1f)
+                t.volume = (cos(x * PI / 2).toFloat() * duckVol * Engine.sleepVol).coerceIn(0f, 1f)
                 if (x >= 1f) {
                     finishCrossfade()
                     if (plan.ratio != 1f) easeTempo(plan.ratio * base.speed, base)
@@ -601,6 +612,8 @@ class PlaybackService : MediaLibraryService() {
         fresh.skipSilenceEnabled = Settings.skipSilence && !want
         fresh.playbackParameters = if (want) PlaybackParameters.DEFAULT else PlaybackParameters(Settings.speed, Settings.pitch)
         fresh.repeatMode = repeat
+        fresh.pauseAtEndOfMediaItems = SleepTimer.endOfTrack
+        fresh.volume = (fadeVol * duckVol * Engine.sleepVol).coerceIn(0f, 1f)
         old.removeListener(listener)
         old.stop()
         fresh.addListener(listener)
@@ -684,8 +697,10 @@ class PlaybackService : MediaLibraryService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> =
-            Futures.immediateFuture(mediaItems.flatMap { resolve(it) }.toMutableList())
+        ): ListenableFuture<MutableList<MediaItem>> = future {
+            Library.awaitLoaded()
+            mediaItems.flatMap { resolve(it) }.toMutableList()
+        }
 
         override fun onSetMediaItems(
             mediaSession: MediaSession,
@@ -694,6 +709,7 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = future {
+            Library.awaitLoaded()
             val single = mediaItems.singleOrNull()
             val id = single?.mediaId.orEmpty()
             val query = single?.requestMetadata?.searchQuery
@@ -725,13 +741,12 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = future {
+            Library.awaitLoaded()
             val saved = Queue.load()
             val items = saved.keys.mapNotNull { Library.mediaItemFor(it) }
-            if (items.isEmpty()) return Futures.immediateFailedFuture(UnsupportedOperationException("Nothing to resume"))
-            return Futures.immediateFuture(
-                MediaSession.MediaItemsWithStartPosition(items, saved.index.coerceIn(0, items.size - 1), saved.positionMs),
-            )
+            if (items.isEmpty()) throw UnsupportedOperationException("Nothing to resume")
+            MediaSession.MediaItemsWithStartPosition(items, saved.index.coerceIn(0, items.size - 1), saved.positionMs)
         }
 
         override fun onGetLibraryRoot(
@@ -748,6 +763,7 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = future {
+            Library.awaitLoaded()
             LibraryResult.ofItemList(page(AutoTree.children(parentId), page, pageSize), params)
         }
 
@@ -755,12 +771,11 @@ class PlaybackService : MediaLibraryService() {
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             mediaId: String,
-        ): ListenableFuture<LibraryResult<MediaItem>> {
+        ): ListenableFuture<LibraryResult<MediaItem>> = future {
+            Library.awaitLoaded()
             val t = Library.get(mediaId.substringAfterLast('|'))
-            return Futures.immediateFuture(
-                if (t != null) LibraryResult.ofItem(AutoTree.trackItem(mediaId.substringBeforeLast('|', "songs"), t), null)
-                else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
-            )
+            if (t != null) LibraryResult.ofItem(AutoTree.trackItem(mediaId.substringBeforeLast('|', "songs"), t), null)
+            else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
         }
 
         override fun onSearch(
@@ -769,7 +784,7 @@ class PlaybackService : MediaLibraryService() {
             query: String,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<Void>> {
-            session.notifySearchResultChanged(browser, query, AutoTree.search(query).size, params)
+            Library.whenLoaded { session.notifySearchResultChanged(browser, query, AutoTree.search(query).size, params) }
             return Futures.immediateFuture(LibraryResult.ofVoid())
         }
 
@@ -780,9 +795,10 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = future {
+            Library.awaitLoaded()
             val items = AutoTree.search(query).map { AutoTree.trackItem("search:$query", it) }
-            return Futures.immediateFuture(LibraryResult.ofItemList(page(items, page, pageSize), params))
+            LibraryResult.ofItemList(page(items, page, pageSize), params)
         }
     }
 }
@@ -814,7 +830,9 @@ object SleepTimer {
         private set
 
     private val h = Handler(Looper.getMainLooper())
-    private val fire = Runnable { fadeOut(0) }
+    /** Bumped on cancel, so fade steps already queued stop instead of pausing anyway. */
+    private var fadeGen = 0
+    private val fire = Runnable { fadeOut(0, fadeGen) }
 
     val active: Boolean get() = endsAt > 0 || endOfTrack
 
@@ -832,6 +850,8 @@ object SleepTimer {
 
     fun cancel() {
         h.removeCallbacks(fire)
+        fadeGen++
+        setVolume(1f)
         endsAt = 0L
         if (endOfTrack) {
             endOfTrack = false
@@ -839,16 +859,22 @@ object SleepTimer {
         }
     }
 
-    private fun fadeOut(step: Int) {
-        val p = Engine.player ?: run { endsAt = 0L; return }
+    private fun setVolume(v: Float) {
+        Engine.sleepVol = v
+        Engine.volumeChanged?.invoke()
+    }
+
+    private fun fadeOut(step: Int, gen: Int) {
+        if (gen != fadeGen) return
+        val p = Engine.player ?: run { endsAt = 0L; setVolume(1f); return }
         val steps = 20
         if (step >= steps) {
             p.pause()
-            p.volume = 1f
+            setVolume(1f)
             endsAt = 0L
             return
         }
-        p.volume = 1f - step.toFloat() / steps
-        h.postDelayed({ fadeOut(step + 1) }, 300)
+        setVolume(1f - step.toFloat() / steps)
+        h.postDelayed({ fadeOut(step + 1, gen) }, 300)
     }
 }

@@ -89,7 +89,7 @@ object PlayerUi {
             unshuffled = Settings.prefs.getString("shuffle_orig", "")!!.split('\n').filter { it.isNotEmpty() }
             c.addListener(listener)
             syncAll(c)
-            if (c.mediaItemCount == 0 && Settings.resumeOnStart) restore(c)
+            if (c.mediaItemCount == 0 && Settings.resumeOnStart) Library.whenLoaded { if (c.mediaItemCount == 0) restore(c) }
         }, ContextCompat.getMainExecutor(ctx))
     }
 

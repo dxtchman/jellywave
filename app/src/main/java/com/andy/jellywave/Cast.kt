@@ -192,7 +192,8 @@ object LocalServer {
         out.flush()
     }
 
-    fun mimeFor(t: Track): String = when (t.container.lowercase()) {
+    /** [ext] is the file's own extension when it differs from the original (a converted download). */
+    fun mimeFor(t: Track, ext: String? = null): String = when ((ext ?: t.container).lowercase()) {
         "mp3" -> MimeTypes.AUDIO_MPEG
         "flac" -> MimeTypes.AUDIO_FLAC
         "m4a", "mp4", "aac", "alac" -> MimeTypes.AUDIO_MP4
@@ -209,7 +210,7 @@ object CastItems {
         val t = Library.get(key) ?: return null
         val (url, mime) = when (t.source) {
             Source.JELLYFIN -> if (!Downloads.has(t.id) && Jellyfin.signedIn) Jellyfin.castUrl(t.id) to MimeTypes.AUDIO_MPEG
-                else (LocalServer.urlFor(t) ?: return null) to LocalServer.mimeFor(t)
+                else (LocalServer.urlFor(t) ?: return null) to LocalServer.mimeFor(t, Downloads.file(t.id)?.extension)
             Source.LOCAL -> (LocalServer.urlFor(t) ?: return null) to LocalServer.mimeFor(t)
             Source.PODCAST -> t.uri to MimeTypes.AUDIO_MPEG
         }

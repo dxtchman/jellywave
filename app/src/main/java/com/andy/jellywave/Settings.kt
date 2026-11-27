@@ -63,7 +63,7 @@ object Settings {
     /** 0 = original quality, otherwise the transcode bitrate in kbps. */
     var quality by Pref("quality", 0)
     /** Separate quality for mobile data. 0 = same as Wi-Fi. */
-    var mobileQuality by Pref("mobile_quality", 0)
+    var mobileQuality by Pref("mobile_quality", 192)
     var offline by Pref("offline", false)
 
     // Library

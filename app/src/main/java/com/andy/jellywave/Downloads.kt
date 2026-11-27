@@ -19,10 +19,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** Saves Jellyfin songs to the phone for offline playback (like Finamp's downloads). */
@@ -32,6 +34,10 @@ object Downloads {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<Track>(Channel.UNLIMITED)
     private val pending = ConcurrentHashMap.newKeySet<String>()
+
+    /** Failures since the queue last emptied, reported together instead of one message per song. */
+    @Volatile private var failedCount = 0
+    @Volatile private var lastError = ""
 
     /** Ids of downloaded songs. */
     var done by mutableStateOf(setOf<String>())
@@ -81,51 +87,89 @@ object Downloads {
         progress = if (p == null) progress - id else progress + (id to p)
     }
 
+    /** A failure that retrying won't fix (the server said no, or the song is gone). */
+    private class PermanentFailure(msg: String) : Exception(msg)
+
     private suspend fun download(t: Track) {
         val id = t.id
         try {
-            val q = Settings.downloadQuality
-            val ext = if (q > 0) "mp3" else t.container.ifBlank { "audio" }
-            val part = File(dir, "$id.part")
-            val req = Request.Builder().url(if (q > 0) Jellyfin.transcodeDownloadUrl(id, q) else Jellyfin.downloadUrl(id)).build()
-            Jellyfin.http.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
-                val body = r.body ?: throw Exception("empty response")
-                val total = body.contentLength()
-                var read = 0L
-                var lastShown = 0f
-                body.byteStream().use { input ->
-                    part.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            read += n
-                            if (total > 0) {
-                                val p = read.toFloat() / total
-                                if (p - lastShown > 0.05f) {
-                                    lastShown = p
-                                    setProgress(id, p)
-                                }
+            // With no connection, every attempt would fail; skip it now. Pinned playlists and
+            // favorites are queued again on the next sync.
+            if (!Jellyfin.online()) throw PermanentFailure("no connection")
+            var attempt = 0
+            while (true) {
+                try {
+                    fetch(t)
+                    break
+                } catch (e: IOException) {
+                    attempt++
+                    if (attempt >= RETRIES || !Jellyfin.online()) throw e
+                    delay(RETRY_DELAY_MS * attempt)
+                }
+            }
+            withContext(Dispatchers.Main) { refresh() }
+            Analysis.start()
+        } catch (e: Exception) {
+            File(dir, "$id.part").delete()
+            failedCount++
+            lastError = e.message ?: e.javaClass.simpleName
+        } finally {
+            pending.remove(id)
+            setProgress(id, null)
+            if (pending.isEmpty()) reportFailures()
+        }
+    }
+
+    private suspend fun fetch(t: Track) {
+        val id = t.id
+        val q = Settings.downloadQuality
+        val ext = if (q > 0) Jellyfin.TRANSCODE_EXT else t.container.ifBlank { "audio" }
+        val part = File(dir, "$id.part")
+        val req = Request.Builder().url(if (q > 0) Jellyfin.transcodeDownloadUrl(id, q) else Jellyfin.downloadUrl(id)).build()
+        Jellyfin.http.newCall(req).execute().use { r ->
+            if (r.code in 400..499) throw PermanentFailure("HTTP ${r.code}")
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            val body = r.body ?: throw IOException("empty response")
+            val total = body.contentLength()
+            var read = 0L
+            var lastShown = 0f
+            body.byteStream().use { input ->
+                part.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        if (total > 0) {
+                            val p = read.toFloat() / total
+                            if (p - lastShown > 0.05f) {
+                                lastShown = p
+                                setProgress(id, p)
                             }
                         }
                     }
                 }
             }
-            val final = File(dir, "$id.$ext")
-            part.renameTo(final)
-            files[id] = final
-            withContext(Dispatchers.Main) { refresh() }
-            Analysis.start()
-        } catch (e: Exception) {
-            File(dir, "$id.part").delete()
-            withContext(Dispatchers.Main) { toast("Download failed: ${t.title} (${e.message})") }
-        } finally {
-            pending.remove(id)
-            setProgress(id, null)
+            if (total > 0 && read < total) throw IOException("connection dropped")
+        }
+        val final = File(dir, "$id.$ext")
+        if (!part.renameTo(final)) throw IOException("couldn't save the file")
+        files[id] = final
+    }
+
+    private suspend fun reportFailures() {
+        val n = failedCount
+        if (n == 0) return
+        failedCount = 0
+        val why = lastError
+        withContext(Dispatchers.Main) {
+            toast(if (n == 1) "1 download failed ($why)" else "$n downloads failed ($why)")
         }
     }
+
+    private const val RETRIES = 3
+    private const val RETRY_DELAY_MS = 3_000L
 
     fun delete(ids: Collection<String>) {
         ids.forEach { id -> files.remove(id)?.delete() }
