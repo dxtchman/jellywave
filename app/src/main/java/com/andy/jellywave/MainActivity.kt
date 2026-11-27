@@ -43,6 +43,7 @@ import com.andy.jellywave.ui.JW
 import com.andy.jellywave.ui.JellywaveTheme
 import com.andy.jellywave.ui.LocalNav
 import com.andy.jellywave.ui.MiniPlayer
+import com.andy.jellywave.ui.MixScreen
 import com.andy.jellywave.ui.Nav
 import com.andy.jellywave.ui.NowPlayingScreen
 import com.andy.jellywave.ui.RemotePlaylistScreen
@@ -141,6 +142,7 @@ fun App() {
                             Route.Search -> SearchScreen()
                             Route.SettingsR -> SettingsScreen()
                             Route.EqR -> EqScreen()
+                            is Route.MixR -> MixScreen(route.id)
                         }
                     }
                 }

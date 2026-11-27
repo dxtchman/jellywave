@@ -93,6 +93,7 @@ sealed interface Route {
     data object Search : Route
     data object SettingsR : Route
     data object EqR : Route
+    data class MixR(val id: String) : Route
 }
 
 class Nav(val push: (Route) -> Unit, val pop: () -> Unit, val openPlayer: () -> Unit)

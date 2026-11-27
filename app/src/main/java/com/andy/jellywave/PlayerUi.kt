@@ -126,9 +126,10 @@ object PlayerUi {
 
     // ---------- Actions ----------
 
-    fun play(tracks: List<Track>, start: Int = 0, shuffled: Boolean = false) {
+    fun play(tracks: List<Track>, start: Int = 0, shuffled: Boolean = false, dj: Boolean = false) {
         val c = controller ?: return Library.toast("Player is still starting, try again")
         if (tracks.isEmpty()) return
+        if (!dj) Dj.stop()
         c.shuffleModeEnabled = shuffled
         val s = if (shuffled) Random.nextInt(tracks.size) else start.coerceIn(0, tracks.size - 1)
         c.setMediaItems(tracks.map { item(it) }, s, 0L)
@@ -159,6 +160,12 @@ object PlayerUi {
             if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(0)
             c.play()
         }
+    }
+
+    fun startDj() {
+        val tracks = Dj.begin()
+        if (tracks.isEmpty()) return Library.toast("Add some music first, then the DJ can play it")
+        play(tracks, 0, shuffled = false, dj = true)
     }
 
     fun next() { controller?.seekToNext() }

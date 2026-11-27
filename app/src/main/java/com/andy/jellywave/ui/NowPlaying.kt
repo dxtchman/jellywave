@@ -182,7 +182,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val nav = LocalNav.current
     val t = PlayerUi.current
     val tint = rememberArtColor(t?.art)
-    var showLyrics by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(Settings.lyricsOpen) }
+    var lyricLines by remember(t?.key) { mutableStateOf<List<LyricLine>?>(null) }
+    LaunchedEffect(t?.key) { if (t != null) lyricLines = Lyrics.load(t) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
 
@@ -220,7 +222,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", modifier = Modifier.size(30.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (t.source == Source.JELLYFIN) (if (com.andy.jellywave.Downloads.has(t.id)) "JELLYFIN • DOWNLOADED" else "JELLYFIN • STREAMING") else "ON THIS PHONE",
+                        when {
+                            com.andy.jellywave.Dj.active -> "DJ • " + com.andy.jellywave.Dj.setLabel.uppercase()
+                            t.source == Source.JELLYFIN -> if (com.andy.jellywave.Downloads.has(t.id)) "JELLYFIN • DOWNLOADED" else "JELLYFIN • STREAMING"
+                            else -> "ON THIS PHONE"
+                        },
                         fontSize = 11.sp, letterSpacing = 1.5.sp, color = JW.dim,
                     )
                     Text(t.album, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -234,7 +240,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 AnimatedContent(showLyrics, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
                     if (lyrics) {
-                        LyricsView(t, pos, Modifier.fillMaxSize())
+                        LyricsView(t, lyricLines, pos, Modifier.fillMaxSize())
                     } else {
                         var drag by remember { mutableFloatStateOf(0f) }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -276,6 +282,20 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
+            val ll = lyricLines
+            if (!showLyrics && ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) {
+                val idx = ll.indexOfLast { it.timeMs <= pos + 300 }
+                Text(
+                    ll.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
+                    color = JW.text.copy(alpha = 0.85f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        .clickable { showLyrics = true; Settings.lyricsOpen = true },
+                )
+            }
             SeekBar(pos, dur)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -307,7 +327,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                ActionButton(Icons.Rounded.FormatQuote, "Lyrics", showLyrics) { showLyrics = !showLyrics }
+                ActionButton(Icons.Rounded.FormatQuote, "Lyrics", showLyrics) { showLyrics = !showLyrics; Settings.lyricsOpen = showLyrics }
                 ActionButton(Icons.Rounded.Equalizer, "EQ", com.andy.jellywave.Eq.enabled) { nav.push(Route.EqR) }
                 ActionButton(Icons.Rounded.Timer, sleepLabel(), SleepTimer.active) { sheet = "sleep" }
                 ActionButton(Icons.Rounded.Speed, if (PlayerUi.speed != 1f) "%.2fx".format(PlayerUi.speed) else "Speed", PlayerUi.speed != 1f || PlayerUi.pitch != 1f) { sheet = "speed" }
@@ -352,36 +372,57 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 private fun SeekBar(pos: Long, dur: Long) {
     var dragging by remember { mutableStateOf(false) }
     var value by remember { mutableFloatStateOf(0f) }
-    val shown = if (dragging) value else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    // After a seek, keep showing where you let go until the player has actually moved there.
+    // Without this the bar flicks back to the old time for a moment.
+    var pending by remember { mutableStateOf<Long?>(null) }
+    val target = pending
+    LaunchedEffect(pos) {
+        val t = pending
+        if (t != null && abs(pos - t) < 1500) pending = null
+    }
+    LaunchedEffect(target) {
+        if (target != null) {
+            delay(2500)
+            pending = null
+        }
+    }
+    val shownMs = when {
+        dragging -> (value * dur).toLong()
+        target != null -> target
+        else -> pos
+    }
+    val shown = if (dragging) value else if (dur > 0) (shownMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
     Column {
         Slider(
             value = shown,
             onValueChange = { dragging = true; value = it },
             onValueChangeFinished = {
-                PlayerUi.seekTo((value * dur).toLong())
+                val ms = (value * dur).toLong()
+                pending = ms
+                PlayerUi.seekTo(ms)
                 dragging = false
             },
             colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.text, inactiveTrackColor = JW.text.copy(alpha = 0.2f)),
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Text(formatTime(if (dragging) (value * dur).toLong() else pos), fontSize = 12.sp, color = JW.dim, modifier = Modifier.weight(1f))
-            Text("-" + formatTime((dur - (if (dragging) (value * dur).toLong() else pos)).coerceAtLeast(0)), fontSize = 12.sp, color = JW.dim)
+            Text(formatTime(shownMs), fontSize = 12.sp, color = JW.dim, modifier = Modifier.weight(1f))
+            Text("-" + formatTime((dur - shownMs).coerceAtLeast(0)), fontSize = 12.sp, color = JW.dim)
         }
     }
 }
 
 @Composable
-private fun LyricsView(t: Track, pos: Long, modifier: Modifier) {
-    var lines by remember(t.key) { mutableStateOf<List<LyricLine>?>(null) }
-    LaunchedEffect(t.key) { lines = Lyrics.load(t) }
+private fun LyricsView(t: Track, lines: List<LyricLine>?, pos: Long, modifier: Modifier) {
     val l = lines
     when {
         l == null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         l.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
             Text(
-                if (t.source == Source.LOCAL && !Lyrics.canReadLrcFiles())
-                    "No lyrics found.\n\nTo use .lrc files saved next to your songs, turn on file access in Settings → Lyrics."
-                else "No lyrics found for this song.",
+                when {
+                    !Settings.onlineLyrics -> "No lyrics found.\n\nTurn on online lyrics in Settings → Lyrics to look them up automatically."
+                    Settings.offline -> "No saved lyrics for this song.\nThey'll be looked up when you're back online."
+                    else -> "No lyrics found for this song."
+                },
                 color = JW.dim, textAlign = TextAlign.Center,
             )
         }

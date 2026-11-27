@@ -81,6 +81,17 @@ object Settings {
     var speed by Pref("speed", 1f)
     var pitch by Pref("pitch", 1f)
     var resumeOnStart by Pref("resume_on_start", true)
+    /** Crossfade length in seconds. 0 = off. */
+    var crossfadeSec by Pref("crossfade_sec", 0)
+    var crossfadeSameAlbum by Pref("crossfade_same_album", false)
+
+    // Lyrics
+    var onlineLyrics by Pref("online_lyrics", true)
+    var lyricsOpen by Pref("lyrics_open", false)
+
+    // DJ
+    var djVoice by Pref("dj_voice", true)
+    var djName by Pref("dj_name", "")
 
     // Equalizer
     var eqEnabled by Pref("eq_enabled", false)

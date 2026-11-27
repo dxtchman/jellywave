@@ -181,7 +181,27 @@ fun SettingsScreen() {
         }
         SwitchRow("Skip silence", "Cuts silent gaps inside songs.", Settings.skipSilence) { PlayerUi.setSkipSilence(it) }
         SwitchRow("Resume where you left off", "Brings back your last queue when the app opens.", Settings.resumeOnStart) { Settings.resumeOnStart = it }
-        Text("Gapless playback is always on.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        ChoiceRow(
+            "Crossfade",
+            listOf(0 to "Off (gapless)", 2 to "2 seconds", 4 to "4 seconds", 6 to "6 seconds", 8 to "8 seconds", 10 to "10 seconds", 12 to "12 seconds"),
+            Settings.crossfadeSec,
+        ) { Settings.crossfadeSec = it }
+        if (Settings.crossfadeSec > 0) {
+            SwitchRow("Crossfade songs from the same album", "Off keeps albums and DJ mixes seamless.", Settings.crossfadeSameAlbum) { Settings.crossfadeSameAlbum = it }
+        }
+        Text("Songs blend into each other when crossfade is on, and play back-to-back with no gap when it's off.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+
+        Section("DJ")
+        SwitchRow("DJ voice", "The DJ introduces each set out loud, using your phone's text-to-speech voice.", Settings.djVoice) { Settings.djVoice = it }
+        var djName by remember { mutableStateOf(Settings.djName) }
+        OutlinedTextField(
+            djName,
+            { djName = it; Settings.djName = it },
+            label = { Text("What the DJ calls you") },
+            placeholder = { Text(Settings.userName.ifBlank { "Your name" }) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        )
 
         Section("Library")
         ChoiceRow(
@@ -195,9 +215,14 @@ fun SettingsScreen() {
         SwitchRow("Show source icons", "Cloud / downloaded icons next to Jellyfin songs.", Settings.showSourceBadges) { Settings.showSourceBadges = it }
 
         Section("Lyrics")
+        SwitchRow(
+            "Find lyrics automatically",
+            "Looks up synced lyrics online (LRCLIB) for any song that doesn't have them, and saves them for offline use.",
+            Settings.onlineLyrics,
+        ) { Settings.onlineLyrics = it }
         ClickRow(
-            if (lrcAccess) ".lrc file access is on" else "Allow reading .lrc files",
-            "Jellyfin lyrics work automatically. For songs on your phone, Jellywave reads a .lrc or .txt file with the same name next to the song. Android needs All files access for that.",
+            if (lrcAccess) "Your own .lrc files: on" else "Use your own .lrc files (optional)",
+            "Only needed if you keep .lrc files next to songs on your phone. Android asks for All files access to read them.",
         ) {
             val i = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))
             runCatching { ctx.startActivity(i) }

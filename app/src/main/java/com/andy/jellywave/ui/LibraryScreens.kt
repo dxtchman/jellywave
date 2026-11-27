@@ -93,7 +93,7 @@ import com.andy.jellywave.Source
 import com.andy.jellywave.Track
 import com.andy.jellywave.formatTime
 
-private val tabs = listOf("Songs", "Albums", "Artists", "Playlists", "Folders", "Genres")
+private val tabs = listOf("For you", "Songs", "Albums", "Artists", "Playlists", "Folders", "Genres")
 
 private val trackOrder = compareBy<Track>({ it.discNo }, { it.trackNo }, { it.title.lowercase() })
 
@@ -147,15 +147,16 @@ fun HomeScreen() {
         }
 
         Box(Modifier.weight(1f)) {
-            if (tracks.isEmpty() && tab != 3) {
+            if (tracks.isEmpty() && tab != 4) {
                 LibraryEmpty()
             } else {
                 when (tab) {
-                    0 -> SongsTab(tracks)
-                    1 -> AlbumsTab(tracks)
-                    2 -> ArtistsTab(tracks)
-                    3 -> PlaylistsTab()
-                    4 -> FoldersTab(tracks)
+                    0 -> ForYouTab()
+                    1 -> SongsTab(tracks)
+                    2 -> AlbumsTab(tracks)
+                    3 -> ArtistsTab(tracks)
+                    4 -> PlaylistsTab()
+                    5 -> FoldersTab(tracks)
                     else -> GenresTab(tracks)
                 }
             }
