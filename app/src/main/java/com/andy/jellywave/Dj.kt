@@ -76,7 +76,9 @@ object Dj {
                 }
                 if (picked.size < 3) continue
                 picked.forEach { used += it.key; labels[it.key] = mix.title }
-                intros[picked[0].key] = line(mix, picked[0], first)
+                val l = line(mix, picked[0], first)
+                intros[picked[0].key] = l
+                DjVoice.prepare(l)
                 return picked
             }
         }
@@ -84,7 +86,11 @@ object Dj {
         val pool = all.filter { it.key !in used }.ifEmpty { used.clear(); all }
         val picked = pool.shuffled(r).take(5)
         picked.forEach { used += it.key; labels[it.key] = "Shuffle" }
-        if (picked.isNotEmpty()) intros[picked[0].key] = "${greeting(first)}Here's a little bit of everything. Starting with ${picked[0].title} by ${picked[0].artist}."
+        if (picked.isNotEmpty()) {
+            val l = "${greeting(first)}Here's a little bit of everything. Starting with ${picked[0].title} by ${picked[0].artist}."
+            intros[picked[0].key] = l
+            DjVoice.prepare(l)
+        }
         return picked
     }
 

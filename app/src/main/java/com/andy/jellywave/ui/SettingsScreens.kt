@@ -115,6 +115,8 @@ private fun ClickRow(title: String, subtitle: String?, onClick: () -> Unit) {
 @Composable
 fun SettingsScreen() {
     val ctx = LocalContext.current
+    val nav = LocalNav.current
+    LaunchedEffect(Unit) { com.andy.jellywave.Kokoro.installed }
     val scope = rememberCoroutineScope()
     var lrcAccess by remember { mutableStateOf(Lyrics.canReadLrcFiles()) }
     LaunchedEffect(Unit) { lrcAccess = Lyrics.canReadLrcFiles() }
@@ -192,7 +194,14 @@ fun SettingsScreen() {
         Text("Songs blend into each other when crossfade is on, and play back-to-back with no gap when it's off.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
 
         Section("DJ")
-        SwitchRow("DJ voice", "The DJ introduces each set out loud, using your phone's text-to-speech voice.", Settings.djVoice) { Settings.djVoice = it }
+        SwitchRow("DJ talks between sets", "The DJ introduces each set out loud.", Settings.djVoice) { Settings.djVoice = it }
+        ClickRow(
+            "DJ voice",
+            if (Settings.djEngine == "ai") {
+                val v = com.andy.jellywave.DjVoice.aiVoices.firstOrNull { it.sid == Settings.djAiVoice }
+                "AI voice: ${v?.name ?: "?"} (${v?.gender}, ${v?.accent})" + if (!com.andy.jellywave.Kokoro.installedState) " • not downloaded yet" else ""
+            } else "Phone voice" + if (Settings.djPhoneVoice.isEmpty()) " (default)" else "",
+        ) { nav.push(Route.VoiceR) }
         var djName by remember { mutableStateOf(Settings.djName) }
         OutlinedTextField(
             djName,

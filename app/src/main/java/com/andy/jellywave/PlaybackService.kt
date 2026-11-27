@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -133,8 +131,6 @@ class PlaybackService : MediaLibraryService() {
         Engine.player = null
         tail?.release()
         tail = null
-        tts?.shutdown()
-        tts = null
         session?.release()
         session = null
         player.release()
@@ -339,10 +335,6 @@ class PlaybackService : MediaLibraryService() {
 
     // ---------- DJ ----------
 
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var pendingSpeech: String? = null
-
     private fun djOnTransition(key: String?) {
         if (!Dj.active) return
         Dj.onTrackStarted(key)
@@ -359,43 +351,7 @@ class PlaybackService : MediaLibraryService() {
     private fun speak(text: String) {
         duckVol = 0.25f
         applyVolume()
-        val engine = tts
-        if (engine == null) {
-            pendingSpeech = text
-            tts = TextToSpeech(this) { status ->
-                main.post {
-                    ttsReady = status == TextToSpeech.SUCCESS
-                    if (ttsReady) pendingSpeech?.let { speakNow(it) } else unduck()
-                    pendingSpeech = null
-                }
-            }
-            return
-        }
-        if (!ttsReady) {
-            pendingSpeech = text
-            return
-        }
-        speakNow(text)
-    }
-
-    private fun speakNow(text: String) {
-        val engine = tts ?: return unduck()
-        duckVol = 0.25f
-        applyVolume()
-        engine.setAudioAttributes(
-            android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-        )
-        engine.setSpeechRate(1.05f)
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { main.post { unduck() } }
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { main.post { unduck() } }
-        })
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "dj")
+        DjVoice.speak(this, text) { unduck() }
     }
 
     private fun unduck() {

@@ -14,6 +14,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        // Built for 64-bit ARM phones only (like the S25 Ultra); keeps the on-device voice engine small.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // A fixed key, so each new build installs as an update instead of needing an uninstall.
@@ -38,6 +40,12 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        // sherpa-onnx may be built with a newer Kotlin; its API is plain enough to use anyway.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = false }
+        resources { excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES") }
     }
     buildFeatures {
         compose = true
@@ -67,4 +75,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
+
+    // On-device AI voice for the DJ. The workflow downloads this from sherpa-onnx's GitHub release.
+    implementation(files("libs/sherpa-onnx.aar"))
+    implementation("org.apache.commons:commons-compress:1.27.1")
 }

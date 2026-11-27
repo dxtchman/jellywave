@@ -23,6 +23,11 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      - name: Get sherpa-onnx (on-device voice engine)
+        run: |
+          mkdir -p app/libs
+          curl -fsSL -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar
+
       - name: Build
         shell: bash
         run: |

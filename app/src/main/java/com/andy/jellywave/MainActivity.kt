@@ -53,6 +53,7 @@ import com.andy.jellywave.ui.SettingsScreen
 import com.andy.jellywave.ui.SmartScreen
 import com.andy.jellywave.ui.UiState
 import com.andy.jellywave.ui.UserPlaylistScreen
+import com.andy.jellywave.ui.VoiceScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,6 +144,7 @@ fun App() {
                             Route.SettingsR -> SettingsScreen()
                             Route.EqR -> EqScreen()
                             is Route.MixR -> MixScreen(route.id)
+                            Route.VoiceR -> VoiceScreen()
                         }
                     }
                 }
