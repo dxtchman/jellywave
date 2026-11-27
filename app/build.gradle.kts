@@ -8,6 +8,9 @@ android {
     namespace = "com.andy.jellywave"
     compileSdk = 35
 
+    // Song analysis math shared with the PC analyzer (analyzer/).
+    sourceSets.getByName("main").java.srcDir("../shared/src")
+
     defaultConfig {
         applicationId = "com.andy.jellywave"
         minSdk = 30

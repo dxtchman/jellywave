@@ -28,7 +28,7 @@ object Mixes {
         val id: String, val title: String, val sub: String, val c1: Long, val c2: Long,
         val words: List<String>,
         val featOnly: Boolean = false,
-        val feat: ((Analysis.Feat) -> Boolean)? = null,
+        val feat: ((Feat) -> Boolean)? = null,
     )
 
     private val moods = listOf(

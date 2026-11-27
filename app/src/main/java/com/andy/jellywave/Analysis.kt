@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -19,11 +20,7 @@ import java.nio.ByteOrder
 import java.nio.ShortBuffer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
-import kotlin.math.exp
-import kotlin.math.ln
-import kotlin.math.log10
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Decodes a song file to raw audio so it can be measured (tempo, energy, waveform). */
@@ -119,20 +116,33 @@ object AudioDecode {
  * Works on songs stored on the phone and on downloads; runs quietly in the background.
  */
 object Analysis {
-    /** period = exact beat length in ms (0 = unknown), phase = time of one beat in ms from the start of the song. */
-    class Feat(val bpm: Int, val energy: Float, val period: Float = 0f, val phase: Float = 0f)
-
     private val map = ConcurrentHashMap<String, Feat>()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
+
+    /**
+     * Songs measured on the server by the PC analyzer (analyzer/), by key. They cover the whole Jellyfin
+     * library, so these songs never need streaming to measure, and they win over the phone's own results.
+     */
+    private val server = ConcurrentHashMap<String, Feat>()
+
+    /** Set once the server has been asked for its measurements this session; streamed songs wait for it. */
+    @Volatile private var serverChecked = false
 
     /** How many songs have been measured. */
     var count by mutableIntStateOf(0)
         private set
 
     private fun file() = File(Library.app.filesDir, "analysis.json")
+    private fun serverFile() = File(Library.app.filesDir, "analysis_server.json")
 
     fun init() {
+        // Results from older analysis math are dropped, so songs get measured again the new way.
+        val prefs = Settings.prefs
+        if (prefs.getInt("analysis_algo", 1) != AnalysisCore.VERSION) {
+            runCatching { file().delete() }
+            prefs.edit().putInt("analysis_algo", AnalysisCore.VERSION).apply()
+        }
         try {
             val o = JSONObject(file().readText())
             for (k in o.keys()) {
@@ -141,11 +151,75 @@ object Analysis {
             }
         } catch (e: Exception) {
         }
-        val n = map.values.count { it.energy >= 0f }
+        try {
+            server.putAll(parseServer(serverFile().readText()))
+        } catch (e: Exception) {
+        }
+        updateCount()
+    }
+
+    fun get(key: String): Feat? = server[key] ?: map[key]?.takeIf { it.energy >= 0f }
+
+    private fun updateCount() {
+        val n = server.size + map.count { (k, f) -> f.energy >= 0f && !server.containsKey(k) }
         main.post { count = n }
     }
 
-    fun get(key: String): Feat? = map[key]?.takeIf { it.energy >= 0f }
+    /** The PC analyzer's file: {"version":1,"songs":{"<jellyfin id>":[bpm,energy,period,phase],...}} */
+    private fun parseServer(text: String): Map<String, Feat> {
+        val o = JSONObject(text)
+        if (o.optInt("version") != 1) throw IllegalArgumentException("unknown analysis version")
+        val songs = o.getJSONObject("songs")
+        val out = HashMap<String, Feat>(songs.length() * 2)
+        for (id in songs.keys()) {
+            val a = songs.getJSONArray(id)
+            out["jf:$id"] = Feat(a.getInt(0), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat())
+        }
+        return out
+    }
+
+    /**
+     * Downloads the server's measurements if this Jellyfin server offers them (Andyfin does, at
+     * /jellywave/analysis.json, for signed-in users). Servers without it answer 404 and nothing changes.
+     */
+    suspend fun fetchServer() = withContext(Dispatchers.IO) {
+        try {
+            downloadServer()
+        } finally {
+            serverChecked = true
+        }
+    }
+
+    private fun downloadServer() {
+        if (!Jellyfin.online()) return
+        val prefs = Settings.prefs
+        val etag = if (serverFile().exists()) prefs.getString("analysis_server_etag", "").orEmpty() else ""
+        val req = Request.Builder()
+            .url(Settings.server.trimEnd('/') + "/jellywave/analysis.json")
+            .header("Authorization", Jellyfin.authHeader())
+            .apply { if (etag.isNotEmpty()) header("If-None-Match", etag) }
+            .build()
+        Jellyfin.http.newCall(req).execute().use { r ->
+            if (r.code == 304 || !r.isSuccessful) return
+            val text = r.body?.string() ?: return
+            val parsed = parseServer(text)
+            val tmp = File(Library.app.filesDir, "analysis_server.json.tmp")
+            tmp.writeText(text)
+            tmp.renameTo(serverFile())
+            prefs.edit().putString("analysis_server_etag", r.header("ETag").orEmpty()).apply()
+            server.clear()
+            server.putAll(parsed)
+            updateCount()
+        }
+    }
+
+    /** Forgets the server's measurements (after signing out). */
+    fun clearServer() {
+        server.clear()
+        runCatching { serverFile().delete() }
+        Settings.prefs.edit().remove("analysis_server_etag").apply()
+        updateCount()
+    }
 
     /** A file the decoder can open for this song, or null if it only exists as a stream. */
     fun source(t: Track): String? = when (t.source) {
@@ -161,8 +235,7 @@ object Analysis {
         val tmp = File(Library.app.filesDir, "analysis.json.tmp")
         tmp.writeText(o.toString())
         tmp.renameTo(file())
-        val n = map.values.count { it.energy >= 0f }
-        main.post { count = n }
+        updateCount()
     }
 
     fun start() {
@@ -175,8 +248,9 @@ object Analysis {
                 var streamed = 0
                 // Phone songs and downloads first, then the streamed songs you actually listen to.
                 // Songs measured before beat grids existed get redone once.
-                val todo = (Library.local + Library.remote.filter { Downloads.has(it.id) } + (if (Settings.analyzeStreams) streamPriority() else emptyList()))
+                val todo = (Library.local + Library.remote.filter { Downloads.has(it.id) } + (if (Settings.analyzeStreams && serverChecked) streamPriority() else emptyList()))
                     .distinctBy { it.key }
+                    .filter { !server.containsKey(it.key) }
                     .filter { val f = map[it.key]; f == null || (f.energy >= 0f && f.period == 0f) }
                 for (t in todo) {
                     if (!Settings.analyze) break
@@ -220,124 +294,8 @@ object Analysis {
         return out.values.toList()
     }
 
-    /** Loudness envelope of a 40 s window, 200 values per second, plus where it starts in the song. */
-    private class Window(val env: FloatArray, val n: Int, val startMs: Double, val sumSq: Double, val total: Long)
-
-    private fun window(src: String, startUs: Long): Window? {
-        val env = FloatArray(9000)
-        var envN = 0
-        var acc = 0.0
-        var n = 0
-        var frame = 0
-        var sumSq = 0.0
-        var total = 0L
-        var first = -1L
-        AudioDecode.decode(src, startUs, 40_000_000L) { buf, ch, sr, pts ->
-            if (first < 0) first = pts
-            if (frame == 0) frame = (sr / 200).coerceAtLeast(1)
-            val c = ch.coerceAtLeast(1)
-            while (buf.remaining() >= c) {
-                var m = 0f
-                for (i in 0 until c) m += buf.get()
-                val x = m / (c * 32768f)
-                val sq = (x * x).toDouble()
-                acc += sq
-                sumSq += sq
-                total++
-                n++
-                if (n >= frame) {
-                    if (envN < env.size) env[envN++] = sqrt(acc / n).toFloat()
-                    acc = 0.0
-                    n = 0
-                }
-            }
-            envN < env.size
-        }
-        if (envN < 2000 || total == 0L || first < 0) return null
-        return Window(env, envN, first / 1000.0, sumSq, total)
-    }
-
-    /** Returns (best beat length in 5 ms steps, beat offset in steps, onset strength 0..1, onset curve). */
-    private fun beats(w: Window): Triple<Int, Int, Float> {
-        val o = FloatArray(w.n)
-        var mean = 0f
-        for (i in 1 until w.n) {
-            val d = ln(1f + 60f * w.env[i]) - ln(1f + 60f * w.env[i - 1])
-            o[i] = if (d > 0f) d else 0f
-            mean += o[i]
-        }
-        mean /= w.n
-        val onset = (mean / 0.02f).coerceIn(0f, 1f)
-        for (i in 0 until w.n) o[i] -= mean
-        var best = 0.0
-        var bestLag = 100
-        for (lag in 67..200) {
-            var s = 0.0
-            val lim = w.n - lag
-            var i = 0
-            while (i < lim) {
-                s += o[i] * o[i + lag]
-                i++
-            }
-            val bpm = 12000.0 / lag
-            val z = ln(bpm / 120.0) / ln(2.0) / 0.7
-            val v = s / lim * exp(-0.5 * z * z)
-            if (v > best) {
-                best = v
-                bestLag = lag
-            }
-        }
-        // Where the beats fall: the offset whose evenly spaced points land on the most onsets.
-        var bestOff = 0
-        var bestSum = -1e9
-        for (off in 0 until bestLag) {
-            var s = 0.0
-            var i = off
-            while (i < w.n) {
-                s += o[i]
-                if (i > 0) s += 0.5 * o[i - 1]
-                if (i + 1 < w.n) s += 0.5 * o[i + 1]
-                i += bestLag
-            }
-            if (s > bestSum) {
-                bestSum = s
-                bestOff = off
-            }
-        }
-        lastOnset = onset
-        return Triple(bestLag, bestOff, onset)
-    }
-
-    private var lastOnset = 0f
-
-    private fun analyze(src: String, durationMs: Long): Feat? {
-        // Two 40 s windows (about 25% and 62% in) give tempo, energy, and an exact beat grid.
-        val longEnough = durationMs > 150_000
-        val wa = window(src, if (durationMs > 100_000) durationMs * 250L else 0L) ?: return null
-        val (lagA, offA, onset) = beats(wa)
-        val rmsDb = 10.0 * log10(wa.sumSq / wa.total + 1e-12)
-        val loud = ((rmsDb + 28.0) / 20.0).coerceIn(0.0, 1.0)
-        val energy = (0.65 * loud + 0.35 * onset).toFloat()
-        val bpm = (12000.0 / lagA).roundToInt()
-        val phaseA = wa.startMs + offA * 5.0
-        var period = lagA * 5.0
-        if (longEnough) {
-            val wb = window(src, durationMs * 620L)
-            if (wb != null) {
-                val (lagB, offB, _) = beats(wb)
-                if (kotlin.math.abs(lagB - lagA) <= 2) {
-                    val coarse = (lagA + lagB) * 2.5
-                    val phaseB = wb.startMs + offB * 5.0
-                    val beatsBetween = ((phaseB - phaseA) / coarse).roundToInt()
-                    if (beatsBetween > 20) {
-                        val exact = (phaseB - phaseA) / beatsBetween
-                        if (kotlin.math.abs(exact - coarse) / coarse < 0.03) period = exact
-                    }
-                }
-            }
-        }
-        return Feat(if (period > 0) (60000.0 / period).roundToInt() else bpm, energy, period.toFloat(), phaseA.toFloat())
-    }
+    private fun analyze(src: String, durationMs: Long): Feat? =
+        AnalysisCore.analyze(durationMs) { startUs, maxUs, onChunk -> AudioDecode.decode(src, startUs, maxUs, onChunk) }
 }
 
 /** The shape of a song's loudness over time, drawn as the seek bar. */

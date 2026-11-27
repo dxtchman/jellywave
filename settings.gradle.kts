@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Jellywave"
 include(":app")
+// Measures songs on the computer that has the files (see analyzer/README.md).
+include(":analyzer")

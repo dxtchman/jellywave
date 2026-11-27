@@ -313,6 +313,7 @@ object Library {
                 }
                 runCatching { flushPendingPlays() }
                 Scrobbler.flush()
+                runCatching { Analysis.fetchServer() }
                 Analysis.start()
                 runCatching { autoDownload() }
                 if (showToast) toast("Synced ${tracks.size} songs from Jellyfin")
@@ -338,6 +339,7 @@ object Library {
         reindex()
         File(app.filesDir, "jf_tracks.json").delete()
         File(app.filesDir, "jf_books.json").delete()
+        Analysis.clearServer()
         Settings.prefs.edit()
             .remove("jf_favs").remove("jf_playlists").remove("album_gain")
             .putString("fav_albums", favAlbums.joinToString("\n"))
