@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
@@ -175,7 +176,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
             trackColor = Color.Transparent,
         )
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Art(t.art, Modifier.size(44.dp), corner = 6.dp, size = 150)
+            Art(t.art, Modifier.size(44.dp), corner = 6.dp, size = 150, track = t)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -195,7 +196,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
 fun NowPlayingScreen(onClose: () -> Unit) {
     val nav = LocalNav.current
     val t = PlayerUi.current
-    val tint = rememberArtColor(t?.art)
+    val tint = rememberArtColor(t?.art ?: t?.let { com.andy.jellywave.ArtLookup.urlFor(it) })
     var showLyrics by remember { mutableStateOf(Settings.lyricsOpen) }
     var lyricLines by remember(t?.key) { mutableStateOf<List<LyricLine>?>(null) }
     LaunchedEffect(t?.key) { if (t != null) lyricLines = Lyrics.load(t) }
@@ -247,6 +248,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     )
                     Text(t.album, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                IconButton(onClick = { nav.push(Route.DevicesR) }) {
+                    Icon(Icons.Rounded.Cast, "Cast and devices", tint = if (com.andy.jellywave.Engine.casting) JW.accent else JW.text)
+                }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     TrackMenu(listOf(t), menu, { menu = false })
@@ -274,6 +278,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                     },
                                 corner = 18.dp,
                                 size = 1000,
+                                track = t,
                             )
                         }
                     }
@@ -601,7 +606,7 @@ private fun QueueSheet() {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t.title, color = if (isCur) JW.accent else JW.text, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (isCur) "Now playing • ${t.artist}" else t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text((if (t.key in PlayerUi.smartKeys) "✨ Recommended • " else "") + if (isCur) "Now playing • ${t.artist}" else t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (!isCur && canDrag) DragHandle(reorder, i) else Spacer(Modifier.size(48.dp))
                     }

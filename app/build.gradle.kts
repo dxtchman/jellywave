@@ -37,6 +37,13 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // The APK you install: same signing key (so it updates in place), with unused code removed to make it smaller.
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     compileOptions {
@@ -86,6 +93,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("androidx.media3:media3-cast:$media3")
+    implementation("androidx.mediarouter:mediarouter:1.7.0")
+    implementation("net.jthink:jaudiotagger:3.0.1")
 
     // On-device AI voice for the DJ. The workflow downloads this from sherpa-onnx's GitHub release.
     implementation(files("libs/sherpa-onnx.aar"))

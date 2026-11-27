@@ -56,6 +56,13 @@ object Library {
     @Volatile var albumGain: Map<String, Float> = emptyMap()
         private set
 
+    /** Favorite artists (lowercase names). Jellyfin ones sync with the server. */
+    var favArtists by mutableStateOf(setOf<String>())
+        private set
+    /** Audiobooks from Jellyfin. */
+    var audiobooks by mutableStateOf(listOf<Track>())
+        private set
+
     var syncing by mutableStateOf(false)
         private set
     var syncError by mutableStateOf<String?>(null)
@@ -97,7 +104,11 @@ object Library {
         } catch (e: Exception) {
             emptyMap()
         }
+        favArtists = p.getString("fav_artists", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        audiobooks = readCache("jf_books.json")
+        extra.putAll(audiobooks.associateBy { it.key })
         Analysis.init()
+        Podcasts.init()
         reindex()
     }
 
@@ -171,8 +182,9 @@ object Library {
 
     fun metadata(t: Track): MediaMetadata {
         val artUri = when (t.source) {
-            Source.LOCAL -> t.notifArt?.let { Uri.parse(it) }
-            Source.JELLYFIN -> t.art?.let { Jellyfin.imageUrl(it, 800) }?.let { Uri.parse(it) }
+            Source.LOCAL -> (ArtLookup.urlFor(t) ?: t.notifArt)?.let { Uri.parse(it) }
+            Source.JELLYFIN -> (t.art?.let { Jellyfin.imageUrl(it, 800) } ?: ArtLookup.urlFor(t))?.let { Uri.parse(it) }
+            Source.PODCAST -> t.art?.let { Uri.parse(it) }
         }
         return MediaMetadata.Builder()
             .setTitle(t.title)
@@ -190,9 +202,11 @@ object Library {
 
     /** A playable item for the player, with a real file or stream address. */
     fun mediaItemFor(key: String): MediaItem? {
+        if (Engine.casting) return CastItems.item(key)
         val t = index[key] ?: return null
         val uri = when (t.source) {
             Source.LOCAL -> t.uri
+            Source.PODCAST -> if (Settings.offline) return null else t.uri
             Source.JELLYFIN -> {
                 val f = Downloads.file(t.id)
                 when {
@@ -258,7 +272,21 @@ object Library {
                     gains.forEach { (k, v) -> o.put(k, v.toDouble()) }
                     Settings.prefs.edit().putString("album_gain", o.toString()).putString("fav_albums", favAlbums.joinToString("\n")).apply()
                 }
+                runCatching {
+                    val names = Jellyfin.favoriteArtists()
+                    val locals = favArtists.filter { n -> remote.none { it.artistOrAlbumArtist.lowercase() == n } }
+                    favArtists = locals.toSet() + names.map { it.lowercase() }
+                    Settings.prefs.edit().putString("fav_artists", favArtists.joinToString("\n")).apply()
+                }
+                runCatching {
+                    val books = Jellyfin.audiobooks()
+                    audiobooks = books
+                    remember(books)
+                    withContext(Dispatchers.IO) { writeCache("jf_books.json", books) }
+                }
                 runCatching { flushPendingPlays() }
+                Scrobbler.flush()
+                Analysis.start()
                 runCatching { autoDownload() }
                 if (showToast) toast("Synced ${tracks.size} songs from Jellyfin")
             } catch (e: Exception) {
@@ -323,6 +351,26 @@ object Library {
 
     fun isFavoriteAlbum(key: String) = key in favAlbums
 
+    fun isFavoriteArtist(name: String) = name.trim().lowercase() in favArtists
+
+    fun isAudiobook(t: Track) = t.genre.equals("Audiobook", true) || audiobooks.any { it.key == t.key } || t.folder.contains("audiobook", true)
+
+    fun toggleFavoriteArtist(name: String) {
+        val n = name.trim().lowercase()
+        val fav = n !in favArtists
+        favArtists = if (fav) favArtists + n else favArtists - n
+        Settings.prefs.edit().putString("fav_artists", favArtists.joinToString("\n")).apply()
+        if (Jellyfin.signedIn && remote.any { it.artistOrAlbumArtist.lowercase() == n }) {
+            scope.launch {
+                try {
+                    Jellyfin.setFavoriteArtist(name.trim(), fav)
+                } catch (e: Exception) {
+                    toast("Couldn't update favorite on Jellyfin: ${e.message}")
+                }
+            }
+        }
+    }
+
     fun toggleFavoriteAlbum(key: String) {
         val fav = key !in favAlbums
         favAlbums = if (fav) favAlbums + key else favAlbums - key
@@ -376,7 +424,7 @@ object Library {
         if (Settings.offline || (Settings.autoDlWifiOnly && Jellyfin.onMeteredNetwork())) return
         val want = LinkedHashMap<String, Track>()
         if (Settings.autoDlFavorites) {
-            remote.forEach { if (it.id in jfFavorites || it.albumKey in favAlbums) want[it.key] = it }
+            remote.forEach { if (it.id in jfFavorites || it.albumKey in favAlbums || it.artistOrAlbumArtist.lowercase() in favArtists) want[it.key] = it }
         }
         for (pid in pinnedPlaylists) {
             runCatching {

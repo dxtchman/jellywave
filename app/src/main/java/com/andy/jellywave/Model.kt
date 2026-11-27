@@ -2,7 +2,7 @@ package com.andy.jellywave
 
 import org.json.JSONObject
 
-enum class Source { LOCAL, JELLYFIN }
+enum class Source { LOCAL, JELLYFIN, PODCAST }
 
 /**
  * One song, from either the phone or Jellyfin.

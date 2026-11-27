@@ -33,6 +33,25 @@ object PlayerUi {
     var shuffle by mutableStateOf(false)
         private set
     private var unshuffled: List<String> = emptyList()
+    /** Songs Smart Shuffle slipped in as recommendations (shown with a ✨ in the queue). */
+    var smartKeys by mutableStateOf(setOf<String>())
+        private set
+
+    /** Smart Shuffle: adds a recommended song after every few songs. */
+    private fun withRecommendations(list: List<Track>): List<Track> {
+        if (!Settings.smartShuffle || list.size < 3) { smartKeys = emptySet(); return list }
+        val have = list.map { it.key }.toHashSet()
+        val recs = list.shuffled().take(4).flatMap { Mixes.radio(it).drop(1) }.filter { it.key !in have }.distinctBy { it.key }.shuffled()
+        if (recs.isEmpty()) { smartKeys = emptySet(); return list }
+        val out = ArrayList<Track>()
+        var r = 0
+        list.forEachIndexed { i, t ->
+            out += t
+            if (i % 3 == 2 && r < recs.size) out += recs[r++]
+        }
+        smartKeys = recs.take(r).map { it.key }.toSet()
+        return out
+    }
 
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
         private set
@@ -135,11 +154,12 @@ object PlayerUi {
         c.shuffleModeEnabled = false
         if (shuffled) {
             val first = Random.nextInt(tracks.size)
-            val list = listOf(tracks[first]) + tracks.filterIndexed { i, _ -> i != first }.shuffled()
+            val list = withRecommendations(listOf(tracks[first]) + tracks.filterIndexed { i, _ -> i != first }.shuffled())
             setShuffle(true, tracks.map { it.key })
             c.setMediaItems(list.map { item(it) }, 0, 0L)
         } else {
             setShuffle(false, emptyList())
+            smartKeys = emptySet()
             c.setMediaItems(tracks.map { item(it) }, start.coerceIn(0, tracks.size - 1), 0L)
         }
         c.prepare()
@@ -193,7 +213,12 @@ object PlayerUi {
         val others = items.filterIndexed { i, _ -> i != cur }
         if (!shuffle) {
             if (cur != 0) c.moveMediaItem(cur, 0)
-            if (n > 1) c.replaceMediaItems(1, n, others.shuffled())
+            val shuffledOthers = others.shuffled()
+            val withRecs = if (Settings.smartShuffle) {
+                val tracks = shuffledOthers.mapNotNull { Library.get(it.mediaId) }
+                withRecommendations(tracks).map { item(it) }
+            } else shuffledOthers
+            if (n > 1) c.replaceMediaItems(1, n, withRecs)
             setShuffle(true, items.map { it.mediaId })
         } else {
             val curKey = items[cur].mediaId
@@ -211,7 +236,8 @@ object PlayerUi {
             val used = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<MediaItem, Boolean>())
             used.addAll(before)
             used.addAll(after)
-            others.forEach { if (it !in used) after += it }
+            others.forEach { if (it !in used && it.mediaId !in smartKeys) after += it }
+            smartKeys = emptySet()
             if (cur != 0) c.moveMediaItem(cur, 0)
             if (n > 1) c.removeMediaItems(1, n)
             if (after.isNotEmpty()) c.addMediaItems(after)

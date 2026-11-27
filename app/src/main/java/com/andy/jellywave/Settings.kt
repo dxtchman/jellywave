@@ -112,6 +112,32 @@ object Settings {
     var waveform by Pref("waveform", true)
     var analyze by Pref("analyze", true)
 
+    // Connections
+    var privateUntil by Pref("private_until", 0L)
+    var lbToken by Pref("lb_token", "")
+    var lfmKey by Pref("lfm_key", "")
+    var lfmSecret by Pref("lfm_secret", "")
+    var lfmSession by Pref("lfm_session", "")
+    var lfmUser by Pref("lfm_user", "")
+    var discordWebhook by Pref("discord_webhook", "")
+    var discordAuto by Pref("discord_auto", false)
+
+    // Polish
+    var lockLyrics by Pref("lock_lyrics", true)
+    var artLookup by Pref("art_lookup_on", true)
+
+    // Pro audio and DJ
+    var bitPerfect by Pref("bit_perfect", false)
+    var beatmatch by Pref("beatmatch", true)
+    var analyzeStreams by Pref("analyze_streams", true)
+
+    // Spotify-style
+    var autoplay by Pref("autoplay", true)
+    var smartShuffle by Pref("smart_shuffle", false)
+    var dataSaver by Pref("data_saver", false)
+    /** -5 quiet, 0 normal, 3 loud: target loudness for volume leveling. */
+    var rgLevel by Pref("rg_level", 0)
+
     // Gestures: next, queue, favorite, playlist, download, none
     var swipeRight by Pref("swipe_right", "next")
     var swipeLeft by Pref("swipe_left", "queue")

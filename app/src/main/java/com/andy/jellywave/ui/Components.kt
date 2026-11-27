@@ -26,7 +26,9 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
@@ -56,6 +58,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.andy.jellywave.Album
+import com.andy.jellywave.ArtLookup
+import com.andy.jellywave.DiscordShare
 import com.andy.jellywave.Downloads
 import com.andy.jellywave.Jellyfin
 import com.andy.jellywave.Library
@@ -103,6 +108,10 @@ sealed interface Route {
     data object EqR : Route
     data class MixR(val id: String) : Route
     data object VoiceR : Route
+    data object DevicesR : Route
+    data object StatsR : Route
+    data class PodcastR(val feed: String) : Route
+    data object PodcastSearchR : Route
 }
 
 class Nav(val push: (Route) -> Unit, val pop: () -> Unit, val openPlayer: () -> Unit)
@@ -112,6 +121,7 @@ val LocalNav = staticCompositionLocalOf<Nav> { error("Nav not provided") }
 object UiState {
     val scope = MainScope()
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
+    var editTags by mutableStateOf<Track?>(null)
     var requestPermission: () -> Unit = {}
 
     // Multi-select
@@ -142,19 +152,25 @@ object UiState {
     }
 }
 
+/** Cover art. Pass [track] so a missing cover can be looked up online. */
 @Composable
-fun Art(art: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, size: Int = 300) {
+fun Art(art: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, size: Int = 300, track: Track? = null) {
+    var failed by remember(art) { mutableStateOf(false) }
+    val found = track?.let { ArtLookup.urls[it.albumKey] }?.takeIf { it.isNotEmpty() }
+    if (track != null && art == null) LaunchedEffect(track.albumKey) { ArtLookup.request(track) }
     Box(
         modifier.clip(RoundedCornerShape(corner)).background(JW.surface2),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.25f), modifier = Modifier.fillMaxSize(0.42f))
-        if (art != null) {
+        val model: Any? = if ((failed || art == null) && found != null) found else if (art != null && !failed) Library.artModel(art, size) else null
+        if (model != null) {
             AsyncImage(
-                model = Library.artModel(art, size),
+                model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onError = { if (model !== found) { failed = true; track?.let { ArtLookup.request(it) } } },
             )
         }
     }
@@ -221,7 +237,7 @@ fun TrackRow(
             )
         }
         if (showArt) {
-            Art(t.art, Modifier.size(48.dp), corner = 6.dp, size = 150)
+            Art(t.art, Modifier.size(48.dp), corner = 6.dp, size = 150, track = t)
             Spacer(Modifier.width(12.dp))
         } else if (number != null) {
             Text(
@@ -297,6 +313,12 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
             if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
                 MenuItem("Instant mix", Icons.Rounded.AutoAwesome) { onDismiss(); instantMix(t.id) }
             }
+            if (t.source == Source.LOCAL) {
+                MenuItem("Edit tags", Icons.Rounded.Edit) { onDismiss(); UiState.editTags = t }
+            }
+            if (Settings.discordWebhook.isNotBlank()) {
+                MenuItem("Share to Discord", Icons.Rounded.Share) { onDismiss(); DiscordShare.post(t, manual = true) }
+            }
         }
         if (jfTracks.isNotEmpty()) {
             val allDone = jfTracks.all { Downloads.done.contains(it.id) }
@@ -364,7 +386,7 @@ fun DownloadAllButton(tracks: List<Track>) {
 @Composable
 fun AlbumCard(a: Album, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick).padding(8.dp)) {
-        Art(a.art, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp)
+        Art(a.art, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp, track = a.tracks.firstOrNull())
         Spacer(Modifier.size(6.dp))
         Text(a.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(a.artist, color = JW.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

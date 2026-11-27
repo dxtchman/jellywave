@@ -38,7 +38,11 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Folder
@@ -101,7 +105,7 @@ import com.andy.jellywave.Track
 import com.andy.jellywave.formatTime
 import kotlinx.coroutines.launch
 
-private val tabs = listOf("For you", "Songs", "Albums", "Artists", "Playlists", "Folders", "Genres")
+private val tabs = listOf("For you", "Songs", "Albums", "Artists", "Playlists", "Shows", "Folders", "Genres")
 
 private val trackOrder = compareBy<Track>({ it.discNo }, { it.trackNo }, { it.title.lowercase() })
 
@@ -122,6 +126,10 @@ fun HomeScreen() {
                     IconButton(onClick = { Library.sync(showToast = true) }) { Icon(Icons.Rounded.Refresh, "Sync Jellyfin") }
                 }
             }
+            IconButton(onClick = { nav.push(Route.DevicesR) }) {
+                Icon(if (com.andy.jellywave.CastDevices.castingTo != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast, "Devices", tint = if (com.andy.jellywave.CastDevices.castingTo != null) JW.accent else JW.text)
+            }
+            IconButton(onClick = { nav.push(Route.StatsR) }) { Icon(Icons.Rounded.BarChart, "Stats") }
             IconButton(onClick = { nav.push(Route.Search) }) { Icon(Icons.Rounded.Search, "Search") }
             IconButton(onClick = { nav.push(Route.SettingsR) }) { Icon(Icons.Rounded.Settings, "Settings") }
         }
@@ -155,7 +163,7 @@ fun HomeScreen() {
         }
 
         Box(Modifier.weight(1f)) {
-            if (tracks.isEmpty() && tab != 4) {
+            if (tracks.isEmpty() && tab != 4 && tab != 5) {
                 LibraryEmpty()
             } else {
                 when (tab) {
@@ -164,7 +172,8 @@ fun HomeScreen() {
                     2 -> AlbumsTab(tracks)
                     3 -> ArtistsTab(tracks)
                     4 -> PlaylistsTab()
-                    5 -> FoldersTab(tracks)
+                    5 -> ShowsTab()
+                    6 -> FoldersTab(tracks)
                     else -> GenresTab(tracks)
                 }
             }
@@ -298,13 +307,22 @@ private fun AlbumsTab(tracks: List<Track>) {
 @Composable
 private fun ArtistsTab(tracks: List<Track>) {
     val nav = LocalNav.current
-    val artists = remember(tracks) { Library.artists(tracks) }
+    var favFirst by rememberSaveable { mutableStateOf(false) }
+    val artists = remember(tracks, favFirst, Library.favArtists) {
+        val all = Library.artists(tracks)
+        if (favFirst) all.filter { Library.isFavoriteArtist(it.name) } else all
+    }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { Text("${artists.size} artists", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+        item {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${artists.size} artists", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                FilterChip(selected = favFirst, onClick = { favFirst = !favFirst }, label = { Text("Favorites") }, leadingIcon = { Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp)) })
+            }
+        }
         items(artists, key = { it.name.lowercase() }) { a ->
             ListRow(
                 title = a.name,
-                subtitle = "${a.albumCount} album${if (a.albumCount == 1) "" else "s"} • ${a.tracks.size} songs",
+                subtitle = (if (Library.isFavoriteArtist(a.name)) "♥ " else "") + "${a.albumCount} album${if (a.albumCount == 1) "" else "s"} • ${a.tracks.size} songs",
                 art = a.tracks.firstNotNullOfOrNull { it.art },
                 round = true,
                 onClick = { nav.push(Route.ArtistR(a.name)) },
@@ -469,7 +487,12 @@ fun ArtistScreen(name: String) {
     val songs = remember(tracks) { tracks.sortedWith(compareBy<Track>({ -it.year }, { it.album.lowercase() }, { it.discNo }, { it.trackNo })) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            TopBar(name, "${albums.size} albums • ${songs.size} songs")
+            TopBar(name, "${albums.size} albums • ${songs.size} songs") {
+                val fav = Library.isFavoriteArtist(name)
+                IconButton(onClick = { Library.toggleFavoriteArtist(name) }) {
+                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite artist", tint = if (fav) JW.accent else JW.text)
+                }
+            }
             PlayShuffleRow(songs) {
                 val jfId = tracks.firstOrNull { it.source == Source.JELLYFIN }?.id
                 if (jfId != null && Jellyfin.signedIn && !Settings.offline) {
@@ -596,10 +619,15 @@ fun UserPlaylistScreen(id: String) {
     val tracks = p.keys.mapNotNull { Library.get(it) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        if (uri != null) runCatching { com.andy.jellywave.Files.exportM3u(ctx, uri, tracks) }.onSuccess { Library.toast("Exported ${p.name}") }.onFailure { Library.toast("Export failed: ${it.message}") }
+    }
     TrackListScreen(
         p.name, null, tracks, playlistId = p.id, empty = "Use ⋮ → Add to playlist on any song.",
         onReorder = { from, to -> Library.moveInPlaylist(p.id, from, to) },
     ) {
+        IconButton(onClick = { exporter.launch("${p.name}.m3u8") }) { Icon(Icons.Rounded.IosShare, "Export as .m3u") }
         IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") }
         IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Delete") }
     }

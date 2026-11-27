@@ -36,7 +36,11 @@ object AudioDecode {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            if (src.startsWith("content://")) ex.setDataSource(Library.app, Uri.parse(src), null) else ex.setDataSource(src)
+            when {
+                src.startsWith("content://") -> ex.setDataSource(Library.app, Uri.parse(src), null)
+                src.startsWith("http") -> ex.setDataSource(src, mapOf("User-Agent" to "Jellywave"))
+                else -> ex.setDataSource(src)
+            }
             var format: MediaFormat? = null
             for (i in 0 until ex.trackCount) {
                 val f = ex.getTrackFormat(i)
@@ -115,7 +119,8 @@ object AudioDecode {
  * Works on songs stored on the phone and on downloads; runs quietly in the background.
  */
 object Analysis {
-    class Feat(val bpm: Int, val energy: Float)
+    /** period = exact beat length in ms (0 = unknown), phase = time of one beat in ms from the start of the song. */
+    class Feat(val bpm: Int, val energy: Float, val period: Float = 0f, val phase: Float = 0f)
 
     private val map = ConcurrentHashMap<String, Feat>()
     private val main = Handler(Looper.getMainLooper())
@@ -132,7 +137,7 @@ object Analysis {
             val o = JSONObject(file().readText())
             for (k in o.keys()) {
                 val a = o.getJSONArray(k)
-                map[k] = Feat(a.getInt(0), a.getDouble(1).toFloat())
+                map[k] = Feat(a.getInt(0), a.getDouble(1).toFloat(), a.optDouble(2, 0.0).toFloat(), a.optDouble(3, 0.0).toFloat())
             }
         } catch (e: Exception) {
         }
@@ -145,11 +150,13 @@ object Analysis {
     fun source(t: Track): String? = when (t.source) {
         Source.LOCAL -> t.uri.ifEmpty { null }
         Source.JELLYFIN -> Downloads.file(t.id)?.path
+            ?: if (Settings.analyzeStreams && Jellyfin.online() && !Jellyfin.onMeteredNetwork()) Jellyfin.originalUrl(t.id) else null
+        Source.PODCAST -> null
     }
 
     private fun save() {
         val o = JSONObject()
-        map.forEach { (k, f) -> o.put(k, JSONArray().put(f.bpm).put(if (f.energy.isFinite()) f.energy.toDouble() else -1.0)) }
+        map.forEach { (k, f) -> o.put(k, JSONArray().put(f.bpm).put(if (f.energy.isFinite()) f.energy.toDouble() else -1.0).put(f.period.toDouble()).put(f.phase.toDouble())) }
         val tmp = File(Library.app.filesDir, "analysis.json.tmp")
         tmp.writeText(o.toString())
         tmp.renameTo(file())
@@ -163,10 +170,14 @@ object Analysis {
         thread(name = "jw-analysis", isDaemon = true, priority = Thread.MIN_PRIORITY) {
             try {
                 var done = 0
-                val todo = (Library.local + Library.remote.filter { Downloads.has(it.id) }).filter { !map.containsKey(it.key) }
+                val streams = Settings.analyzeStreams
+                // Phone songs and downloads first, then streamed songs. Songs measured before beat grids existed get redone once.
+                val todo = (Library.local + Library.remote.filter { Downloads.has(it.id) } + (if (streams) Library.remote.filter { !Downloads.has(it.id) } else emptyList()))
+                    .filter { val f = map[it.key]; f == null || (f.energy >= 0f && f.period == 0f) }
                 for (t in todo) {
                     if (!Settings.analyze) break
                     val src = source(t) ?: continue
+                    if (src.startsWith("http")) Thread.sleep(400)
                     val f = try { analyze(src, t.durationMs) } catch (e: Throwable) { null }
                     map[t.key] = f ?: Feat(0, -1f)
                     done++
@@ -181,9 +192,10 @@ object Analysis {
         }
     }
 
-    private fun analyze(src: String, durationMs: Long): Feat? {
-        // 40 seconds from about a third of the way in is enough to judge a song.
-        val startUs = if (durationMs > 100_000) durationMs * 300L else 0L
+    /** Loudness envelope of a 40 s window, 200 values per second, plus where it starts in the song. */
+    private class Window(val env: FloatArray, val n: Int, val startMs: Double, val sumSq: Double, val total: Long)
+
+    private fun window(src: String, startUs: Long): Window? {
         val env = FloatArray(9000)
         var envN = 0
         var acc = 0.0
@@ -191,7 +203,9 @@ object Analysis {
         var frame = 0
         var sumSq = 0.0
         var total = 0L
-        AudioDecode.decode(src, startUs, 40_000_000L) { buf, ch, sr, _ ->
+        var first = -1L
+        AudioDecode.decode(src, startUs, 40_000_000L) { buf, ch, sr, pts ->
+            if (first < 0) first = pts
             if (frame == 0) frame = (sr / 200).coerceAtLeast(1)
             val c = ch.coerceAtLeast(1)
             while (buf.remaining() >= c) {
@@ -211,26 +225,27 @@ object Analysis {
             }
             envN < env.size
         }
-        if (envN < 2000 || total == 0L) return null
+        if (envN < 2000 || total == 0L || first < 0) return null
+        return Window(env, envN, first / 1000.0, sumSq, total)
+    }
 
-        // Onset strength: how sharply the loudness jumps from one moment to the next.
-        val o = FloatArray(envN)
+    /** Returns (best beat length in 5 ms steps, beat offset in steps, onset strength 0..1, onset curve). */
+    private fun beats(w: Window): Triple<Int, Int, Float> {
+        val o = FloatArray(w.n)
         var mean = 0f
-        for (i in 1 until envN) {
-            val d = ln(1f + 60f * env[i]) - ln(1f + 60f * env[i - 1])
+        for (i in 1 until w.n) {
+            val d = ln(1f + 60f * w.env[i]) - ln(1f + 60f * w.env[i - 1])
             o[i] = if (d > 0f) d else 0f
             mean += o[i]
         }
-        mean /= envN
+        mean /= w.n
         val onset = (mean / 0.02f).coerceIn(0f, 1f)
-        for (i in 0 until envN) o[i] -= mean
-
-        // Tempo: the beat spacing (60–180 BPM) at which the onsets line up with themselves best.
+        for (i in 0 until w.n) o[i] -= mean
         var best = 0.0
         var bestLag = 100
         for (lag in 67..200) {
             var s = 0.0
-            val lim = envN - lag
+            val lim = w.n - lag
             var i = 0
             while (i < lim) {
                 s += o[i] * o[i + lag]
@@ -244,10 +259,56 @@ object Analysis {
                 bestLag = lag
             }
         }
-        val rmsDb = 10.0 * log10(sumSq / total + 1e-12)
+        // Where the beats fall: the offset whose evenly spaced points land on the most onsets.
+        var bestOff = 0
+        var bestSum = -1e9
+        for (off in 0 until bestLag) {
+            var s = 0.0
+            var i = off
+            while (i < w.n) {
+                s += o[i]
+                if (i > 0) s += 0.5 * o[i - 1]
+                if (i + 1 < w.n) s += 0.5 * o[i + 1]
+                i += bestLag
+            }
+            if (s > bestSum) {
+                bestSum = s
+                bestOff = off
+            }
+        }
+        lastOnset = onset
+        return Triple(bestLag, bestOff, onset)
+    }
+
+    private var lastOnset = 0f
+
+    private fun analyze(src: String, durationMs: Long): Feat? {
+        // Two 40 s windows (about 25% and 62% in) give tempo, energy, and an exact beat grid.
+        val longEnough = durationMs > 150_000
+        val wa = window(src, if (durationMs > 100_000) durationMs * 250L else 0L) ?: return null
+        val (lagA, offA, onset) = beats(wa)
+        val rmsDb = 10.0 * log10(wa.sumSq / wa.total + 1e-12)
         val loud = ((rmsDb + 28.0) / 20.0).coerceIn(0.0, 1.0)
         val energy = (0.65 * loud + 0.35 * onset).toFloat()
-        return Feat((12000.0 / bestLag).roundToInt(), energy)
+        val bpm = (12000.0 / lagA).roundToInt()
+        val phaseA = wa.startMs + offA * 5.0
+        var period = lagA * 5.0
+        if (longEnough) {
+            val wb = window(src, durationMs * 620L)
+            if (wb != null) {
+                val (lagB, offB, _) = beats(wb)
+                if (kotlin.math.abs(lagB - lagA) <= 2) {
+                    val coarse = (lagA + lagB) * 2.5
+                    val phaseB = wb.startMs + offB * 5.0
+                    val beatsBetween = ((phaseB - phaseA) / coarse).roundToInt()
+                    if (beatsBetween > 20) {
+                        val exact = (phaseB - phaseA) / beatsBetween
+                        if (kotlin.math.abs(exact - coarse) / coarse < 0.03) period = exact
+                    }
+                }
+            }
+        }
+        return Feat(if (period > 0) (60000.0 / period).roundToInt() else bpm, energy, period.toFloat(), phaseA.toFloat())
     }
 }
 

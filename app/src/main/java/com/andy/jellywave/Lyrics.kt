@@ -50,6 +50,7 @@ object Lyrics {
             }
         }
         // 2. .lrc next to the file
+        if (t.source == Source.PODCAST) return null
         if (t.source == Source.LOCAL) localLrc(t.path)?.let { return it }
         // 3. saved from an earlier lookup
         val saved = File(dir(), hash(t.key) + ".lrc")

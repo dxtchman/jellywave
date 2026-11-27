@@ -266,6 +266,14 @@ fun SettingsScreen() {
             Settings.analyze = it
             if (it) com.andy.jellywave.Analysis.start()
         }
+        SwitchRow(
+            "Analyze streamed songs too",
+            "Measures Jellyfin songs that aren't downloaded, on Wi-Fi only. Reads part of each song from your server.",
+            Settings.analyzeStreams,
+        ) {
+            Settings.analyzeStreams = it
+            if (it) com.andy.jellywave.Analysis.start()
+        }
         ClickRow("Rescan phone music", if (Library.scanning) "Scanning…" else "${Library.local.size} songs on this phone") {
             if (!Library.hasAudioPermission()) UiState.requestPermission() else Library.scanLocal()
         }
@@ -302,6 +310,104 @@ fun SettingsScreen() {
 
         SwitchRow("Visualizer", "Bars that move with the music on the now playing screen.", Settings.visualizer) { Settings.visualizer = it }
         SwitchRow("Waveform seek bar", "Shows the shape of the song. Works for songs on your phone and downloads.", Settings.waveform) { Settings.waveform = it }
+
+        Section("Listening")
+        ChoiceRow(
+            "Volume level",
+            listOf(3 to "Loud", 0 to "Normal", -5 to "Quiet"),
+            Settings.rgLevel,
+        ) { Settings.rgLevel = it }
+        SwitchRow("Autoplay", "When your queue ends, keep playing songs like the last one.", Settings.autoplay) { Settings.autoplay = it }
+        SwitchRow("Smart Shuffle", "Shuffle slips in a recommended song after every few songs (marked ✨ in the queue).", Settings.smartShuffle) { Settings.smartShuffle = it }
+        SwitchRow("Automix (DJ)", "The DJ matches tempo and lines up beats between songs it has analyzed.", Settings.beatmatch) { Settings.beatmatch = it }
+        SwitchRow("Data saver", "Streams at 96 kbps and skips song analysis on mobile data.", Settings.dataSaver) { Settings.dataSaver = it }
+        val privateOn = com.andy.jellywave.privateSession()
+        SwitchRow(
+            "Private session",
+            if (privateOn) "On for the next few hours: nothing is added to stats, scrobbles, Jellyfin or Discord." else "Listen without it counting anywhere, for 6 hours.",
+            privateOn,
+        ) { Settings.privateUntil = if (it) System.currentTimeMillis() + 6 * 3600_000L else 0L }
+        SwitchRow("Lyrics on the lock screen", "Shows the current lyric line in the notification and on the lock screen.", Settings.lockLyrics) { Settings.lockLyrics = it }
+        SwitchRow("Find missing cover art", "Looks up covers online for albums that don't have one.", Settings.artLookup) { Settings.artLookup = it }
+
+        Section("USB DAC")
+        SwitchRow(
+            "Bit-perfect USB output",
+            "Sends songs to a USB DAC untouched, at their own sample rate (Android 14+). EQ, leveling, crossfade and speed are off while a DAC is plugged in." +
+                com.andy.jellywave.BitPerfect.status.let { if (it.isNotEmpty()) "\n$it" else "" },
+            Settings.bitPerfect,
+        ) {
+            Settings.bitPerfect = it
+            com.andy.jellywave.Engine.reconfigure?.invoke()
+        }
+
+        Section("Connections")
+        var lb by remember { mutableStateOf(Settings.lbToken) }
+        OutlinedTextField(
+            lb, { lb = it; Settings.lbToken = it.trim() }, label = { Text("ListenBrainz token") },
+            placeholder = { Text("listenbrainz.org → Settings → User token") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        if (Settings.lfmSession.isNotBlank()) {
+            ClickRow("Last.fm: scrobbling as ${Settings.lfmUser}", "Tap to sign out") { Settings.lfmSession = ""; Settings.lfmUser = "" }
+        } else {
+            var key by remember { mutableStateOf(Settings.lfmKey) }
+            var secret by remember { mutableStateOf(Settings.lfmSecret) }
+            var user by remember { mutableStateOf("") }
+            var pass by remember { mutableStateOf("") }
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Text("Last.fm needs your own free API account (last.fm/api/account/create).", color = JW.dim, fontSize = 13.sp)
+                OutlinedTextField(key, { key = it; Settings.lfmKey = it.trim() }, label = { Text("Last.fm API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(secret, { secret = it; Settings.lfmSecret = it.trim() }, label = { Text("Shared secret") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it }, label = { Text("Last.fm username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                TextButton(enabled = key.isNotBlank() && secret.isNotBlank() && user.isNotBlank() && pass.isNotBlank(), onClick = {
+                    scope.launch {
+                        try { com.andy.jellywave.Scrobbler.lastfmLogin(user.trim(), pass); Library.toast("Last.fm connected") }
+                        catch (e: Exception) { Library.toast(e.message ?: "Last.fm sign-in failed") }
+                    }
+                }) { Text("Connect Last.fm") }
+            }
+        }
+        com.andy.jellywave.Scrobbler.lastError?.let { Text("Scrobbling problem: $it (will retry)", color = Color(0xFFFF6B6B), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
+        Spacer(Modifier.height(10.dp))
+        var hook by remember { mutableStateOf(Settings.discordWebhook) }
+        OutlinedTextField(
+            hook, { hook = it; Settings.discordWebhook = it.trim() }, label = { Text("Discord webhook URL") },
+            placeholder = { Text("Channel settings → Integrations → Webhooks") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        )
+        SwitchRow("Post what I'm playing to Discord", "Posts each song you listen to for 30+ seconds in that channel. You can also share a song from its ⋮ menu.", Settings.discordAuto) { Settings.discordAuto = it }
+
+        Section("Backup and files")
+        val importer = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching { com.andy.jellywave.Files.importM3u(ctx, uri) }.onSuccess { (name, tracks, missed) ->
+                if (tracks.isEmpty()) Library.toast("No songs from that playlist are in your library")
+                else { Library.createPlaylist(name, tracks.map { it.key }); Library.toast("Imported $name: ${tracks.size} songs" + if (missed > 0) ", $missed not found" else "") }
+            }.onFailure { Library.toast("Import failed: ${it.message}") }
+        }
+        val backupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) runCatching { com.andy.jellywave.Files.backup(ctx, uri) }.onSuccess { Library.toast("Backup saved") }.onFailure { Library.toast("Backup failed: ${it.message}") }
+        }
+        val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching { com.andy.jellywave.Files.restore(ctx, uri) }.onSuccess { Library.toast("Restored $it settings. Close and reopen Jellywave.") }.onFailure { Library.toast("Restore failed: ${it.message}") }
+        }
+        ClickRow("Import a playlist (.m3u)", "Matches its songs to your library and makes a playlist") { importer.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "*/*")) }
+        ClickRow("Back up everything", "Settings, playlists, favorites, EQ presets and listening history") { backupLauncher.launch("jellywave-backup.json") }
+        ClickRow("Restore from backup", null) { restoreLauncher.launch(arrayOf("application/json", "*/*")) }
+        var cacheMb by remember { mutableStateOf(-1f) }
+        LaunchedEffect(Unit) {
+            cacheMb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                (ctx.cacheDir.walk().sumOf { if (it.isFile) it.length() else 0L } + java.io.File(ctx.filesDir, "wave").walk().sumOf { if (it.isFile) it.length() else 0L }) / 1048576f
+            }
+        }
+        ClickRow("Clear cache", if (cacheMb >= 0) "%.1f MB of cover images and waveforms. Downloads aren't touched.".format(Locale.US, cacheMb) else null) {
+            ctx.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            java.io.File(ctx.filesDir, "wave").deleteRecursively()
+            cacheMb = 0f
+            Library.toast("Cache cleared")
+        }
 
         Section("About")
         Text("Jellywave ${BuildConfigInfo.version(ctx)}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))

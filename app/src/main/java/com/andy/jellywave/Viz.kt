@@ -148,10 +148,59 @@ object OutputRoute {
             else -> "speaker" to "Phone speaker"
         }
         if (k == key) return
+        val wasUsb = key == "usb"
         key = k
         name = n
+        if (wasUsb || k == "usb") Engine.reconfigure?.invoke()
         if (Settings.eqPerDevice && Eq.loadRoute(k)) {
             Library.toast("EQ for $n: " + if (Eq.enabled) Settings.eqPreset else "off")
         }
+    }
+}
+
+/**
+ * Bit-perfect output to a USB DAC (Android 14+): asks Android to send the song's samples to the DAC untouched,
+ * at the song's own sample rate. EQ, volume leveling, crossfade and speed are switched off while it's on.
+ */
+object BitPerfect {
+    var status by mutableStateOf("")
+        private set
+
+    private fun am(ctx: Context) = ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun usb(ctx: Context): AudioDeviceInfo? = am(ctx).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        .firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_DEVICE }
+
+    fun usbConnected(ctx: Context) = usb(ctx) != null
+
+    private fun attrs() = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build()
+
+    fun apply(ctx: Context, sampleRate: Int) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return
+        val dev = usb(ctx) ?: return
+        val m = am(ctx)
+        val options = m.getSupportedMixerAttributes(dev).filter { it.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+        if (options.isEmpty()) {
+            status = "${dev.productName} doesn't support bit-perfect playback"
+            return
+        }
+        fun rank(enc: Int) = when (enc) {
+            android.media.AudioFormat.ENCODING_PCM_FLOAT -> 0
+            android.media.AudioFormat.ENCODING_PCM_32BIT -> 1
+            android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 2
+            else -> 3
+        }
+        val pick = options.filter { it.format.sampleRate == sampleRate }.minByOrNull { rank(it.format.encoding) }
+            ?: options.minByOrNull { kotlin.math.abs(it.format.sampleRate - sampleRate) * 10 + rank(it.format.encoding) }
+            ?: return
+        val ok = m.setPreferredMixerAttributes(attrs(), dev, pick)
+        status = if (ok) "Bit-perfect to ${dev.productName} at ${pick.format.sampleRate / 1000.0} kHz" else "Android refused bit-perfect for ${dev.productName}"
+    }
+
+    fun clear(ctx: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return
+        val dev = usb(ctx) ?: run { status = ""; return }
+        am(ctx).clearPreferredMixerAttributes(attrs(), dev)
+        status = ""
     }
 }

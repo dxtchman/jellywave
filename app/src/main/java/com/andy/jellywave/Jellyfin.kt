@@ -284,6 +284,32 @@ object Jellyfin {
         }
     }
 
+    suspend fun favoriteArtists(): List<String> = withContext(Dispatchers.IO) {
+        val o = getObj("/Artists?UserId=${uid()}&IsFavorite=true&Limit=2000")
+        val items = o.optJSONArray("Items") ?: JSONArray()
+        (0 until items.length()).map { items.getJSONObject(it).str("Name") }.filter { it.isNotBlank() }
+    }
+
+    suspend fun setFavoriteArtist(name: String, favorite: Boolean) = withContext(Dispatchers.IO) {
+        val id = getObj("/Artists/${enc(name)}?UserId=${uid()}").str("Id")
+        if (id.isEmpty()) throw IOException("Artist not found on Jellyfin")
+        send(if (favorite) "POST" else "DELETE", "/Users/${uid()}/FavoriteItems/$id")
+    }
+
+    suspend fun audiobooks(): List<Track> = withContext(Dispatchers.IO) {
+        val o = getObj("/Users/${uid()}/Items?IncludeItemTypes=AudioBook&Recursive=true&Fields=$TRACK_FIELDS&SortBy=SortName&Limit=3000")
+        val items = o.optJSONArray("Items") ?: JSONArray()
+        (0 until items.length()).map { parseTrack(items.getJSONObject(it)).copy(genre = "Audiobook") }
+    }
+
+    /** An MP3 stream a Chromecast can always play. */
+    fun castUrl(itemId: String) =
+        "${base()}/Audio/$itemId/universal?UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}" +
+            "&MaxStreamingBitrate=320000&Container=mp3&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3"
+
+    /** The original file as a stream, for measuring songs without downloading them. */
+    fun originalUrl(itemId: String) = "${base()}/Audio/$itemId/stream?static=true&api_key=${Settings.token}"
+
     suspend fun instantMix(itemId: String): List<Track> = withContext(Dispatchers.IO) {
         val o = getObj("/Items/$itemId/InstantMix?UserId=${uid()}&Limit=100&Fields=$TRACK_FIELDS")
         val items = o.optJSONArray("Items") ?: JSONArray()
@@ -335,7 +361,7 @@ object Jellyfin {
     }
 
     fun streamUrl(itemId: String): String {
-        val q = if (Settings.mobileQuality != 0 && onMeteredNetwork()) Settings.mobileQuality else Settings.quality
+        val q = if (Settings.dataSaver) 96 else if (Settings.mobileQuality != 0 && onMeteredNetwork()) Settings.mobileQuality else Settings.quality
         val common = "UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}"
         return if (q <= 0) {
             "${base()}/Audio/$itemId/stream?static=true&$common"
@@ -362,17 +388,17 @@ object Jellyfin {
         .put("PlayMethod", if (Settings.quality > 0) "Transcode" else "DirectStream")
 
     fun reportStart(itemId: String) {
-        if (!signedIn || Settings.offline) return
+        if (!signedIn || Settings.offline || privateSession()) return
         runCatching { send("POST", "/Sessions/Playing", playBody(itemId, 0, false)) }
     }
 
     fun reportProgress(itemId: String, posMs: Long, paused: Boolean) {
-        if (!signedIn || Settings.offline) return
+        if (!signedIn || Settings.offline || privateSession()) return
         runCatching { send("POST", "/Sessions/Playing/Progress", playBody(itemId, posMs, paused).put("EventName", "timeupdate")) }
     }
 
     fun reportStop(itemId: String, posMs: Long) {
-        if (!signedIn || Settings.offline) return
+        if (!signedIn || Settings.offline || privateSession()) return
         runCatching { send("POST", "/Sessions/Playing/Stopped", JSONObject().put("ItemId", itemId).put("PositionTicks", posMs * 10_000)) }
     }
 }

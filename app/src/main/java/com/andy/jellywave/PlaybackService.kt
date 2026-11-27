@@ -47,6 +47,12 @@ import kotlin.math.sin
 /** The player lives here, so music keeps going with the app closed. */
 object Engine {
     @Volatile var player: ExoPlayer? = null
+    /** True while music is playing on a Chromecast. */
+    @Volatile var casting = false
+    /** True while sending untouched audio to a USB DAC. */
+    @Volatile var bitPerfect = false
+    /** Asks the service to rebuild audio output (after USB or bit-perfect changes). */
+    @Volatile var reconfigure: (() -> Unit)? = null
 }
 
 @UnstableApi
@@ -71,8 +77,8 @@ class PlaybackService : MediaLibraryService() {
 
     // ---------- setup ----------
 
-    private fun buildPlayer(ctx: Context, processor: AudioProcessor, handleFocus: Boolean): ExoPlayer {
-        val sink = DefaultAudioSink.Builder(ctx).setAudioProcessors(arrayOf(processor)).build()
+    private fun buildPlayer(ctx: Context, processor: AudioProcessor, handleFocus: Boolean, floatOut: Boolean = false): ExoPlayer {
+        val sink = DefaultAudioSink.Builder(ctx).setAudioProcessors(arrayOf(processor)).setEnableFloatOutput(floatOut).build()
         val renderers = RenderersFactory { handler, _, audioListener, _, _ ->
             arrayOf<Renderer>(MediaCodecAudioRenderer(ctx, MediaCodecSelector.DEFAULT, handler, audioListener, sink))
         }
@@ -112,8 +118,12 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(open)
             .build()
         Engine.player = player
+        Engine.reconfigure = { main.post { reconfigureOutput() } }
         main.post(crossfadeTick)
+        main.post(lyricTick)
         Widget.refresh(this)
+        setupCast()
+        reconfigureOutput()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -130,11 +140,15 @@ class PlaybackService : MediaLibraryService() {
         reportedId?.let { id -> val pos = lastPos; io.launch { Jellyfin.reportStop(id, pos) } }
         main.removeCallbacksAndMessages(null)
         Engine.player = null
+        Engine.reconfigure = null
+        if (Engine.casting) { Engine.casting = false; LocalServer.stop() }
+        runCatching { BitPerfect.clear(this) }
         OutputRoute.stop()
         tail?.release()
         tail = null
         session?.release()
         session = null
+        castPlayer?.release()
         player.release()
         Widget.refresh(this)
         io.launch { delay(3000); io.cancel() }
@@ -149,6 +163,7 @@ class PlaybackService : MediaLibraryService() {
             lastPos = player.currentPosition
             reportedId?.let { id -> val pos = lastPos; io.launch { Jellyfin.reportProgress(id, pos, false) } }
             countPlayIfHalfway()
+            saveResume()
             main.postDelayed(this, 10_000)
         }
     }
@@ -160,14 +175,39 @@ class PlaybackService : MediaLibraryService() {
         val dur = player.duration.takeIf { it > 0 } ?: return
         if (player.currentPosition >= minOf(dur / 2, 240_000L)) {
             countedKey = key
+            if (privateSession()) return
             Library.notePlayed(key)
-            val t = Library.get(key)
-            if (t != null && t.source == Source.JELLYFIN && !Jellyfin.online()) Library.addPendingPlay(t.id)
+            val t = Library.get(key) ?: return
+            if (t.source == Source.JELLYFIN && !Jellyfin.online()) Library.addPendingPlay(t.id)
+            PlayLog.add(t, minOf(dur, player.currentPosition.coerceAtLeast(dur / 2)))
+            Scrobbler.scrobble(t, startedAt)
         }
+    }
+
+    private var lastKey: String? = null
+    private var startedAt = 0L
+
+    private fun saveResume() {
+        val key = player.currentMediaItem?.mediaId ?: return
+        val t = Library.get(key) ?: return
+        if (Resume.isLongForm(t)) Resume.save(key, player.currentPosition, player.duration.coerceAtLeast(t.durationMs))
     }
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Updating the lock-screen lyric line replaces the item; that isn't a new song.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && mediaItem?.mediaId != null && mediaItem.mediaId == lastKey) return
+            lastKey?.let { prev -> Library.get(prev)?.let { pt -> if (Resume.isLongForm(pt)) Resume.save(prev, lastPos, pt.durationMs) } }
+            lastKey = mediaItem?.mediaId
+            startedAt = System.currentTimeMillis() / 1000
+            Library.get(mediaItem?.mediaId)?.let { t ->
+                if (Resume.isLongForm(t)) {
+                    val r = Resume.get(t.key)
+                    if (r > 5_000) main.post { if (player.currentMediaItem?.mediaId == t.key && player.currentPosition < 3_000) player.seekTo(r) }
+                }
+                Scrobbler.nowPlaying(t)
+                DiscordShare.songStarted(t)
+            }
             val stopPos = if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) reportedDuration else lastPos
             reportedId?.let { id -> io.launch { Jellyfin.reportStop(id, stopPos) } }
             val t = Library.get(mediaItem?.mediaId)
@@ -182,6 +222,12 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            if (Engine.bitPerfect) {
+                for (g in tracks.groups) if (g.type == C.TRACK_TYPE_AUDIO && g.length > 0) {
+                    val sr = g.getTrackFormat(0).sampleRate
+                    if (sr > 0) runCatching { BitPerfect.apply(this@PlaybackService, sr) }
+                }
+            }
             if (!localGainPending || !Settings.replayGain) return
             var trackGain: Float? = null
             var albumGain: Float? = null
@@ -196,7 +242,7 @@ class PlaybackService : MediaLibraryService() {
             }
             val gain = (if (Settings.rgMode == 1) albumGain ?: trackGain else trackGain ?: albumGain) ?: return
             localGainPending = false
-            Eq.setReplayGain(gain + Settings.rgPreamp)
+            Eq.setReplayGain(gain + Settings.rgPreamp + Settings.rgLevel)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -208,6 +254,7 @@ class PlaybackService : MediaLibraryService() {
                 main.postDelayed(tick, 10_000)
             } else {
                 saveQueue()
+                saveResume()
                 if (!player.playWhenReady) cancelCrossfade()
             }
             Widget.refresh(this@PlaybackService)
@@ -232,7 +279,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun applyGain(t: Track?) {
-        if (!Settings.replayGain || t == null) {
+        if (!Settings.replayGain || t == null || Engine.bitPerfect) {
             localGainPending = false
             Eq.setReplayGain(0f)
             return
@@ -241,7 +288,7 @@ class PlaybackService : MediaLibraryService() {
         val g = albumG ?: t.gainDb
         if (g != null) {
             localGainPending = false
-            Eq.setReplayGain(g + Settings.rgPreamp)
+            Eq.setReplayGain(g + Settings.rgPreamp + Settings.rgLevel)
         } else {
             localGainPending = true
             Eq.setReplayGain(Settings.rgPreamp.coerceAtMost(0f))
@@ -273,49 +320,115 @@ class PlaybackService : MediaLibraryService() {
 
     private fun tailPlayer(): ExoPlayer = tail ?: buildPlayer(this, tailProcessor, handleFocus = false).also { tail = it }
 
-    /** Checks a few times a second whether it's time to start blending into the next song. */
+    private var autoplayFor: String? = null
+    private var planned: Plan? = null
+
+    /** A transition that has been lined up: where to switch, how long to blend, and (for beat-matching) how. */
+    private class Plan(val instance: String, val switchAt: Long, val fadeMs: Long, val ratio: Float, val nextStart: Long, val beatPeriod: Float)
+
+    /** Checks several times a second whether it's time to start blending into the next song. */
     private val crossfadeTick = object : Runnable {
         override fun run() {
-            main.postDelayed(this, 200)
-            val sec = Settings.crossfadeSec
-            if (sec <= 0 || fading || !player.isPlaying) return
-            if (player.repeatMode == Player.REPEAT_MODE_ONE || !player.hasNextMediaItem()) return
-            val dur = player.duration
-            if (dur == C.TIME_UNSET || dur < sec * 2000L + 5000) return
+            main.postDelayed(this, 100)
+            if (fading || !player.isPlaying || Engine.casting) return
             val cur = player.currentMediaItem ?: return
             val instance = "${player.currentMediaItemIndex}:${cur.mediaId}"
-            if (!Settings.crossfadeSameAlbum) {
-                val a = Library.get(cur.mediaId)?.albumKey
-                val b = Library.get(player.getMediaItemAt(player.nextMediaItemIndex).mediaId)?.albumKey
-                if (a != null && a == b) return
+            val dur = player.duration
+            if (dur == C.TIME_UNSET || dur <= 0) return
+            val pos = player.currentPosition
+
+            // Autoplay: when the queue is about to run out, keep going with similar songs.
+            if (Settings.autoplay && !Dj.active && !player.hasNextMediaItem() && player.repeatMode == Player.REPEAT_MODE_OFF &&
+                dur - pos < 25_000 && autoplayFor != instance
+            ) {
+                autoplayFor = instance
+                Library.get(cur.mediaId)?.let { seed ->
+                    val inQueue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toHashSet()
+                    val more = Mixes.radio(seed).drop(1).filter { it.key !in inQueue }.take(20).mapNotNull { Library.mediaItemFor(it.key) }
+                    if (more.isNotEmpty()) player.addMediaItems(more)
+                }
             }
-            val remaining = (dur - player.currentPosition) / player.playbackParameters.speed
-            val fadeMs = sec * 1000L
-            if (remaining <= fadeMs + 3000 && armedFor != instance) {
-                // Get a second player ready on the same song so the ending can keep going while the next one starts.
+
+            if (player.repeatMode == Player.REPEAT_MODE_ONE || !player.hasNextMediaItem() || Engine.bitPerfect) return
+            val nextItem = player.getMediaItemAt(player.nextMediaItemIndex)
+            val plan = planned?.takeIf { it.instance == instance } ?: makePlan(instance, cur, nextItem, dur)?.also { planned = it } ?: return
+            val speed = player.playbackParameters.speed
+            val untilSwitch = ((plan.switchAt - pos) / speed).toLong()
+            if (untilSwitch <= 3000 && armedFor != instance) {
+                // Get a second player ready, paused exactly where the switch happens, so the old song carries on seamlessly.
                 armedFor = instance
                 val t = tailPlayer()
                 t.setMediaItem(cur)
                 t.playbackParameters = player.playbackParameters
-                t.seekTo(player.currentPosition)
+                t.seekTo(plan.switchAt)
                 t.playWhenReady = false
                 t.prepare()
             }
-            if (remaining <= fadeMs && armedFor == instance) startCrossfade(fadeMs)
+            if (armedFor != instance) return
+            if (untilSwitch in 0..140) {
+                fading = true
+                main.postDelayed({ startTransition(plan) }, untilSwitch)
+            } else if (untilSwitch in -1500..-1) {
+                fading = true
+                startTransition(plan)
+            }
         }
     }
 
-    private fun startCrossfade(fadeMs: Long) {
-        val t = tail ?: return
-        fading = true
-        t.seekTo(player.currentPosition)
+    private fun makePlan(instance: String, cur: MediaItem, next: MediaItem, dur: Long): Plan? {
+        val a = Analysis.get(cur.mediaId)
+        val b = Analysis.get(next.mediaId)
+        // Beat-matched DJ transition: line up the beats, match the tempo, blend over 16 beats.
+        if (Dj.active && Settings.beatmatch && a != null && b != null && a.period > 200f && b.period > 200f) {
+            var ratio = b.period / a.period
+            while (ratio > 1.45f) ratio /= 2f
+            while (ratio < 0.69f) ratio *= 2f
+            if (ratio in 0.92f..1.08f) {
+                val fade = (16 * a.period).toLong()
+                val last = dur - fade - 1500
+                if (last > 30_000) {
+                    val bar = 4 * a.period
+                    val k = kotlin.math.floor((last - a.phase) / bar).toLong()
+                    val switchAt = (a.phase + k * bar).toLong()
+                    if (switchAt > player.currentPosition + 4000) {
+                        val nextStart = (((b.phase % b.period) + b.period) % b.period).toLong()
+                        return Plan(instance, switchAt, fade, ratio, nextStart, a.period)
+                    }
+                }
+            }
+        }
+        val sec = if (Dj.active && Settings.crossfadeSec == 0) 6 else Settings.crossfadeSec
+        if (sec <= 0 || dur < sec * 2000L + 5000) return null
+        if (!Settings.crossfadeSameAlbum && !Dj.active) {
+            val x = Library.get(cur.mediaId)?.albumKey
+            val y = Library.get(next.mediaId)?.albumKey
+            if (x != null && x == y) return null
+        }
+        val switchAt = dur - sec * 1000L
+        if (switchAt <= player.currentPosition + 3500) return null
+        return Plan(instance, switchAt, sec * 1000L, 1f, 0L, 0f)
+    }
+
+    private fun startTransition(plan: Plan) {
+        val t = tail
+        if (t == null || armedFor != plan.instance || player.currentMediaItem == null || !player.hasNextMediaItem()) {
+            fading = false
+            return
+        }
         t.volume = player.volume
         t.play()
         fadeVol = 0f
         applyVolume()
-        player.seekToNextMediaItem()
+        val base = PlaybackParameters(Settings.speed, Settings.pitch)
+        if (plan.ratio != 1f) {
+            player.seekTo(player.nextMediaItemIndex, plan.nextStart)
+            player.playbackParameters = PlaybackParameters(plan.ratio * base.speed, base.pitch)
+            main.postDelayed({ nudgeBeats(plan) }, 800)
+        } else {
+            player.seekToNextMediaItem()
+        }
         fadeStep = 0
-        val steps = (fadeMs / 100).toInt().coerceAtLeast(1)
+        val steps = (plan.fadeMs / 100).toInt().coerceAtLeast(1)
         main.post(object : Runnable {
             override fun run() {
                 if (!fading) return
@@ -324,13 +437,46 @@ class PlaybackService : MediaLibraryService() {
                 fadeVol = sin(x * PI / 2).toFloat()
                 applyVolume()
                 t.volume = (cos(x * PI / 2).toFloat() * duckVol).coerceIn(0f, 1f)
-                if (x >= 1f) finishCrossfade() else main.postDelayed(this, 100)
+                if (x >= 1f) {
+                    finishCrossfade()
+                    if (plan.ratio != 1f) easeTempo(plan.ratio * base.speed, base)
+                } else {
+                    main.postDelayed(this, 100)
+                }
             }
         })
     }
 
+    /** Fixes small timing slips after a beat-matched start by briefly nudging the new song's speed. */
+    private fun nudgeBeats(plan: Plan) {
+        val t = tail ?: return
+        if (!fading || plan.beatPeriod <= 0f) return
+        val elapsedOut = t.currentPosition - plan.switchAt
+        val expected = plan.nextStart + (elapsedOut * plan.ratio).toLong()
+        val period = plan.beatPeriod / plan.ratio
+        val raw = (player.currentPosition - expected).toFloat()
+        val drift = ((raw % period) + period * 1.5f) % period - period / 2f
+        if (kotlin.math.abs(drift) < 20f) return
+        val cur = player.playbackParameters
+        val adj = if (drift > 0) 0.96f else 1.04f
+        player.playbackParameters = PlaybackParameters(cur.speed * adj, cur.pitch)
+        val ms = (kotlin.math.abs(drift) / 0.04f).toLong().coerceAtMost(4000)
+        main.postDelayed({ if (fading) player.playbackParameters = cur }, ms)
+    }
+
+    /** After a beat-matched blend, eases the new song back to its normal tempo over a few seconds. */
+    private fun easeTempo(from: Float, base: PlaybackParameters) {
+        val steps = 20
+        for (i in 1..steps) {
+            main.postDelayed({
+                if (!fading) player.playbackParameters = PlaybackParameters(from + (base.speed - from) * i / steps, base.pitch)
+            }, i * 400L)
+        }
+    }
+
     private fun finishCrossfade() {
         fading = false
+        planned = null
         tail?.let { it.stop(); it.clearMediaItems() }
         fadeVol = 1f
         applyVolume()
@@ -338,7 +484,136 @@ class PlaybackService : MediaLibraryService() {
 
     private fun cancelCrossfade() {
         armedFor = null
+        planned = null
         if (fading) finishCrossfade() else tail?.let { if (it.mediaItemCount > 0) { it.stop(); it.clearMediaItems() } }
+    }
+
+    // ---------- lyrics on the lock screen ----------
+
+    private var lyricKey: String? = null
+    private var lyricLines: List<LyricLine> = emptyList()
+    private var lyricShown = -2
+
+    private val lyricTick = object : Runnable {
+        override fun run() {
+            main.postDelayed(this, 250)
+            if (!Settings.lockLyrics || Engine.casting) return
+            val item = player.currentMediaItem ?: return
+            val key = item.mediaId
+            if (key != lyricKey) {
+                lyricKey = key
+                lyricLines = emptyList()
+                lyricShown = -2
+                val t = Library.get(key) ?: return
+                ui.launch {
+                    val l = Lyrics.load(t).filter { it.timeMs >= 0 }
+                    if (lyricKey == key) lyricLines = l
+                }
+                return
+            }
+            if (lyricLines.isEmpty() || !player.isPlaying) return
+            val pos = player.currentPosition
+            val idx = lyricLines.indexOfLast { it.timeMs <= pos + 300 }
+            if (idx == lyricShown) return
+            lyricShown = idx
+            val t = Library.get(key) ?: return
+            val line = lyricLines.getOrNull(idx)?.text?.takeIf { it.isNotBlank() }
+            val md = Library.metadata(t).buildUpon()
+                .setArtist(if (line != null) "♪ $line" else t.artist)
+                .setSubtitle(t.artist)
+                .build()
+            runCatching { player.replaceMediaItem(player.currentMediaItemIndex, item.buildUpon().setMediaMetadata(md).build()) }
+        }
+    }
+
+    // ---------- Chromecast ----------
+
+    private var castPlayer: androidx.media3.cast.CastPlayer? = null
+
+    private fun setupCast() {
+        try {
+            val ctx = com.google.android.gms.cast.framework.CastContext.getSharedInstance(this)
+            val cp = androidx.media3.cast.CastPlayer(ctx)
+            cp.setSessionAvailabilityListener(object : androidx.media3.cast.SessionAvailabilityListener {
+                override fun onCastSessionAvailable() = switchToCast(cp)
+                override fun onCastSessionUnavailable() = switchFromCast(cp)
+            })
+            castPlayer = cp
+            if (cp.isCastSessionAvailable) switchToCast(cp)
+        } catch (e: Throwable) {
+            castPlayer = null
+        }
+    }
+
+    private fun switchToCast(cp: Player) {
+        val keys = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        val idx = player.currentMediaItemIndex
+        val pos = player.currentPosition
+        val playing = player.playWhenReady
+        cancelCrossfade()
+        Engine.casting = true
+        val items = keys.mapNotNull { CastItems.item(it) }
+        player.pause()
+        if (items.isNotEmpty()) {
+            cp.setMediaItems(items, idx.coerceIn(0, items.size - 1), pos)
+            cp.prepare()
+            cp.playWhenReady = playing
+        }
+        session?.player = cp
+        Library.toast("Casting to ${CastDevices.castingTo ?: "your TV"}")
+    }
+
+    private fun switchFromCast(cp: Player) {
+        if (!Engine.casting) return
+        val keys = (0 until cp.mediaItemCount).map { cp.getMediaItemAt(it).mediaId }
+        val idx = cp.currentMediaItemIndex
+        val pos = cp.currentPosition
+        Engine.casting = false
+        LocalServer.stop()
+        val items = keys.mapNotNull { Library.mediaItemFor(it) }
+        if (items.isNotEmpty()) {
+            player.setMediaItems(items, idx.coerceIn(0, items.size - 1), pos)
+            player.prepare()
+        }
+        session?.player = player
+    }
+
+    // ---------- USB DAC bit-perfect output ----------
+
+    private var floatOut = false
+
+    /** Rebuilds the audio output when a USB DAC is plugged in or out, or bit-perfect is switched. */
+    private fun reconfigureOutput() {
+        val want = Settings.bitPerfect && BitPerfect.usbConnected(this) && android.os.Build.VERSION.SDK_INT >= 34
+        if (!want) runCatching { BitPerfect.clear(this) }
+        Engine.bitPerfect = want
+        Eq.version++
+        if (want == floatOut || Engine.casting) return
+        floatOut = want
+        val old = player
+        val items = (0 until old.mediaItemCount).map { old.getMediaItemAt(it) }
+        val idx = old.currentMediaItemIndex
+        val pos = old.currentPosition
+        val playing = old.playWhenReady
+        val repeat = old.repeatMode
+        cancelCrossfade()
+        val fresh = buildPlayer(this, Eq.processor, handleFocus = true, floatOut = want)
+        fresh.skipSilenceEnabled = Settings.skipSilence && !want
+        fresh.playbackParameters = if (want) PlaybackParameters.DEFAULT else PlaybackParameters(Settings.speed, Settings.pitch)
+        fresh.repeatMode = repeat
+        old.removeListener(listener)
+        old.stop()
+        fresh.addListener(listener)
+        player = fresh
+        Engine.player = fresh
+        session?.player = fresh
+        if (items.isNotEmpty()) {
+            fresh.setMediaItems(items, idx.coerceIn(0, items.size - 1), pos)
+            fresh.prepare()
+            fresh.playWhenReady = playing
+        }
+        old.release()
+        Library.toast(if (want) "Bit-perfect USB output on" else "Normal audio output")
     }
 
     // ---------- DJ ----------

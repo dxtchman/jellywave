@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       # Puts compiler errors on the run page as annotations, so they can be read without logs.
       - name: Report build errors
@@ -54,7 +54,7 @@ jobs:
           echo "::error title=Build errors::$msg"
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Jellywave.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Jellywave.apk
 
       - uses: actions/upload-artifact@v4
         with:

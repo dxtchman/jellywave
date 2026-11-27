@@ -151,7 +151,7 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
     private fun recompute() {
         seen = Eq.version
         val sr = inputAudioFormat.sampleRate.toDouble().takeIf { it > 0 } ?: 44100.0
-        val on = Eq.enabled
+        val on = Eq.enabled && !Engine.bitPerfect
         val b = Eq.bands
         for (i in 0 until 10) {
             val g = if (on) b.getOrElse(i) { 0f }.toDouble() else 0.0
@@ -167,8 +167,9 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         filtering = active.any { it }
         val db = Eq.replayGainDb + (if (on) Eq.preamp else 0f)
         gain = 10.0.pow(db / 20.0)
-        monoOn = Eq.mono
-        val bal = Eq.balance.coerceIn(-1f, 1f).toDouble()
+        if (Engine.bitPerfect) gain = 1.0
+        monoOn = Eq.mono && !Engine.bitPerfect
+        val bal = if (Engine.bitPerfect) 0.0 else Eq.balance.coerceIn(-1f, 1f).toDouble()
         balL = if (bal > 0) 1.0 - bal else 1.0
         balR = if (bal < 0) 1.0 + bal else 1.0
         if (feedsVisualizer) Viz.sampleRate = (sr / 2).toInt()

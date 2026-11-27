@@ -148,6 +148,10 @@ fun App() {
                             Route.EqR -> EqScreen()
                             is Route.MixR -> MixScreen(route.id)
                             Route.VoiceR -> VoiceScreen()
+                            Route.DevicesR -> com.andy.jellywave.ui.DevicesScreen()
+                            Route.StatsR -> com.andy.jellywave.ui.StatsScreen()
+                            is Route.PodcastR -> com.andy.jellywave.ui.PodcastScreen(route.feed)
+                            Route.PodcastSearchR -> com.andy.jellywave.ui.PodcastSearchScreen()
                         }
                     }
                 }
@@ -163,6 +167,7 @@ fun App() {
                 NowPlayingScreen(onClose = { playerOpen = false })
             }
             AddToPlaylistDialog()
+            com.andy.jellywave.ui.TagEditorDialog()
         }
     }
 }
