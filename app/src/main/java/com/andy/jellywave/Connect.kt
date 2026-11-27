@@ -37,7 +37,7 @@ object Remote {
     suspend fun devices(): List<RemoteDevice> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url("${Settings.server.trimEnd('/')}/Sessions?ControllableByUserId=${Settings.userId}&ActiveWithinSeconds=960")
-            .header("X-Emby-Token", Settings.token)
+            .header("Authorization", Jellyfin.authHeader())
             .build()
         val body = Jellyfin.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
@@ -61,7 +61,7 @@ object Remote {
     private suspend fun post(path: String) = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url(Settings.server.trimEnd('/') + path)
-            .header("X-Emby-Token", Settings.token)
+            .header("Authorization", Jellyfin.authHeader())
             .post("".toRequestBody(null))
             .build()
         Jellyfin.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("HTTP ${r.code}") }

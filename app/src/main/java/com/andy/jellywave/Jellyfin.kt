@@ -43,6 +43,15 @@ object Jellyfin {
     private fun uid() = Settings.userId
     private fun enc(s: String) = Uri.encode(s)
 
+    /**
+     * The query parameter that carries the sign-in token in stream, image and download URLs.
+     * Jellyfin 10.11+ ignores the old `api_key` unless EnableLegacyAuthorization is on (it's off by default).
+     */
+    private const val KEY = "ApiKey"
+
+    /** The Authorization header value for this device, with the sign-in token. */
+    fun authHeader(): String = auth()
+
     private fun auth(token: String? = Settings.token): String {
         val device = (Build.MODEL ?: "Android").replace("\"", "")
         var h = "MediaBrowser Client=\"Jellywave\", Device=\"$device\", DeviceId=\"${Settings.deviceId}\", Version=\"$VERSION\""
@@ -52,7 +61,7 @@ object Jellyfin {
 
     private fun request(url: String, token: String? = Settings.token): Request.Builder {
         val a = auth(token)
-        return Request.Builder().url(url).header("Authorization", a).header("X-Emby-Authorization", a)
+        return Request.Builder().url(url).header("Authorization", a)
     }
 
     private fun getJson(path: String): String {
@@ -310,11 +319,11 @@ object Jellyfin {
 
     /** An MP3 stream a Chromecast can always play. */
     fun castUrl(itemId: String) =
-        "${base()}/Audio/$itemId/universal?UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}" +
+        "${base()}/Audio/$itemId/universal?UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&$KEY=${Settings.token}" +
             "&MaxStreamingBitrate=320000&Container=mp3&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3"
 
     /** The original file as a stream, for measuring songs without downloading them. */
-    fun originalUrl(itemId: String) = "${base()}/Audio/$itemId/stream?static=true&api_key=${Settings.token}"
+    fun originalUrl(itemId: String) = "${base()}/Audio/$itemId/stream?static=true&$KEY=${Settings.token}"
 
     suspend fun instantMix(itemId: String): List<Track> = withContext(Dispatchers.IO) {
         val o = getObj("/Items/$itemId/InstantMix?UserId=${uid()}&Limit=100&Fields=$TRACK_FIELDS")
@@ -356,7 +365,7 @@ object Jellyfin {
         val id = parts.getOrNull(0) ?: return null
         val tag = parts.getOrNull(1).orEmpty()
         return "${base()}/Items/$id/Images/Primary?maxHeight=$size&maxWidth=$size&quality=90" +
-            (if (tag.isNotEmpty()) "&tag=$tag" else "") + "&api_key=${Settings.token}"
+            (if (tag.isNotEmpty()) "&tag=$tag" else "") + "&$KEY=${Settings.token}"
     }
 
     fun onMeteredNetwork(): Boolean = try {
@@ -372,7 +381,7 @@ object Jellyfin {
 
     fun streamUrl(itemId: String): String {
         val q = streamQuality()
-        val common = "UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}"
+        val common = "UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&$KEY=${Settings.token}"
         return if (q <= 0) {
             "${base()}/Audio/$itemId/stream?static=true&$common"
         } else {
@@ -384,9 +393,9 @@ object Jellyfin {
     /** A download that the server converts to a smaller Opus file first. */
     fun transcodeDownloadUrl(itemId: String, kbps: Int) =
         "${base()}/Audio/$itemId/stream.$TRANSCODE_EXT?static=false&audioCodec=opus&audioBitRate=${kbps * 1000}&maxStreamingBitrate=${kbps * 1000}" +
-            "&UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&api_key=${Settings.token}"
+            "&UserId=${uid()}&DeviceId=${enc(Settings.deviceId)}&$KEY=${Settings.token}"
 
-    fun downloadUrl(itemId: String) = "${base()}/Items/$itemId/Download?api_key=${Settings.token}"
+    fun downloadUrl(itemId: String) = "${base()}/Items/$itemId/Download?$KEY=${Settings.token}"
 
     // ---------- Playback reporting (so plays show up in Jellyfin) ----------
 
