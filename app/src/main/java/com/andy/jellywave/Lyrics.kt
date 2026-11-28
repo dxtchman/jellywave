@@ -48,11 +48,13 @@ object Lyrics {
         val text = find(t)
         val lines = text?.let { parse(it) } ?: emptyList()
         memory[t.key] = lines
-        // Only the words, no timings anywhere: have the PC time them (in the background), then swap them in.
-        if (text != null && lines.isNotEmpty() && !isTimed(text) && Settings.onlineLyrics) {
-            AiKaraoke.timeLyrics(t, lines.joinToString("\n") { it.text }) { lrc ->
+        // Words not timed one by one: have the PC time every word against the singer (in the background, or
+        // instantly if it already did), then swap them in. Line times, when there are any, are sent along so each
+        // line's words are found inside its own time window.
+        if (text != null && lines.isNotEmpty() && !hasWordTimes(text)) {
+            AiKaraoke.timeLyrics(t, text) { lrc ->
                 val timed = parse(lrc)
-                if (timed.isNotEmpty() && timed.first().timeMs >= 0) {
+                if (timed.isNotEmpty() && timed.first().timeMs >= 0 && timed.any { it.cues.isNotEmpty() }) {
                     runCatching { File(dir(), hash(t.key) + ".lrc").writeText(lrc) }
                     memory[t.key] = timed
                     updated++
@@ -68,6 +70,9 @@ object Lyrics {
         File(dir(), hash(t.key) + ".none").delete()
     }
 
+    /** True when the lyrics time each word (`<mm:ss.xx>` tags), not just each line. */
+    fun hasWordTimes(text: String?): Boolean = text != null && wordTag.containsMatchIn(text)
+
     /** True when the text has line timings (so it can scroll along with the song). */
     fun isTimed(text: String?): Boolean = text != null && timedLine.containsMatchIn(text)
 
@@ -75,6 +80,9 @@ object Lyrics {
         // Lyrics with only the words (many lyric downloaders save these) are kept as a fallback: timed lyrics
         // from LRCLIB win over them, so the lyrics can follow the song.
         var plain: String? = null
+        // 0. Word-timed lyrics from your PC, saved earlier: the best there is.
+        val saved = File(dir(), hash(t.key) + ".lrc")
+        if (saved.exists()) saved.readText().takeIf { hasWordTimes(it) }?.let { return it }
         // 1. Jellyfin
         if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
             try {
@@ -86,7 +94,6 @@ object Lyrics {
         if (t.source == Source.PODCAST) return plain
         if (t.source == Source.LOCAL) localLrc(t.path)?.let { if (isTimed(it)) return it else plain = plain ?: it }
         // 3. saved from an earlier lookup
-        val saved = File(dir(), hash(t.key) + ".lrc")
         if (saved.exists()) {
             val text = saved.readText()
             // Words-only copies are checked again weekly, in case someone adds timings to LRCLIB.
@@ -288,7 +295,7 @@ object Lyrics {
         val lead = sb.length - sb.trimStart().length
         val clean = sb.toString().trim()
         val fixed = cues.map { it.copy(pos = (it.pos - lead).coerceIn(0, clean.length)) }
-            .filter { it.pos < clean.length }.distinctBy { it.pos }
+            .filter { it.pos <= clean.length }.distinctBy { it.pos } // a tag at the very end = when the line ends
         return clean to fixed
     }
 
@@ -300,12 +307,17 @@ object Lyrics {
     fun timing(line: LyricLine, nextMs: Long?): Pair<List<LyricCue>, Long> {
         val text = line.text
         val gapEnd = nextMs ?: (line.timeMs + 6000)
-        if (line.cues.isNotEmpty()) {
-            val lastStart = line.cues.last().timeMs
-            val tailChars = text.length - line.cues.last().pos
-            val end = minOf(gapEnd, lastStart + (tailChars * 90L).coerceIn(250L, 1500L)).coerceAtLeast(lastStart + 1)
-            val first = if (line.cues.first().pos > 0) listOf(LyricCue(0, line.timeMs)) else emptyList()
-            return (first + line.cues) to end
+        // A cue at the very end of the line says when the last word finishes (word-timed lyrics from your PC have
+        // the end of every word, so the light fills each word while it's sung and waits in the gaps).
+        val endCue = line.cues.lastOrNull()?.takeIf { it.pos >= text.length }
+        val cues = if (endCue != null) line.cues.dropLast(1) else line.cues
+        if (cues.isNotEmpty()) {
+            val lastStart = cues.last().timeMs
+            val tailChars = text.length - cues.last().pos
+            val end = endCue?.timeMs?.coerceAtLeast(lastStart + 1)
+                ?: minOf(gapEnd, lastStart + (tailChars * 90L).coerceIn(250L, 1500L)).coerceAtLeast(lastStart + 1)
+            val first = if (cues.first().pos > 0) listOf(LyricCue(0, line.timeMs)) else emptyList()
+            return (first + cues) to end
         }
         val words = Regex("""\S+""").findAll(text).toList()
         if (words.isEmpty()) return emptyList<LyricCue>() to line.timeMs
@@ -314,12 +326,12 @@ object Lyrics {
         val end = minOf(gapEnd - 120, line.timeMs + sungMs).coerceAtLeast(line.timeMs + 300)
         val span = (end - line.timeMs).toDouble()
         var acc = 0
-        val cues = words.map { w ->
+        val estimated = words.map { w ->
             val c = LyricCue(w.range.first, line.timeMs + (span * acc / letters).toLong())
             acc += w.value.length + 2
             c
         }
-        return cues to end
+        return estimated to end
     }
 
     /**

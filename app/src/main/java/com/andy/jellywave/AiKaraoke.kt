@@ -165,7 +165,7 @@ object AiKaraoke {
                 val send = plain.takeIf { it.toByteArray().size < 7000 }
                 val r = await("lyrics", t, { if (send != null) put("lyrics", send) }) {}
                 val lrc = r?.optString("lrc").orEmpty()
-                if (Lyrics.isTimed(lrc)) done(lrc)
+                if (Lyrics.hasWordTimes(lrc)) done(lrc)
             } finally {
                 timing = timing - t.key
             }
@@ -223,7 +223,7 @@ object AiKaraoke {
             val next = Library.get(nextItem.mediaId) ?: return@post
             if (isStems(nextItem) || stemsBroken || next.source == Source.PODCAST || !usable()) return@post
             scope.launch {
-                val r = await("stems", next, {}) {}
+                val r = await("stems", next, { put("soon", true) }) {}
                 val file = r?.optString("file").orEmpty()
                 if (file.isNotEmpty() && Karaoke.on) {
                     readyFiles[next.key] = file

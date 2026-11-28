@@ -39,6 +39,20 @@ class LyricsTest {
         assertEquals(5f, Lyrics.sungChars(line.text, cues, end, 9_000), 0.01f)
     }
 
+    @Test fun wordEndTimesHoldTheLightBetweenWords() {
+        // As the PC writes them: <start>word<end> for every word.
+        val line = Lyrics.parse("[00:01.00]<00:01.00>ab<00:01.50> <00:03.00>cd<00:03.40>")[0]
+        assertEquals("ab cd", line.text)
+        assertTrue(Lyrics.hasWordTimes("[00:01.00]<00:01.00>ab<00:01.50>"))
+        val (cues, end) = Lyrics.timing(line, 10_000)
+        assertEquals(3_400L, end)
+        assertEquals(1f, Lyrics.sungChars(line.text, cues, end, 1_250), 0.01f) // halfway through "ab"
+        assertEquals(2f, Lyrics.sungChars(line.text, cues, end, 1_600), 0.1f) // gap: "ab" done, waiting (only the space moves)
+        assertEquals(2.9f, Lyrics.sungChars(line.text, cues, end, 2_900), 0.05f) // still waiting for "cd"
+        assertEquals(4f, Lyrics.sungChars(line.text, cues, end, 3_200), 0.01f) // halfway through "cd"
+        assertEquals(5f, Lyrics.sungChars(line.text, cues, end, 3_500), 0.01f)
+    }
+
     @Test fun plainLyricFilesAreRecognizedAndCleanedUp() {
         val plain = "Huh, okay\nShe said I be yummy, I said, &quot;Girl, you funny&quot;"
         assertTrue(!Lyrics.isTimed(plain))
