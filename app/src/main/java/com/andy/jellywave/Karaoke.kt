@@ -7,8 +7,8 @@ import androidx.compose.runtime.setValue
 /**
  * Sing mode (karaoke): lyrics light up word by word, and the singer's voice is turned down so you can sing over
  * the song. The voice is found by where it sits in the mix: lead vocals are almost always in the middle, between
- * the left and right speakers, so the middle of the mix is turned down in the voice's range (roughly 150 Hz to
- * 8 kHz) while bass, kick drums, cymbals and anything off to the sides are left alone. Works best on studio
+ * the left and right speakers, so the middle of the mix is turned down in the voice's range (roughly 120 Hz to
+ * 9 kHz) while bass, kick drums, cymbals and anything off to the sides are left alone. Works best on studio
  * recordings; songs in mono, or with the voice panned to one side, can't be separated this way.
  */
 object Karaoke {

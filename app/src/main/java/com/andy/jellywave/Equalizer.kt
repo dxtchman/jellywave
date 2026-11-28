@@ -137,14 +137,17 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
     private val fr = DoubleArray(8)
     private var vizSkip = false
 
-    // Karaoke (see [Karaoke]): the middle of the mix, minus its bass and its highs, is the voice.
+    // Karaoke (see [Karaoke]): the middle of the mix, minus its bass and its highs, is the voice. The splits are
+    // steep (two filters each, 24 dB per octave) so little of the voice sneaks through with the bass or cymbals.
+    // Off-centre vocal layers (ad-libs, doubles, echoes) are turned down a little in the sides too.
     private var vocalTarget = 1.0
     private var vocalNow = 1.0
     private var karaoke = false
     private val vLow = DoubleArray(5)
     private val vHigh = DoubleArray(5)
-    private val vLowS = DoubleArray(2)
-    private val vHighS = DoubleArray(2)
+    private val sLow = DoubleArray(5)
+    private val sHigh = DoubleArray(5)
+    private val kState = DoubleArray(16)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount > 8) return AudioProcessor.AudioFormat.NOT_SET
@@ -153,8 +156,7 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
 
     override fun onFlush() {
         state = Array(inputAudioFormat.channelCount.coerceAtLeast(1)) { DoubleArray(count * 2) }
-        vLowS.fill(0.0)
-        vHighS.fill(0.0)
+        kState.fill(0.0)
         seen = -1
     }
 
@@ -202,8 +204,10 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         vocalTarget = if (Engine.bitPerfect) 1.0 else Karaoke.level.toDouble().coerceIn(0.0, 1.0)
         karaoke = vocalTarget < 0.999 || vocalNow < 0.999
         if (karaoke) {
-            lowpass(vLow, 150.0, sr)
-            highpass(vHigh, minOf(8000.0, sr * 0.4), sr)
+            lowpass(vLow, 120.0, sr)
+            highpass(vHigh, minOf(9000.0, sr * 0.4), sr)
+            lowpass(sLow, 250.0, sr)
+            highpass(sHigh, minOf(6000.0, sr * 0.4), sr)
         }
     }
 
@@ -231,13 +235,16 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
             if (sing) {
                 val mid = (x[0] + x[1]) * 0.5
                 val side = (x[0] - x[1]) * 0.5
-                val lo = biquad(vLow, vLowS, mid)
-                val hi = biquad(vHigh, vHighS, mid)
+                val lo = biquad(vLow, kState, 2, biquad(vLow, kState, 0, mid))
+                val hi = biquad(vHigh, kState, 6, biquad(vHigh, kState, 4, mid))
+                val sLo = biquad(sLow, kState, 10, biquad(sLow, kState, 8, side))
+                val sHi = biquad(sHigh, kState, 14, biquad(sHigh, kState, 12, side))
                 // Glide to the new level over ~50 ms, so moving the slider doesn't click.
                 vocalNow += (vocalTarget - vocalNow) * 0.0005
                 val m = lo + hi + vocalNow * (mid - lo - hi)
-                x[0] = m + side
-                x[1] = m - side
+                val sd = side - (1.0 - vocalNow) * 0.45 * (side - sLo - sHi)
+                x[0] = m + sd
+                x[1] = m - sd
             }
             if (monoOn && ch >= 2) {
                 val m = (x[0] + x[1]) * 0.5
@@ -280,10 +287,11 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         out.flip()
     }
 
-    private fun biquad(k: DoubleArray, s: DoubleArray, v: Double): Double {
-        val y = k[0] * v + s[0]
-        s[0] = k[1] * v - k[3] * y + s[1]
-        s[1] = k[2] * v - k[4] * y
+    /** One filter step; its two state values live at s[at] and s[at + 1]. */
+    private fun biquad(k: DoubleArray, s: DoubleArray, at: Int, v: Double): Double {
+        val y = k[0] * v + s[at]
+        s[at] = k[1] * v - k[3] * y + s[at + 1]
+        s[at + 1] = k[2] * v - k[4] * y
         return y
     }
 

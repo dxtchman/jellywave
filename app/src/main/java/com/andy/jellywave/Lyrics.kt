@@ -20,6 +20,8 @@ object Lyrics {
     private val tag = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
     private val meta = Regex("""^\[[a-zA-Z]+:.*]$""")
     private val offsetTag = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
+    private val timedLine = Regex("""^\s*\[\d{1,3}:\d{1,2}""", RegexOption.MULTILINE)
+    private val entity = Regex("""&(#x?[0-9a-fA-F]+|quot|amp|apos|lt|gt|nbsp);""")
     private val wordTag = Regex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")
     private const val RETRY_MS = 7L * 24 * 3600 * 1000
 
@@ -48,31 +50,37 @@ object Lyrics {
         File(dir(), hash(t.key) + ".none").delete()
     }
 
+    /** True when the text has line timings (so it can scroll along with the song). */
+    fun isTimed(text: String?): Boolean = text != null && timedLine.containsMatchIn(text)
+
     private suspend fun find(t: Track): String? {
+        // Lyrics with only the words (many lyric downloaders save these) are kept as a fallback: timed lyrics
+        // from LRCLIB win over them, so the lyrics can follow the song.
+        var plain: String? = null
         // 1. Jellyfin
         if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
             try {
-                Jellyfin.lyrics(t.id)?.let { return it }
+                Jellyfin.lyrics(t.id)?.let { if (isTimed(it)) return it else plain = it }
             } catch (e: Exception) {
             }
         }
         // 2. .lrc next to the file
-        if (t.source == Source.PODCAST) return null
-        if (t.source == Source.LOCAL) localLrc(t.path)?.let { return it }
+        if (t.source == Source.PODCAST) return plain
+        if (t.source == Source.LOCAL) localLrc(t.path)?.let { if (isTimed(it)) return it else plain = plain ?: it }
         // 3. saved from an earlier lookup
         val saved = File(dir(), hash(t.key) + ".lrc")
-        if (saved.exists()) return saved.readText()
+        if (saved.exists()) return saved.readText().let { if (isTimed(it) || plain == null) it else plain }
         val none = File(dir(), hash(t.key) + ".none")
-        if (none.exists() && System.currentTimeMillis() - none.lastModified() < RETRY_MS) return null
+        if (none.exists() && System.currentTimeMillis() - none.lastModified() < RETRY_MS) return plain
         // 4. LRCLIB
-        if (!Settings.onlineLyrics || Settings.offline) return null
+        if (!Settings.onlineLyrics || Settings.offline) return plain
         val found = try {
             lrclib(t)
         } catch (e: Exception) {
-            return null // network trouble: try again next time
+            return plain // network trouble: try again next time
         }
         if (found != null) saved.writeText(found) else none.writeText("")
-        return found
+        return if (isTimed(found) || plain == null) found else plain
     }
 
     private fun clean(s: String) = s
@@ -144,7 +152,7 @@ object Lyrics {
         val plain = ArrayList<LyricLine>()
         var offset = 0L
         text.lines().forEach { rawLine ->
-            val line = rawLine.trim()
+            val line = unescape(rawLine).trim()
             offsetTag.matchEntire(line)?.let { m ->
                 // A positive offset makes the lyrics come sooner.
                 offset = m.groupValues[1].replace("+", "").toLongOrNull() ?: 0L
@@ -165,6 +173,25 @@ object Lyrics {
             }
         }
         return plain.dropWhile { it.text.isBlank() }.dropLastWhile { it.text.isBlank() }
+    }
+
+    /** Some lyric files have HTML codes in them (`&quot;` for a quote mark): turns them back into the characters. */
+    private fun unescape(s: String): String {
+        if (!s.contains('&')) return s
+        return entity.replace(s) { m ->
+            when (val e = m.groupValues[1]) {
+                "quot" -> "\""
+                "amp" -> "&"
+                "apos" -> "'"
+                "lt" -> "<"
+                "gt" -> ">"
+                "nbsp" -> " "
+                else -> {
+                    val code = if (e.startsWith("#x") || e.startsWith("#X")) e.drop(2).toIntOrNull(16) else e.drop(1).toIntOrNull()
+                    code?.takeIf { it in 1..0x10FFFF }?.let { String(Character.toChars(it)) } ?: m.value
+                }
+            }
+        }
     }
 
     private fun stamp(m: MatchResult): Long {

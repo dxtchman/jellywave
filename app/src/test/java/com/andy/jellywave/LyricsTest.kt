@@ -39,6 +39,14 @@ class LyricsTest {
         assertEquals(5f, Lyrics.sungChars(line.text, cues, end, 9_000), 0.01f)
     }
 
+    @Test fun plainLyricFilesAreRecognizedAndCleanedUp() {
+        val plain = "Huh, okay\nShe said I be yummy, I said, &quot;Girl, you funny&quot;"
+        assertTrue(!Lyrics.isTimed(plain))
+        assertTrue(Lyrics.isTimed("[ar:Someone]\n[00:01.00]Hi"))
+        assertEquals("She said I be yummy, I said, \"Girl, you funny\"", Lyrics.parse(plain)[1].text)
+        assertEquals("Rock & roll it's", Lyrics.parse("[00:01.00]Rock &amp; roll it&#39;s")[0].text)
+    }
+
     @Test fun artistBiosArePlainText() {
         assertEquals("Line one\nLine two & more", ArtistInfo.clean("<p>Line one<br/>Line two &amp; more</p>"))
         assertEquals("19.2M fans", ArtistInfo.fansText(19_203_251))
