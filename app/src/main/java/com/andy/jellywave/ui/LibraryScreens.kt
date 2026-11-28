@@ -1,6 +1,8 @@
 package com.andy.jellywave.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -97,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy.jellywave.Downloads
 import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Letters
 import com.andy.jellywave.Library
 import com.andy.jellywave.PlayerUi
 import com.andy.jellywave.Settings
@@ -113,7 +118,18 @@ private val trackOrder = compareBy<Track>({ it.discNo }, { it.trackNo }, { it.ti
 fun HomeScreen() {
     val nav = LocalNav.current
     val tracks by remember { derivedStateOf { Library.visible() } }
-    var tab by rememberSaveable { mutableStateOf(Settings.homeTab.coerceIn(0, tabs.size - 1)) }
+    val pager = rememberPagerState(initialPage = Settings.homeTab.coerceIn(0, tabs.size - 1)) { tabs.size }
+    val tab = pager.currentPage
+    val scope = rememberCoroutineScope()
+    val tabRow = rememberLazyListState()
+    LaunchedEffect(pager.currentPage) {
+        Settings.homeTab = pager.currentPage
+        // Keep the selected tab name in view when you swipe to it.
+        val visible = tabRow.layoutInfo.visibleItemsInfo
+        if (visible.none { it.index == pager.currentPage && it.offset >= 0 && it.offset + it.size <= tabRow.layoutInfo.viewportEndOffset }) {
+            tabRow.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -148,11 +164,11 @@ fun HomeScreen() {
             }
         }
 
-        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
+        LazyRow(state = tabRow, contentPadding = PaddingValues(horizontal = 10.dp)) {
             itemsIndexed(tabs) { i, name ->
                 val sel = i == tab
                 Column(
-                    Modifier.clickable { tab = i; Settings.homeTab = i }.padding(horizontal = 10.dp, vertical = 10.dp),
+                    Modifier.clickable { scope.launch { pager.animateScrollToPage(i) } }.padding(horizontal = 10.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(name, fontSize = 16.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, color = if (sel) JW.text else JW.dim)
@@ -162,11 +178,13 @@ fun HomeScreen() {
             }
         }
 
-        Box(Modifier.weight(1f)) {
-            if (tracks.isEmpty() && tab != 4 && tab != 5) {
+        // Swipe left and right between the tabs, like Finamp.
+        HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1, key = { tabs[it] }) { page ->
+            Box(Modifier.fillMaxSize()) {
+            if (tracks.isEmpty() && page != 4 && page != 5) {
                 LibraryEmpty()
             } else {
-                when (tab) {
+                when (page) {
                     0 -> ForYouTab()
                     1 -> SongsTab(tracks)
                     2 -> AlbumsTab(tracks)
@@ -176,6 +194,7 @@ fun HomeScreen() {
                     6 -> FoldersTab(tracks)
                     else -> GenresTab(tracks)
                 }
+            }
             }
         }
     }
@@ -235,7 +254,17 @@ fun sortSongs(tracks: List<Track>, sort: Int): List<Track> = when (sort) {
 private fun SongsTab(tracks: List<Track>) {
     val sorted by remember(tracks) { derivedStateOf { sortSongs(tracks, Settings.songSort) } }
     val state = rememberLazyListState()
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
+    val scope = rememberCoroutineScope()
+    val letters = remember(sorted, Settings.songSort) {
+        when (Settings.songSort) {
+            0 -> Letters.firstIndex(sorted) { it.title }
+            1 -> Letters.firstIndex(sorted) { it.artist }
+            2 -> Letters.firstIndex(sorted) { it.album }
+            else -> emptyMap()
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(end = if (letters.size > 1) ScrubberWidth else 0.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${sorted.size} songs", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -248,6 +277,8 @@ private fun SongsTab(tracks: List<Track>) {
         itemsIndexed(sorted, key = { _, t -> t.key }) { i, t ->
             TrackRow(t, onClick = { PlayerUi.play(sorted, i) })
         }
+    }
+    LetterScrubber(letters) { i -> scope.launch { state.scrollToItem(i + 1) } }
     }
 }
 
@@ -288,10 +319,20 @@ private fun AlbumsTab(tracks: List<Track>) {
             }
         }
     }
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val letters = remember(albums, Settings.albumSort) {
+        when (Settings.albumSort) {
+            0 -> Letters.firstIndex(albums) { it.title }
+            1 -> Letters.firstIndex(albums) { it.artist }
+            else -> emptyMap()
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
-        state = rememberLazyGridState(),
-        contentPadding = PaddingValues(horizontal = 8.dp),
+        state = grid,
+        contentPadding = PaddingValues(start = 8.dp, end = if (letters.size > 1) ScrubberWidth else 8.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -301,6 +342,8 @@ private fun AlbumsTab(tracks: List<Track>) {
             }
         }
         items(albums, key = { it.key }) { a -> AlbumCard(a) { nav.push(Route.AlbumR(a.key)) } }
+    }
+    LetterScrubber(letters) { i -> scope.launch { grid.scrollToItem(i + 1) } }
     }
 }
 
@@ -312,7 +355,12 @@ private fun ArtistsTab(tracks: List<Track>) {
         val all = Library.artists(tracks)
         if (favFirst) all.filter { Library.isFavoriteArtist(it.name) } else all
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // Artists are sorted without a leading "The", so file them that way too.
+    val letters = remember(artists) { Letters.firstIndex(artists) { it.name.lowercase().removePrefix("the ") } }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().padding(end = if (letters.size > 1) ScrubberWidth else 0.dp), state = state) {
         item {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${artists.size} artists", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -328,6 +376,8 @@ private fun ArtistsTab(tracks: List<Track>) {
                 onClick = { nav.push(Route.ArtistR(a.name)) },
             )
         }
+    }
+    LetterScrubber(letters) { i -> scope.launch { state.scrollToItem(i + 1) } }
     }
 }
 
@@ -430,8 +480,11 @@ fun AlbumScreen(key: String) {
     }
     var menu by remember { mutableStateOf(false) }
     val multiDisc = tracks.map { it.discNo }.distinct().size > 1
+    // The header fades down from the cover's color, like Finamp.
+    val tint = rememberArtColor(album.art)
     LazyColumn(Modifier.fillMaxSize()) {
         item {
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(lerp(JW.bg, tint, 0.5f), lerp(JW.bg, tint, 0.15f), JW.bg)))) {
             TopBar("") {
                 val favAlbum = Library.isFavoriteAlbum(album.key)
                 IconButton(onClick = { Library.toggleFavoriteAlbum(album.key) }) {
@@ -465,6 +518,7 @@ fun AlbumScreen(key: String) {
                 }
                 DownloadAllButton(tracks)
             }
+            }
         }
         itemsIndexed(tracks, key = { _, t -> t.key }) { i, t ->
             if (multiDisc && (i == 0 || tracks[i - 1].discNo != t.discNo)) {
@@ -485,8 +539,10 @@ fun ArtistScreen(name: String) {
     }
     val albums = remember(tracks) { Library.albums(tracks).sortedByDescending { it.year } }
     val songs = remember(tracks) { tracks.sortedWith(compareBy<Track>({ -it.year }, { it.album.lowercase() }, { it.discNo }, { it.trackNo })) }
+    val tint = rememberArtColor(albums.firstNotNullOfOrNull { it.art })
     LazyColumn(Modifier.fillMaxSize()) {
         item {
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(lerp(JW.bg, tint, 0.45f), JW.bg)))) {
             TopBar(name, "${albums.size} albums • ${songs.size} songs") {
                 val fav = Library.isFavoriteArtist(name)
                 IconButton(onClick = { Library.toggleFavoriteArtist(name) }) {
@@ -499,6 +555,7 @@ fun ArtistScreen(name: String) {
                     IconButton(onClick = { instantMix(jfId) }) { Icon(Icons.Rounded.AutoAwesome, "Instant mix") }
                 }
                 DownloadAllButton(songs)
+            }
             }
             if (albums.isNotEmpty()) {
                 SectionTitle("Albums")

@@ -246,8 +246,22 @@ object PlayerUi {
         }
     }
 
+    /** Turns radio on in a mode, or off ("off"). Looping the queue is off while radio is on, like Finamp. */
+    fun setRadio(mode: String) {
+        val c = controller
+        if (mode == "off") {
+            if (Settings.radioMode != "off") c?.repeatMode = Settings.repeatBeforeRadio
+        } else if (Settings.radioMode == "off") {
+            Settings.repeatBeforeRadio = c?.repeatMode ?: Player.REPEAT_MODE_OFF
+            c?.repeatMode = Player.REPEAT_MODE_OFF
+        }
+        Settings.radioMode = mode
+    }
+
     fun cycleRepeat() {
         val c = controller ?: return
+        // While radio is on, a tap turns it off and goes back to how looping was before.
+        if (Settings.radioMode != "off") return setRadio("off")
         c.repeatMode = when (c.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE

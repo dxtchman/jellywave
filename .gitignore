@@ -4,5 +4,3 @@ local.properties
 .idea/
 *.iml
 .DS_Store
-app/libs/
-app/src/main/assets/kokoro/

@@ -280,7 +280,7 @@ fun SettingsScreen() {
         SwitchRow("DJ talks between sets", "The DJ introduces each set out loud.", Settings.djVoice) { Settings.djVoice = it }
         ClickRow(
             "DJ voice",
-            com.andy.jellywave.DjVoice.current().let { "${it.name} (${it.gender}, ${it.accent})" },
+            com.andy.jellywave.DjVoice.describe(),
         ) { nav.push(Route.VoiceR) }
         var djName by remember { mutableStateOf(Settings.djName) }
         OutlinedTextField(
@@ -366,7 +366,11 @@ fun SettingsScreen() {
             listOf(3 to "Loud", 0 to "Normal", -5 to "Quiet"),
             Settings.rgLevel,
         ) { Settings.rgLevel = it }
-        SwitchRow("Autoplay", "When your queue ends, keep playing songs like the last one.", Settings.autoplay) { Settings.autoplay = it }
+        StringChoiceRow(
+            "Radio (when your queue runs out)",
+            listOf("off" to "Off") + com.andy.jellywave.Radio.modes.map { it.id to it.title },
+            Settings.radioMode,
+        ) { com.andy.jellywave.PlayerUi.setRadio(it) }
         SwitchRow("Smart Shuffle", "Shuffle slips in a recommended song after every few songs (marked ✨ in the queue).", Settings.smartShuffle) { Settings.smartShuffle = it }
         SwitchRow("Automix (DJ)", "The DJ matches tempo and lines up beats between songs it has analyzed.", Settings.beatmatch) { Settings.beatmatch = it }
         SwitchRow("Data saver", "Streams at 96 kbps and skips song analysis on mobile data.", Settings.dataSaver) { Settings.dataSaver = it }

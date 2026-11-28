@@ -343,6 +343,13 @@ class PlaybackService : MediaLibraryService() {
     private fun tailPlayer(): ExoPlayer = tail ?: buildPlayer(this, tailProcessor, handleFocus = false).also { tail = it }
 
     private var autoplayFor: String? = null
+
+    /** True when at most one more song is queued after this one. */
+    private fun nearEnd(): Boolean {
+        val next = player.nextMediaItemIndex
+        if (next == C.INDEX_UNSET) return true
+        return player.currentTimeline.getNextWindowIndex(next, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled) == C.INDEX_UNSET
+    }
     private var planned: Plan? = null
 
     /** A transition that has been lined up: where to switch, how long to blend, and (for beat-matching) how. */
@@ -359,14 +366,16 @@ class PlaybackService : MediaLibraryService() {
             if (dur == C.TIME_UNSET || dur <= 0) return
             val pos = player.currentPosition
 
-            // Autoplay: when the queue is about to run out, keep going with similar songs.
-            if (Settings.autoplay && !Dj.active && !player.hasNextMediaItem() && player.repeatMode == Player.REPEAT_MODE_OFF &&
-                dur - pos < 25_000 && autoplayFor != instance
-            ) {
+            // Radio: when the queue is down to its last song or two, add more in the chosen mode. Adding a song
+            // ahead (not at the very end) shows it in the queue and lets it pre-load.
+            val radio = Settings.radioMode
+            if (radio != "off" && !Dj.active && player.repeatMode == Player.REPEAT_MODE_OFF && autoplayFor != instance && nearEnd()) {
                 autoplayFor = instance
                 Library.get(cur.mediaId)?.let { seed ->
-                    val inQueue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toHashSet()
-                    val more = Mixes.radio(seed).drop(1).filter { it.key !in inQueue }.take(20).mapNotNull { Library.mediaItemFor(it.key) }
+                    val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+                    val original = items.filterNot(Radio::isRadio).mapNotNull { Library.get(it.mediaId) }
+                    val more = Radio.more(radio, original, seed, items.map { it.mediaId }.toHashSet())
+                        .mapNotNull { Library.mediaItemFor(it.key)?.let(Radio::mark) }
                     if (more.isNotEmpty()) player.addMediaItems(more)
                 }
             }

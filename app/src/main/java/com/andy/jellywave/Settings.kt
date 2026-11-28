@@ -97,8 +97,8 @@ object Settings {
     // DJ
     var djVoice by Pref("dj_voice", true)
     var djName by Pref("dj_name", "")
-    var djAiVoice by Pref("dj_voice_v1", 3)
-    var djRate by Pref("dj_rate", 1.0f)
+    /** Which Chatterbox voice on the PC the DJ uses. */
+    var djPcVoice by Pref("dj_pc_voice", "default")
 
     // Downloads
     /** 0 = original file, otherwise an Opus file at this many kbps. */
@@ -143,7 +143,10 @@ object Settings {
     var analyzeStreams by Pref("analyze_streams", true)
 
     // Spotify-style
-    var autoplay by Pref("autoplay", true)
+    /** What plays when the queue runs out: "off", or a Radio mode. Off to start with. */
+    var radioMode by Pref("radio_mode", "off")
+    /** The repeat mode to go back to when radio is turned off. */
+    var repeatBeforeRadio by Pref("repeat_before_radio", 0)
     var smartShuffle by Pref("smart_shuffle", false)
     var dataSaver by Pref("data_saver", false)
     /** -5 quiet, 0 normal, 3 loud: target loudness for volume leveling. */

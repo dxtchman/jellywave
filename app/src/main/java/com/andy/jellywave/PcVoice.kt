@@ -1,0 +1,201 @@
+package com.andy.jellywave
+
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/** Reads 16-bit PCM WAV files (what the PC voice sends). Plain Kotlin, so it's unit tested. */
+object Wav {
+    class Pcm(val samples: FloatArray, val sampleRate: Int)
+
+    fun parse(bytes: ByteArray): Pcm {
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        fun tag(at: Int) = String(bytes, at, 4, Charsets.US_ASCII)
+        require(bytes.size >= 12 && tag(0) == "RIFF" && tag(8) == "WAVE") { "not a WAV file" }
+        var pos = 12
+        var rate = 0
+        var channels = 0
+        var bits = 0
+        while (pos + 8 <= bytes.size) {
+            val id = tag(pos)
+            val len = b.getInt(pos + 4)
+            val body = pos + 8
+            if (id == "fmt ") {
+                require(b.getShort(body).toInt() == 1) { "WAV isn't plain PCM" }
+                channels = b.getShort(body + 2).toInt()
+                rate = b.getInt(body + 4)
+                bits = b.getShort(body + 14).toInt()
+            } else if (id == "data") {
+                require(bits == 16 && channels >= 1 && rate > 0) { "unsupported WAV ($bits-bit, $channels channels)" }
+                val end = minOf(bytes.size, body + if (len < 0) Int.MAX_VALUE else len)
+                val frames = (end - body) / (2 * channels)
+                val out = FloatArray(frames)
+                for (i in 0 until frames) {
+                    // Mixes stereo down to mono.
+                    var sum = 0f
+                    for (c in 0 until channels) sum += b.getShort(body + (i * channels + c) * 2) / 32768f
+                    out[i] = sum / channels
+                }
+                return Pcm(out, rate)
+            }
+            pos = body + len + (len and 1)
+        }
+        throw IllegalArgumentException("WAV has no audio")
+    }
+}
+
+/**
+ * Natural DJ voices from your PC: Chatterbox runs on its graphics card, and the phone asks for each line at
+ * <your Jellyfin address>/jellywave/voice/ (signed in, through the same tunnel as Jellyfin). If the PC is off
+ * or slow, the DJ skips that line and says so (at most every 10 minutes).
+ */
+object PcVoice {
+    data class Voice(val id: String, val name: String)
+
+    var voices by mutableStateOf<List<Voice>>(emptyList())
+        private set
+    var status by mutableStateOf("")
+        private set
+    var busyId by mutableStateOf<String?>(null)
+        private set
+
+    private val main = Handler(Looper.getMainLooper())
+    private val net = Executors.newFixedThreadPool(2)
+    private val waiter = Executors.newSingleThreadExecutor()
+    @Volatile private var downUntil = 0L
+    @Volatile private var toldAt = 0L
+    @Volatile private var lastError = ""
+    @Volatile private var previewToken = 0
+    private val cache = object : LinkedHashMap<String, Future<Wav.Pcm>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Future<Wav.Pcm>>?) = size > 12
+    }
+    private val http by lazy { Jellyfin.http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build() }
+    private val json = "application/json".toMediaType()
+
+    /** On, signed in, online, and the PC answered recently. */
+    fun usable() = Jellyfin.signedIn && !Settings.offline && System.currentTimeMillis() > downUntil
+
+    /** A short note that the DJ is quiet and why, at most every 10 minutes. */
+    fun tellUnavailable() {
+        val now = System.currentTimeMillis()
+        if (now - toldAt < 10 * 60_000) return
+        toldAt = now
+        val why = when {
+            !Jellyfin.signedIn -> "sign in to Jellyfin"
+            Settings.offline -> "you're in offline mode"
+            lastError.isNotEmpty() -> lastError
+            else -> "your PC didn't answer in time"
+        }
+        main.post { Library.toast("DJ voice is quiet: $why") }
+    }
+
+    private fun url(path: String) = Settings.server.trimEnd('/') + "/jellywave/voice/" + path
+
+    private fun call(path: String, body: JSONObject? = null): ByteArray {
+        val req = Request.Builder().url(url(path)).header("Authorization", Jellyfin.authHeader())
+            .apply { if (body != null) post(body.toString().toRequestBody(json)) }
+            .build()
+        http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw IllegalStateException(
+                when (r.code) {
+                    502, 503, 504 -> "your PC isn't answering (is it on?)"
+                    404 -> "your server doesn't have the PC voice set up"
+                    401 -> "not signed in"
+                    else -> "HTTP ${r.code}"
+                },
+            )
+            return r.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    /** Loads the list of voices on the PC, for the voice screen. */
+    fun refresh() {
+        status = "Checking your PC…"
+        net.execute {
+            try {
+                val arr = JSONObject(String(call("voices"))).getJSONArray("voices")
+                val list = (0 until arr.length()).map { arr.getJSONObject(it).let { o -> Voice(o.getString("id"), o.getString("name")) } }
+                downUntil = 0
+                main.post { voices = list; status = "" }
+            } catch (e: Exception) {
+                main.post { status = "Can't reach your PC's voice: ${e.message}. The DJ stays quiet until it's back." }
+            }
+        }
+    }
+
+    /** Wakes the voice up on the PC, so the first line doesn't wait for it to load. */
+    fun warm() {
+        if (!usable()) return
+        net.execute { runCatching { call("warm", JSONObject()) } }
+    }
+
+    private fun request(text: String, voice: String): Future<Wav.Pcm> = synchronized(cache) {
+        val key = "$voice|$text"
+        cache[key]?.takeUnless { it.isDone && runCatching { it.get() }.isFailure }
+            ?: net.submit(Callable { Wav.parse(call("speak", JSONObject().put("text", text).put("voice", voice))) })
+                .also { cache[key] = it }
+    }
+
+    /** Starts making a line ahead of time. */
+    fun prepare(text: String) {
+        if (usable()) request(text, Settings.djPcVoice)
+    }
+
+    /**
+     * Speaks a line in the PC voice. If it isn't ready within [waitMs] (or the PC is off) the line is skipped;
+     * a PC that fails is left alone for a few minutes.
+     */
+    fun speak(text: String, waitMs: Long, done: (Boolean) -> Unit) {
+        val f = request(text, Settings.djPcVoice)
+        waiter.execute {
+            val pcm = try {
+                f.get(waitMs, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                null
+            } catch (e: ExecutionException) {
+                downUntil = System.currentTimeMillis() + 3 * 60_000
+                lastError = e.cause?.message ?: "the PC voice failed"
+                null
+            } catch (e: Exception) {
+                null
+            }
+            if (pcm == null) {
+                tellUnavailable()
+                main.post { done(false) }
+            } else {
+                Speaker.play(pcm.samples, pcm.sampleRate, done)
+            }
+        }
+    }
+
+    /** Plays a sample of a PC voice on the voice screen. */
+    fun preview(v: Voice) {
+        val my = ++previewToken
+        busyId = v.id
+        status = if (voices.isEmpty()) "Waking up your PC's voice…" else "Making a sample on your PC (the first one can take up to a minute)…"
+        val f = request("Hey, I'm ${v.name}. I'll be your DJ. Let's get into it.", v.id)
+        waiter.execute {
+            val r = runCatching { f.get(150, TimeUnit.SECONDS) }
+            main.post {
+                if (my != previewToken) return@post
+                busyId = null
+                r.onSuccess { pcm -> status = ""; Speaker.play(pcm.samples, pcm.sampleRate) {} }
+                    .onFailure { e -> status = "Couldn't make the sample: ${(e.cause ?: e).message}" }
+            }
+        }
+    }
+}
