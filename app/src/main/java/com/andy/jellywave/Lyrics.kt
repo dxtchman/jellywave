@@ -9,6 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlin.math.abs
 
 /**
@@ -19,11 +21,18 @@ object Lyrics {
     private val memory = HashMap<String, List<LyricLine>>()
     private val tag = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
     private val meta = Regex("""^\[[a-zA-Z]+:.*]$""")
+    private val offsetTag = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
+    private val wordTag = Regex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")
     private const val RETRY_MS = 7L * 24 * 3600 * 1000
 
     fun canReadLrcFiles(): Boolean = Environment.isExternalStorageManager()
 
-    private fun dir(): File = File(Library.app.filesDir, "lyrics").apply { mkdirs() }
+    // "lyrics2": copies saved before lookups stopped borrowing timings from other versions of a song are dropped,
+    // so they're looked up again.
+    private fun dir(): File = File(Library.app.filesDir, "lyrics2").apply {
+        if (!exists()) File(Library.app.filesDir, "lyrics").deleteRecursively()
+        mkdirs()
+    }
 
     private fun hash(s: String): String =
         MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
@@ -106,8 +115,10 @@ object Lyrics {
         val close = results.filter { secs <= 0 || abs(it.optDouble("duration", 0.0) - secs) <= 4 }
         val best = close.firstOrNull { it.str("syncedLyrics").isNotBlank() }
             ?: close.firstOrNull { it.str("plainLyrics").isNotBlank() }
-            ?: results.firstOrNull { it.str("syncedLyrics").isNotBlank() }
-        return best?.let { pick(it) }
+        if (best != null) return pick(best)
+        // Only other versions (live, remix, a different edit) were found: their timings wouldn't match this
+        // recording, so take just the words.
+        return results.firstOrNull { it.str("plainLyrics").isNotBlank() }?.str("plainLyrics")
     }
 
     private fun localLrc(path: String): String? {
@@ -126,31 +137,129 @@ object Lyrics {
         }
     }
 
-    /** Synced lines have timeMs >= 0. Plain (unsynced) lyrics come back with timeMs = -1. */
+    /**
+     * Synced lines have timeMs >= 0. Plain (unsynced) lyrics come back with timeMs = -1. Understands word timings
+     * (`<mm:ss.xx>` before each word, "enhanced LRC") and the `[offset:±ms]` tag.
+     */
     fun parse(text: String): List<LyricLine> {
         val synced = ArrayList<LyricLine>()
         val plain = ArrayList<LyricLine>()
+        var offset = 0L
         text.lines().forEach { rawLine ->
             val line = rawLine.trim()
+            offsetTag.matchEntire(line)?.let { m ->
+                // A positive offset makes the lyrics come sooner.
+                offset = m.groupValues[1].replace("+", "").toLongOrNull() ?: 0L
+                return@forEach
+            }
             val tags = tag.findAll(line).toList()
             if (tags.isNotEmpty()) {
-                val words = line.replace(tag, "").trim()
-                tags.forEach { m ->
-                    val min = m.groupValues[1].toLong()
-                    val sec = m.groupValues[2].toLong()
-                    val fracStr = m.groupValues[3]
-                    val frac = when (fracStr.length) {
-                        0 -> 0L
-                        1 -> fracStr.toLong() * 100
-                        2 -> fracStr.toLong() * 10
-                        else -> fracStr.take(3).toLong()
-                    }
-                    synced += LyricLine(min * 60_000 + sec * 1000 + frac, words)
-                }
+                val (words, cues) = wordCues(line.replace(tag, ""))
+                tags.forEach { m -> synced += LyricLine(stamp(m), words, cues) }
             } else if (!meta.matches(line)) {
-                plain += LyricLine(-1, line)
+                plain += LyricLine(-1, wordCues(line).first)
             }
         }
-        return if (synced.isNotEmpty()) synced.sortedBy { it.timeMs } else plain.dropWhile { it.text.isBlank() }.dropLastWhile { it.text.isBlank() }
+        if (synced.isNotEmpty()) {
+            return synced.sortedBy { it.timeMs }.map { l ->
+                if (offset == 0L) l
+                else l.copy(timeMs = (l.timeMs - offset).coerceAtLeast(0), cues = l.cues.map { it.copy(timeMs = (it.timeMs - offset).coerceAtLeast(0)) })
+            }
+        }
+        return plain.dropWhile { it.text.isBlank() }.dropLastWhile { it.text.isBlank() }
     }
+
+    private fun stamp(m: MatchResult): Long {
+        val min = m.groupValues[1].toLong()
+        val sec = m.groupValues[2].toLong()
+        val f = m.groupValues[3]
+        val frac = when (f.length) {
+            0 -> 0L
+            1 -> f.toLong() * 100
+            2 -> f.toLong() * 10
+            else -> f.take(3).toLong()
+        }
+        return min * 60_000 + sec * 1000 + frac
+    }
+
+    /** Takes the `<mm:ss.xx>` word timings out of a line: (clean text, where each timed word starts). */
+    private fun wordCues(raw: String): Pair<String, List<LyricCue>> {
+        if (!raw.contains('<')) return raw.trim() to emptyList()
+        val sb = StringBuilder()
+        val cues = ArrayList<LyricCue>()
+        var last = 0
+        wordTag.findAll(raw).forEach { m ->
+            sb.append(raw, last, m.range.first)
+            last = m.range.last + 1
+            cues += LyricCue(sb.length, stamp(m))
+        }
+        sb.append(raw, last, raw.length)
+        // Trim, keeping the cue positions pointing at the same letters.
+        val lead = sb.length - sb.trimStart().length
+        val clean = sb.toString().trim()
+        val fixed = cues.map { it.copy(pos = (it.pos - lead).coerceIn(0, clean.length)) }
+            .filter { it.pos < clean.length }.distinctBy { it.pos }
+        return clean to fixed
+    }
+
+    /**
+     * Word-by-word timing for karaoke: (character position, time) for every word, plus when the line is done
+     * being sung. Uses the file's word timings when it has them; otherwise spreads the line's time over its
+     * words by length (singing rarely fills a long instrumental gap, so the estimate is capped).
+     */
+    fun timing(line: LyricLine, nextMs: Long?): Pair<List<LyricCue>, Long> {
+        val text = line.text
+        val gapEnd = nextMs ?: (line.timeMs + 6000)
+        if (line.cues.isNotEmpty()) {
+            val lastStart = line.cues.last().timeMs
+            val tailChars = text.length - line.cues.last().pos
+            val end = minOf(gapEnd, lastStart + (tailChars * 90L).coerceIn(250L, 1500L)).coerceAtLeast(lastStart + 1)
+            val first = if (line.cues.first().pos > 0) listOf(LyricCue(0, line.timeMs)) else emptyList()
+            return (first + line.cues) to end
+        }
+        val words = Regex("""\S+""").findAll(text).toList()
+        if (words.isEmpty()) return emptyList<LyricCue>() to line.timeMs
+        val letters = words.sumOf { it.value.length + 2 }
+        val sungMs = (letters * 70L).coerceIn(700L, 8000L)
+        val end = minOf(gapEnd - 120, line.timeMs + sungMs).coerceAtLeast(line.timeMs + 300)
+        val span = (end - line.timeMs).toDouble()
+        var acc = 0
+        val cues = words.map { w ->
+            val c = LyricCue(w.range.first, line.timeMs + (span * acc / letters).toLong())
+            acc += w.value.length + 2
+            c
+        }
+        return cues to end
+    }
+
+    /**
+     * How far through the line the singing is at [ms], in characters (fractional, 0..text length), from the
+     * output of [timing].
+     */
+    fun sungChars(text: String, cues: List<LyricCue>, end: Long, ms: Long): Float {
+        if (cues.isEmpty() || ms < cues.first().timeMs) return 0f
+        if (ms >= end) return text.length.toFloat()
+        val i = cues.indexOfLast { it.timeMs <= ms }
+        val from = cues[i]
+        val toPos = cues.getOrNull(i + 1)?.pos ?: text.length
+        val toMs = cues.getOrNull(i + 1)?.timeMs ?: end
+        val f = if (toMs > from.timeMs) (ms - from.timeMs).toFloat() / (toMs - from.timeMs) else 1f
+        return from.pos + (toPos - from.pos) * f.coerceIn(0f, 1f)
+    }
+
+    /** Per-song timing nudge in ms (positive = lyrics come sooner), for files that are slightly off. */
+    fun nudge(t: Track): Long = Settings.prefs.getLong("lyric_nudge_" + hash(t.key), 0L)
+
+    fun setNudge(t: Track, ms: Long) {
+        val k = "lyric_nudge_" + hash(t.key)
+        Settings.prefs.edit().apply { if (ms == 0L) remove(k) else putLong(k, ms) }.apply()
+        nudgeVersion++
+    }
+
+    /** Goes up when a nudge changes, so the lyrics view re-reads it. */
+    var nudgeVersion by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** Lines are shown this much before their time, so your eyes are on them as they're sung. */
+    const val LEAD_MS = 100L
 }

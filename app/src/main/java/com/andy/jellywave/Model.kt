@@ -96,7 +96,14 @@ data class UserPlaylist(val id: String, val name: String, val keys: List<String>
 
 data class RemotePlaylist(val id: String, val name: String, val count: Int, val art: String?)
 
-data class LyricLine(val timeMs: Long, val text: String)
+/**
+ * One line of lyrics. [timeMs] is -1 for plain (unsynced) lyrics. [cues] are word timings from the lyrics file when
+ * it has them (character position in [text] -> time it's sung), empty otherwise.
+ */
+data class LyricLine(val timeMs: Long, val text: String, val cues: List<LyricCue> = emptyList())
+
+/** A word starting at character [pos] of its line, sung at [timeMs]. */
+data class LyricCue(val pos: Int, val timeMs: Long)
 
 fun formatTime(ms: Long): String {
     if (ms < 0) return "0:00"

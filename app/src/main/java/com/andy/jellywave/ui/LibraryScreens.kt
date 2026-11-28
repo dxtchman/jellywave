@@ -86,6 +86,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import coil.compose.AsyncImage
+import com.andy.jellywave.ArtistAbout
+import com.andy.jellywave.ArtistInfo
+import com.andy.jellywave.Taste
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -565,10 +572,93 @@ fun ArtistScreen(name: String) {
                     }
                 }
             }
+            ArtistAboutSection(name)
             SectionTitle("Songs")
         }
         itemsIndexed(songs, key = { _, t -> t.key }) { i, t -> TrackRow(t, onClick = { PlayerUi.play(songs, i) }) }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** The artist's bio and photo, and similar artists (the ones in your library first). */
+@Composable
+private fun ArtistAboutSection(name: String) {
+    val nav = LocalNav.current
+    var about by remember(name) { mutableStateOf<ArtistAbout?>(ArtistInfo.cached(name)) }
+    LaunchedEffect(name) { ArtistInfo.load(name)?.let { about = it } }
+    val a = about ?: return
+    val library = remember(Library.local, Library.remote) { allTracks().groupBy { Taste.normName(it.artistOrAlbumArtist) } }
+
+    if (a.bio.isNotEmpty() || a.fans > 0) {
+        SectionTitle("About")
+        var open by remember(name) { mutableStateOf(false) }
+        val uri = LocalUriHandler.current
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(JW.surface)
+                .clickable(enabled = a.bio.isNotEmpty()) { open = !open }.padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (a.picture != null) {
+                    AsyncImage(a.picture, null, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(CircleShape).background(JW.surface2))
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column {
+                    Text(name, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (a.fans > 0) Text(ArtistInfo.fansText(a.fans) + " on Deezer", color = JW.dim, fontSize = 13.sp)
+                }
+            }
+            if (a.bio.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    a.bio, color = JW.text.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 20.sp,
+                    maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (open) "Show less" else "Read more", color = JW.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    val link = a.link
+                    Text(
+                        "From ${a.source}" + if (link != null) " ↗" else "",
+                        color = JW.dim, fontSize = 12.sp,
+                        modifier = if (link != null) Modifier.clickable { runCatching { uri.openUri(link) } } else Modifier,
+                    )
+                }
+            }
+        }
+    }
+
+    if (a.similar.isNotEmpty()) {
+        SectionTitle("Similar artists")
+        // Ones you have come first (a stable sort keeps Deezer's order within each group).
+        val sorted = remember(a, library) { a.similar.sortedByDescending { Taste.normName(it.name) in library } }
+        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
+            items(sorted, key = { it.name }) { s ->
+                val mine = library[Taste.normName(s.name)]
+                Column(
+                    Modifier.width(104.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (mine != null) nav.push(Route.ArtistR(mine.first().artistOrAlbumArtist))
+                            else Library.toast("${s.name} isn't in your library")
+                        }
+                        .padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(88.dp).graphicsLayer { alpha = if (mine != null) 1f else 0.55f }) {
+                        if (s.picture != null) {
+                            AsyncImage(s.picture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape).background(JW.surface2))
+                        } else {
+                            Art(mine?.firstNotNullOfOrNull { it.art }, Modifier.fillMaxSize(), corner = 44.dp, size = 200)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(s.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    Text(
+                        if (mine != null) "In your library" else if (s.fans > 0) ArtistInfo.fansText(s.fans) else " ",
+                        color = if (mine != null) JW.accent else JW.dim, fontSize = 11.sp, maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

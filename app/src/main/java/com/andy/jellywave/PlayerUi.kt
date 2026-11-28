@@ -200,7 +200,17 @@ object PlayerUi {
     fun next() { controller?.seekToNext() }
     fun previous() { controller?.seekToPrevious() }
     fun seekTo(ms: Long) { controller?.seekTo(ms) }
-    fun position(): Long = controller?.currentPosition ?: 0L
+    /**
+     * Where the song is. Read straight from the player when it's in this app (exact, to the millisecond, which
+     * lyrics need); the media controller's copy is an estimate that can drift between updates.
+     */
+    fun position(): Long {
+        val p = Engine.player
+        if (p != null && !Engine.casting && android.os.Looper.myLooper() == android.os.Looper.getMainLooper() && p.currentMediaItem != null) {
+            return p.currentPosition
+        }
+        return controller?.currentPosition ?: 0L
+    }
     fun duration(): Long = controller?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: (current?.durationMs ?: 0L)
 
     /** Shuffle on: the playing song stays, everything else is shuffled after it. Off: the original order comes back. */

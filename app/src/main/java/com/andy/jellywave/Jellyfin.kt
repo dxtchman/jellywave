@@ -328,6 +328,21 @@ object Jellyfin {
 
     // Jellywave's own per-user settings live in the user's display preferences on the server, so they follow the
     // user to other phones.
+    /** The server's entry for an artist (bio in "Overview", MusicBrainz id in "ProviderIds"), or null. Blocking. */
+    fun artistItem(name: String): JSONObject? {
+        val o = getObj("/Artists?UserId=${uid()}&SearchTerm=${enc(name)}&Fields=Overview,ProviderIds&Limit=20&EnableImages=false")
+        val items = o.optJSONArray("Items") ?: return null
+        val want = Taste.normName(name)
+        return (0 until items.length()).map { items.getJSONObject(it) }.firstOrNull { Taste.normName(it.str("Name")) == want }
+    }
+
+    /** Artists the server thinks are similar (by shared genres), by name. Blocking. */
+    fun similarArtists(artistId: String): List<String> {
+        val o = getObj("/Artists/$artistId/Similar?UserId=${uid()}&Limit=20")
+        val items = o.optJSONArray("Items") ?: return emptyList()
+        return (0 until items.length()).map { items.getJSONObject(it).str("Name") }.filter { it.isNotBlank() }
+    }
+
     private fun prefsPath() = "/DisplayPreferences/jellywave?userId=${uid()}&client=jellywave"
 
     /** One of Jellywave's saved values for this user on the server, or null if it was never set. */
@@ -381,10 +396,19 @@ object Jellyfin {
         val sb = StringBuilder()
         for (i in 0 until lines.length()) {
             val l = lines.getJSONObject(i)
-            val t = l.str("Text")
-            if (l.has("Start") && !l.isNull("Start")) {
-                val ms = l.getLong("Start") / 10_000
-                sb.append("[%02d:%02d.%02d]".format(ms / 60000, (ms / 1000) % 60, (ms % 1000) / 10))
+            var t = l.str("Text")
+            fun stamp(ticks: Long): String { val ms = ticks / 10_000; return "%02d:%02d.%02d".format(ms / 60000, (ms / 1000) % 60, (ms % 1000) / 10) }
+            if (l.has("Start") && !l.isNull("Start")) sb.append("[").append(stamp(l.getLong("Start"))).append("]")
+            // Newer servers can time each word ("cues"): written as <mm:ss.xx> before each word, for karaoke.
+            val cues = l.optJSONArray("Cues")
+            if (cues != null && cues.length() > 0) {
+                val marks = (0 until cues.length()).map { cues.getJSONObject(it) }
+                    .filter { it.has("Start") && !it.isNull("Start") }
+                    .map { it.optInt("Position").coerceIn(0, t.length) to it.getLong("Start") }
+                    .distinctBy { it.first }.sortedByDescending { it.first }
+                val b = StringBuilder(t)
+                marks.forEach { (pos, start) -> b.insert(pos, "<${stamp(start)}>") }
+                t = b.toString()
             }
             sb.append(t).append('\n')
         }

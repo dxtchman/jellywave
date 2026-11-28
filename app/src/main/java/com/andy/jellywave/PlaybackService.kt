@@ -532,7 +532,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val lyricTick = object : Runnable {
         override fun run() {
-            main.postDelayed(this, 250)
+            main.postDelayed(this, 100)
             if (!Settings.lockLyrics || Engine.casting) return
             val item = player.currentMediaItem ?: return
             val key = item.mediaId
@@ -548,8 +548,8 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             if (lyricLines.isEmpty() || !player.isPlaying) return
-            val pos = player.currentPosition
-            val idx = lyricLines.indexOfLast { it.timeMs <= pos + 300 }
+            val pos = player.currentPosition + Lyrics.nudge(Library.get(key) ?: return)
+            val idx = lyricLines.indexOfLast { it.timeMs <= pos + Lyrics.LEAD_MS }
             if (idx == lyricShown) return
             lyricShown = idx
             val t = Library.get(key) ?: return

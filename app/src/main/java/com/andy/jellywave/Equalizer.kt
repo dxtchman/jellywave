@@ -119,7 +119,7 @@ object Eq {
 
 /**
  * AutoEQ headphone correction (up to 16 filters), then a 10-band peaking EQ plus bass/treble shelves, preamp,
- * ReplayGain, mono, balance and a soft limiter.
+ * ReplayGain, karaoke vocal reduction, mono, balance and a soft limiter.
  */
 @UnstableApi
 class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProcessor() {
@@ -137,6 +137,15 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
     private val fr = DoubleArray(8)
     private var vizSkip = false
 
+    // Karaoke (see [Karaoke]): the middle of the mix, minus its bass and its highs, is the voice.
+    private var vocalTarget = 1.0
+    private var vocalNow = 1.0
+    private var karaoke = false
+    private val vLow = DoubleArray(5)
+    private val vHigh = DoubleArray(5)
+    private val vLowS = DoubleArray(2)
+    private val vHighS = DoubleArray(2)
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount > 8) return AudioProcessor.AudioFormat.NOT_SET
         return inputAudioFormat
@@ -144,6 +153,8 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
 
     override fun onFlush() {
         state = Array(inputAudioFormat.channelCount.coerceAtLeast(1)) { DoubleArray(count * 2) }
+        vLowS.fill(0.0)
+        vHighS.fill(0.0)
         seen = -1
     }
 
@@ -188,6 +199,12 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         balL = if (bal > 0) 1.0 - bal else 1.0
         balR = if (bal < 0) 1.0 + bal else 1.0
         if (feedsVisualizer) Viz.sampleRate = (sr / 2).toInt()
+        vocalTarget = if (Engine.bitPerfect) 1.0 else Karaoke.level.toDouble().coerceIn(0.0, 1.0)
+        karaoke = vocalTarget < 0.999 || vocalNow < 0.999
+        if (karaoke) {
+            lowpass(vLow, 150.0, sr)
+            highpass(vHigh, minOf(8000.0, sr * 0.4), sr)
+        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -197,7 +214,8 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         val out = replaceOutputBuffer(bytes)
         val viz = feedsVisualizer && Viz.enabled
         val ch = inputAudioFormat.channelCount.coerceIn(1, 8)
-        val stereoFx = ch >= 2 && (monoOn || balL != 1.0 || balR != 1.0)
+        val sing = karaoke && ch >= 2
+        val stereoFx = ch >= 2 && (monoOn || balL != 1.0 || balR != 1.0 || sing)
         if (!filtering && abs(gain - 1.0) < 1e-4 && !stereoFx && !viz) {
             out.put(inputBuffer)
             out.flip()
@@ -210,6 +228,17 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         val x = fr
         while (inputBuffer.remaining() >= frame) {
             for (c in 0 until ch) x[c] = inputBuffer.short / 32768.0
+            if (sing) {
+                val mid = (x[0] + x[1]) * 0.5
+                val side = (x[0] - x[1]) * 0.5
+                val lo = biquad(vLow, vLowS, mid)
+                val hi = biquad(vHigh, vHighS, mid)
+                // Glide to the new level over ~50 ms, so moving the slider doesn't click.
+                vocalNow += (vocalTarget - vocalNow) * 0.0005
+                val m = lo + hi + vocalNow * (mid - lo - hi)
+                x[0] = m + side
+                x[1] = m - side
+            }
             if (monoOn && ch >= 2) {
                 val m = (x[0] + x[1]) * 0.5
                 x[0] = m
@@ -246,8 +275,40 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
             }
         }
         if (viz) Viz.mark()
+        if (sing && vocalTarget >= 0.999 && vocalNow >= 0.9995) { vocalNow = 1.0; karaoke = false }
         inputBuffer.position(inputBuffer.limit())
         out.flip()
+    }
+
+    private fun biquad(k: DoubleArray, s: DoubleArray, v: Double): Double {
+        val y = k[0] * v + s[0]
+        s[0] = k[1] * v - k[3] * y + s[1]
+        s[1] = k[2] * v - k[4] * y
+        return y
+    }
+
+    private fun lowpass(k: DoubleArray, f: Double, sr: Double) {
+        val w = 2 * PI * f / sr
+        val alpha = sin(w) / (2 / sqrt(2.0))
+        val cw = cos(w)
+        val a0 = 1 + alpha
+        k[0] = (1 - cw) / 2 / a0
+        k[1] = (1 - cw) / a0
+        k[2] = (1 - cw) / 2 / a0
+        k[3] = -2 * cw / a0
+        k[4] = (1 - alpha) / a0
+    }
+
+    private fun highpass(k: DoubleArray, f: Double, sr: Double) {
+        val w = 2 * PI * f / sr
+        val alpha = sin(w) / (2 / sqrt(2.0))
+        val cw = cos(w)
+        val a0 = 1 + alpha
+        k[0] = (1 + cw) / 2 / a0
+        k[1] = -(1 + cw) / a0
+        k[2] = (1 + cw) / 2 / a0
+        k[3] = -2 * cw / a0
+        k[4] = (1 - alpha) / a0
     }
 
     // RBJ audio EQ cookbook filters. Stored as b0, b1, b2, a1, a2 (normalized by a0).

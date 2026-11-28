@@ -81,6 +81,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Tune
+import com.andy.jellywave.Karaoke
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -302,7 +312,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 AnimatedContent(showLyrics, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
                     if (lyrics) {
-                        LyricsView(t, lyricLines, scrubMs ?: pos, Modifier.fillMaxSize(), scrubbing = scrubMs != null)
+                        LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize())
                     } else {
                         var drag by remember { mutableFloatStateOf(0f) }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -348,17 +358,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
             val ll = lyricLines
             if (!showLyrics && ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) {
-                val idx = ll.indexOfLast { it.timeMs <= (scrubMs ?: pos) + 300 }
-                Text(
-                    ll.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
-                    color = if (scrubMs != null) JW.accent else JW.text.copy(alpha = 0.85f),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        .clickable { showLyrics = true; Settings.lyricsOpen = true },
-                )
+                LyricPreview(t, ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
             }
             SeekBar(pos, dur, wave) { scrubMs = it }
 
@@ -635,9 +635,45 @@ private fun VizBars(modifier: Modifier) {
     }
 }
 
+/**
+ * The song's position, updated every frame while it plays (so lyrics change on the beat, not up to a quarter
+ * second late), and a few times a second while paused.
+ */
 @Composable
-private fun LyricsView(t: Track, lines: List<LyricLine>?, pos: Long, modifier: Modifier, scrubbing: Boolean = false) {
+private fun rememberPlayhead(): State<Long> {
+    val s = remember { mutableLongStateOf(PlayerUi.position()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (PlayerUi.isPlaying) withFrameMillis { s.longValue = PlayerUi.position() }
+            else { s.longValue = PlayerUi.position(); delay(200) }
+        }
+    }
+    return s
+}
+
+/** The lyric line being sung, under the song title. */
+@Composable
+private fun LyricPreview(t: Track, lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> Unit) {
+    val head by rememberPlayhead()
+    val nudge = remember(t.key, Lyrics.nudgeVersion) { Lyrics.nudge(t) }
+    val now = (scrubMs ?: head) + nudge
+    val idx = lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS }
+    Text(
+        lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
+        color = if (scrubMs != null) JW.accent else JW.text.copy(alpha = 0.85f),
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clickable(onClick = onOpen),
+    )
+}
+
+@Composable
+private fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier) {
     val l = lines
+    // Sing mode ends when you leave the lyrics, so the vocals don't stay quiet without you knowing why.
+    DisposableEffect(Unit) { onDispose { Karaoke.set(false) } }
     when {
         l == null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         l.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
@@ -650,9 +686,15 @@ private fun LyricsView(t: Track, lines: List<LyricLine>?, pos: Long, modifier: M
                 color = JW.dim, textAlign = TextAlign.Center,
             )
         }
-        else -> {
+        else -> Column(modifier) {
             val synced = l.first().timeMs >= 0
-            val current = if (synced) l.indexOfLast { it.timeMs <= pos + 300 } else -1
+            val scrubbing = scrubMs != null
+            val head = rememberPlayhead()
+            val scrub by rememberUpdatedState(scrubMs)
+            val nudge by rememberUpdatedState(remember(t.key, Lyrics.nudgeVersion) { Lyrics.nudge(t) })
+            val now = remember { derivedStateOf { (scrub ?: head.value) + nudge } }
+            val current by remember(l) { derivedStateOf { if (synced) l.indexOfLast { it.timeMs <= now.value + Lyrics.LEAD_MS } else -1 } }
+            val sing = Karaoke.on
             val state = rememberLazyListState()
             LaunchedEffect(current) {
                 if (current >= 0) {
@@ -661,24 +703,99 @@ private fun LyricsView(t: Track, lines: List<LyricLine>?, pos: Long, modifier: M
                     else state.animateScrollToItem((current - 2).coerceAtLeast(0))
                 }
             }
-            LazyColumn(modifier, state = state, contentPadding = PaddingValues(vertical = 40.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(vertical = 40.dp)) {
                 itemsIndexed(l) { i, line ->
                     val active = i == current
-                    Text(
-                        line.text.ifBlank { "♪" },
-                        fontSize = if (synced) 24.sp else 18.sp,
-                        lineHeight = if (synced) 32.sp else 26.sp,
-                        fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium,
-                        color = when {
-                            !synced -> JW.text
-                            active -> if (scrubbing) JW.accent else JW.text
-                            i < current -> JW.text.copy(alpha = 0.35f)
-                            else -> JW.text.copy(alpha = 0.5f)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable(enabled = synced) { PlayerUi.seekTo(line.timeMs) }
-                            .padding(vertical = if (synced) 8.dp else 3.dp),
-                    )
+                    val size = if (!synced) 18.sp else if (sing) 28.sp else 24.sp
+                    val rowMod = Modifier.fillMaxWidth()
+                        .clickable(enabled = synced) { PlayerUi.seekTo((line.timeMs - nudge).coerceAtLeast(0)) }
+                        .padding(vertical = if (synced) 8.dp else 3.dp)
+                    // Word by word: always in sing mode, and in normal lyrics when the file times each word.
+                    if (synced && active && !scrubbing && (sing || line.cues.isNotEmpty()) && line.text.isNotBlank()) {
+                        KaraokeLine(line, l.getOrNull(i + 1)?.timeMs, now, size, rowMod)
+                    } else {
+                        Text(
+                            line.text.ifBlank { "♪" },
+                            fontSize = size,
+                            lineHeight = if (!synced) 26.sp else size * 1.3f,
+                            fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium,
+                            color = when {
+                                !synced -> JW.text
+                                active -> if (scrubbing) JW.accent else JW.text
+                                i < current -> JW.text.copy(alpha = 0.35f)
+                                else -> JW.text.copy(alpha = if (sing) 0.42f else 0.5f)
+                            },
+                            modifier = rowMod,
+                        )
+                    }
+                }
+            }
+            LyricsControls(t, synced)
+        }
+    }
+}
+
+/** The line being sung, lighting up word by word like a karaoke screen. */
+@Composable
+private fun KaraokeLine(line: LyricLine, nextMs: Long?, now: State<Long>, size: androidx.compose.ui.unit.TextUnit, modifier: Modifier) {
+    val timing = remember(line, nextMs) { Lyrics.timing(line, nextMs) }
+    val sung = Lyrics.sungChars(line.text, timing.first, timing.second, now.value)
+    val bright = JW.text
+    val text = line.text
+    val styled = buildAnnotatedString {
+        val full = sung.toInt().coerceIn(0, text.length)
+        withStyle(SpanStyle(color = bright)) { append(text, 0, full) }
+        // A soft edge a few letters wide, so the light moves smoothly instead of jumping a letter at a time.
+        for (j in full until text.length) {
+            val a = (1f - (j - sung + 1f) / 3f).coerceIn(0f, 1f)
+            withStyle(SpanStyle(color = bright.copy(alpha = 0.38f + 0.62f * a))) { append(text[j]) }
+        }
+    }
+    Text(styled, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.Bold, modifier = modifier)
+}
+
+/** Sing mode with its vocals slider, and a nudge for lyrics that run a little early or late. */
+@Composable
+private fun LyricsControls(t: Track, synced: Boolean) {
+    var timing by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        if (timing && synced) {
+            val nudge = remember(t.key, Lyrics.nudgeVersion) { Lyrics.nudge(t) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { Lyrics.setNudge(t, nudge - 250) }) { Text("Later") }
+                Text(
+                    when {
+                        nudge == 0L -> "Lyrics on time"
+                        nudge > 0 -> "Lyrics %.2f s sooner".format(nudge / 1000f)
+                        else -> "Lyrics %.2f s later".format(-nudge / 1000f)
+                    },
+                    color = JW.dim, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { Lyrics.setNudge(t, nudge + 250) }) { Text("Sooner") }
+                if (nudge != 0L) TextButton(onClick = { Lyrics.setNudge(t, 0) }) { Text("Reset") }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val sing = Karaoke.on
+            TextButton(onClick = Karaoke::toggle) {
+                Icon(Icons.Rounded.Mic, null, tint = if (sing) JW.accent else JW.dim, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Sing", color = if (sing) JW.accent else JW.dim, fontWeight = if (sing) FontWeight.Bold else FontWeight.Medium)
+            }
+            if (sing) {
+                Icon(Icons.Rounded.MicOff, "Vocals off", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(0f) })
+                Slider(
+                    Karaoke.vocals, { Karaoke.changeVocals(it) },
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    colors = SliderDefaults.colors(thumbColor = JW.accent, activeTrackColor = JW.accent),
+                )
+                Icon(Icons.Rounded.Mic, "Vocals full", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(1f) })
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (synced) {
+                IconButton(onClick = { timing = !timing }) {
+                    Icon(Icons.Rounded.Tune, "Lyrics timing", tint = if (timing) JW.accent else JW.dim)
                 }
             }
         }
