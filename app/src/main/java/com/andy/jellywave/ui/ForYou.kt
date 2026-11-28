@@ -51,7 +51,7 @@ import com.andy.jellywave.Mixes
 import com.andy.jellywave.PlayerUi
 import com.andy.jellywave.Settings
 
-private val personalKinds = setOf("onrepeat", "daily", "rediscover", "fresh", "favorites")
+private val personalKinds = setOf("onrepeat", "picks", "daily", "genre", "rediscover", "fresh", "favorites")
 
 @Composable
 fun ForYouTab() {

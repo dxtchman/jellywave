@@ -75,3 +75,18 @@ sqlite3 -readonly -separator $'\t' jellyfin.db \
 
 Change the paths if Jellyfin sees the files under a different folder than this computer does (in a container,
 for example).
+
+## Artist popularity (optional)
+
+The app's first-run picker ("pick your favorite genres, then your top artists") only offers artists people
+have heard of. `popularity.py` (Python 3, standard library only) looks up how many fans each artist in the
+Jellyfin library has on Deezer and adds them to `analysis.json`:
+
+```
+python3 popularity.py --db jellyfin.db --cache popularity.tsv --into analysis.json
+```
+
+It adds `"artists":{"<name>":fans,…}` (0 = Deezer doesn't know the artist). Only artist names are sent to
+Deezer's public API. Results are cached and refreshed every 45 days, so after the first run (a few minutes for
+a large library) it only looks up new artists. Run it after the analyzer and before publishing. Without it,
+the app falls back to how many albums and songs of each artist the library has.

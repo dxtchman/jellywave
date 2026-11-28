@@ -222,6 +222,7 @@ object Jellyfin {
             addedAt = parseDate(j.str("DateCreated")),
             container = j.str("Container").substringBefore(',').lowercase(),
             genre = if (genres != null && genres.length() > 0) genres.optString(0) else "",
+            genres = if (genres != null && genres.length() > 1) (0 until genres.length()).joinToString("|") { genres.optString(it) } else "",
         )
     }
 
@@ -309,6 +310,39 @@ object Jellyfin {
         val id = getObj("/Artists/${enc(name)}?UserId=${uid()}").str("Id")
         if (id.isEmpty()) throw IOException("Artist not found on Jellyfin")
         send(if (favorite) "POST" else "DELETE", "/Users/${uid()}/FavoriteItems/$id")
+    }
+
+    /** Artist photos on the server, by lowercase name, as "jfimg:<id>:<tag>" art strings. */
+    suspend fun artistImages(): Map<String, String> = withContext(Dispatchers.IO) {
+        val o = getObj("/Artists?UserId=${uid()}&EnableImageTypes=Primary&ImageTypeLimit=1&EnableUserData=false&Limit=5000")
+        val items = o.optJSONArray("Items") ?: JSONArray()
+        val out = HashMap<String, String>()
+        for (i in 0 until items.length()) {
+            val j = items.getJSONObject(i)
+            val tag = j.optJSONObject("ImageTags")?.str("Primary").orEmpty()
+            val name = j.str("Name")
+            if (tag.isNotEmpty() && name.isNotBlank()) out[name.lowercase()] = "jfimg:${j.str("Id")}:$tag"
+        }
+        out
+    }
+
+    // Jellywave's own per-user settings live in the user's display preferences on the server, so they follow the
+    // user to other phones.
+    private fun prefsPath() = "/DisplayPreferences/jellywave?userId=${uid()}&client=jellywave"
+
+    /** One of Jellywave's saved values for this user on the server, or null if it was never set. */
+    suspend fun getServerPref(key: String): String? = withContext(Dispatchers.IO) {
+        val o = getObj(prefsPath())
+        o.optJSONObject("CustomPrefs")?.takeIf { it.has(key) && !it.isNull(key) }?.optString(key)
+    }
+
+    suspend fun setServerPref(key: String, value: String) = withContext(Dispatchers.IO) {
+        val o = getObj(prefsPath())
+        val custom = o.optJSONObject("CustomPrefs") ?: JSONObject()
+        custom.put(key, value)
+        o.put("CustomPrefs", custom)
+        if (o.str("Client").isEmpty()) o.put("Client", "jellywave")
+        send("POST", prefsPath(), o)
     }
 
     suspend fun audiobooks(): List<Track> = withContext(Dispatchers.IO) {

@@ -73,7 +73,7 @@ object Mixes {
         val tracks = Library.visible()
         val counts = Library.playCounts
         val recent = Library.recentPlays
-        val key = "${day()}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}"
+        val key = "${day()}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.version}"
         if (key == cacheKey) return cache
         val out = generate(tracks, counts, recent)
         cacheKey = key
@@ -100,6 +100,21 @@ object Mixes {
         return out
     }
 
+    /** Songs you've played or hearted mixed in with ones you haven't (two to one). */
+    private fun knownFirst(pool: List<Track>, counts: Map<String, Int>, r: Random): List<Track> {
+        val known = pool.filter { (counts[it.key] ?: 0) > 0 || Library.isFavorite(it) }.shuffled(r)
+        val unknown = pool.filter { (counts[it.key] ?: 0) == 0 && !Library.isFavorite(it) }.shuffled(r)
+        val out = ArrayList<Track>(pool.size)
+        val ki = known.iterator()
+        val ui = unknown.iterator()
+        while (ki.hasNext() || ui.hasNext()) {
+            if (ki.hasNext()) out += ki.next()
+            if (ki.hasNext()) out += ki.next()
+            if (ui.hasNext()) out += ui.next()
+        }
+        return out
+    }
+
     private fun matches(t: Track, m: Mood): Boolean {
         val g = t.genre.lowercase()
         if (!m.featOnly && g.isNotBlank()) return m.words.any { w -> g == w || g.contains(w) }
@@ -113,6 +128,7 @@ object Mixes {
         val sf = Analysis.get(seed.key)
         val sArtist = seed.artistOrAlbumArtist.lowercase()
         val sGenre = seed.genre.trim().lowercase()
+        val picked = TasteProfile.artistKeys
         val scored = Library.visible().filter { it.key != seed.key }.map { t ->
             var s = r.nextDouble() * 1.5
             if (t.artistOrAlbumArtist.lowercase() == sArtist) s += 3.0
@@ -125,6 +141,7 @@ object Mixes {
                 if (kotlin.math.abs(f.energy - sf.energy) <= 0.15f) s += 2.0
             }
             if (Library.isFavorite(t)) s += 0.5
+            if (picked.isNotEmpty() && Taste.artistOf(t)?.let { Taste.normName(it) in picked } == true) s += 1.0
             t to s
         }.filter { it.second >= 3.0 }.sortedByDescending { it.second }.map { it.first }
         val seen = HashMap<String, Int>()
@@ -152,11 +169,25 @@ object Mixes {
             .sortedByDescending { counts[it.key] ?: 0 }.take(50)
         if (onRepeat.size >= 5) out += Mix("onrepeat", "onrepeat", "On Repeat", "Songs you can't stop playing", 0xFFFF5F6D, 0xFFFFC371, onRepeat)
 
+        // Your Top Artists: the artists you picked when you signed in.
+        val pickedArtists = TasteProfile.artistKeys
+        val pickedGenres = TasteProfile.genres.toSet()
+        fun isPicked(t: Track) = pickedArtists.isNotEmpty() && Taste.artistOf(t)?.let { Taste.normName(it) in pickedArtists } == true
+        if (pickedArtists.isNotEmpty()) {
+            val list = spread(knownFirst(tracks.filter { isPicked(it) }, counts, rnd("picks")), 4, 50)
+            val names = list.map { it.artistOrAlbumArtist }.distinct().take(3).joinToString(", ")
+            if (list.size >= 8) out += Mix("picks", "picks", "Your Top Artists", names, 0xFFB66CF0, 0xFF3B1E6E, list)
+        }
+
         // Daily Mixes: built around your top genres (or biggest genres if there's no history yet).
         val genreScore = HashMap<String, Int>()
         tracks.forEach { t ->
             val g = t.genre.trim().lowercase()
             if (g.isNotEmpty()) genreScore[g] = (genreScore[g] ?: 0) + 1 + (counts[t.key] ?: 0) * 5
+        }
+        // Genres you picked come first.
+        if (pickedGenres.isNotEmpty()) genreScore.keys.toList().forEach { g ->
+            if (Taste.genresOfTag(g).any { it in pickedGenres }) genreScore[g] = genreScore.getValue(g) * 3 + 100
         }
         val topGenres = genreScore.entries.sortedByDescending { it.value }.map { it.key }.take(4)
         val dailyColors = listOf(0xFF7F00FF to 0xFFE100FF, 0xFF00B09B to 0xFF96C93D, 0xFFFC466B to 0xFF3F5EFB, 0xFFF12711 to 0xFFF5AF19)
@@ -178,6 +209,27 @@ object Mixes {
             val artists = list.map { it.artistOrAlbumArtist }.distinct().take(3).joinToString(", ")
             val (a, b) = dailyColors[i % dailyColors.size]
             out += Mix("daily$i", "daily", "Daily Mix ${i + 1}", artists.ifBlank { g.replaceFirstChar { it.uppercase() } }, a, b, list)
+        }
+
+        // A mix for each genre you picked, leaning on the artists you picked.
+        TasteProfile.genres.take(4).forEach { id ->
+            val g = Taste.genre(id) ?: return@forEach
+            val pool = tracks.filter { id in Taste.genresOf(it) }
+            if (pool.size < 15) return@forEach
+            val r = rnd("genre_$id")
+            val fav = pool.filter { isPicked(it) }.shuffled(r)
+            val rest = knownFirst(pool.filter { !isPicked(it) }, counts, r)
+            val mixed = ArrayList<Track>()
+            val fi = fav.iterator()
+            val ri = rest.iterator()
+            while (mixed.size < 120 && (fi.hasNext() || ri.hasNext())) {
+                if (fi.hasNext()) mixed += fi.next()
+                if (ri.hasNext()) mixed += ri.next()
+                if (ri.hasNext()) mixed += ri.next()
+            }
+            val list = spread(mixed, 3, 50)
+            val names = list.map { it.artistOrAlbumArtist }.distinct().take(3).joinToString(", ")
+            if (list.size >= 10) out += Mix("genre_$id", "genre", "${g.name} Mix", names, g.c1, g.c2, list)
         }
 
         // Rediscover: songs you used to play or hearted but haven't heard lately.

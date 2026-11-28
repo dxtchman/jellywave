@@ -103,7 +103,8 @@ fun App() {
     LaunchedEffect(Unit) {
         UiState.requestPermission = { launcher.launch(perms) }
         if (!Library.hasAudioPermission()) launcher.launch(perms) else Library.scanLocal()
-        if (Jellyfin.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L) Library.sync()
+        if (Jellyfin.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L && !Settings.offline) Library.sync()
+        else Library.whenLoaded { TasteProfile.check() }
     }
 
     val nav = remember {
@@ -169,6 +170,7 @@ fun App() {
             }
             AddToPlaylistDialog()
             com.andy.jellywave.ui.TagEditorDialog()
+            com.andy.jellywave.ui.TastePicker()
         }
     }
 }

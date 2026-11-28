@@ -316,6 +316,7 @@ object Library {
                 runCatching { Analysis.fetchServer() }
                 Analysis.start()
                 runCatching { autoDownload() }
+                TasteProfile.check()
                 if (showToast) toast("Synced ${tracks.size} songs from Jellyfin")
             } catch (e: Exception) {
                 syncError = e.message ?: e.toString()
@@ -340,6 +341,7 @@ object Library {
         File(app.filesDir, "jf_tracks.json").delete()
         File(app.filesDir, "jf_books.json").delete()
         Analysis.clearServer()
+        TasteProfile.check()
         Settings.prefs.edit()
             .remove("jf_favs").remove("jf_playlists").remove("album_gain")
             .putString("fav_albums", favAlbums.joinToString("\n"))

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -160,7 +161,14 @@ object Analysis {
         updateCount()
     }
 
-    private class ServerData(val feats: Map<String, Feat>, val waveIndex: Map<String, Int>, val wavesFile: String)
+    private class ServerData(val feats: Map<String, Feat>, val waveIndex: Map<String, Int>, val wavesFile: String, val fans: Map<String, Int>)
+
+    /**
+     * How many fans each artist in the server library has on Deezer, keyed by [Taste.normName]
+     * (from the PC's nightly popularity lookup). Empty for servers without it.
+     */
+    var artistFans by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
 
     private fun useServer(d: ServerData) {
         server.clear()
@@ -168,6 +176,7 @@ object Analysis {
         serverWave.clear()
         serverWave.putAll(d.waveIndex)
         wavesFile = d.wavesFile
+        main.post { artistFans = d.fans }
     }
 
     /**
@@ -206,7 +215,14 @@ object Analysis {
             out["jf:$id"] = Feat(a.getInt(0), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat())
             if (file.isNotEmpty() && a.length() > 4) waves["jf:$id"] = a.getInt(4)
         }
-        return ServerData(out, waves, file)
+        val fans = HashMap<String, Int>()
+        o.optJSONObject("artists")?.let { a ->
+            for (name in a.keys()) {
+                val k = Taste.normName(name)
+                if (k.isNotEmpty()) fans[k] = maxOf(fans[k] ?: 0, a.optInt(name))
+            }
+        }
+        return ServerData(out, waves, file, fans)
     }
 
     /**
@@ -248,6 +264,7 @@ object Analysis {
         server.clear()
         serverWave.clear()
         wavesFile = ""
+        main.post { artistFans = emptyMap() }
         runCatching { serverFile().delete() }
         Settings.prefs.edit().remove("analysis_server_etag").apply()
         updateCount()

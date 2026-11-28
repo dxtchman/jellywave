@@ -32,6 +32,8 @@ data class Track(
     val addedAt: Long,
     val container: String,
     val genre: String,
+    /** Every genre tag, "|"-separated (Jellyfin songs often have several). [genre] is the first one. */
+    val genres: String = "",
 ) {
     val id: String get() = key.substringAfter(':')
     val artistOrAlbumArtist: String get() = albumArtist.ifBlank { artist }
@@ -42,6 +44,7 @@ data class Track(
         put("y", year); put("u", uri); put("art", art ?: ""); put("na", notifArt ?: ""); put("f", folder)
         put("p", path); if (gainDb != null) put("g", gainDb.toDouble()); put("at", addedAt); put("c", container)
         put("ge", genre)
+        if (genres.isNotEmpty()) put("gs", genres)
     }
 
     companion object {
@@ -66,6 +69,7 @@ data class Track(
             addedAt = o.optLong("at"),
             container = o.optString("c"),
             genre = o.optString("ge"),
+            genres = o.optString("gs"),
         )
     }
 }

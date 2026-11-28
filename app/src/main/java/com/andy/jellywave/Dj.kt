@@ -23,7 +23,7 @@ object Dj {
 
     private val used = HashSet<String>()
     private var step = 0
-    private val plan = listOf("onrepeat", "daily", "mood", "rediscover", "fresh", "favorites", "daily", "decade", "mood", "rediscover")
+    private val plan = listOf("onrepeat", "picks", "daily", "mood", "genre", "rediscover", "fresh", "favorites", "picks", "daily", "decade", "mood", "genre", "rediscover")
     private val r = Random(System.currentTimeMillis())
 
     private fun name(): String = Settings.djName.ifBlank { Settings.userName }.trim()
@@ -122,6 +122,14 @@ object Dj {
             "mood" -> listOf(
                 "${g}Time for a ${mix.title.lowercase()} moment. ${mix.subtitle}. Here's $song.",
                 "${g}Let's change the vibe. ${mix.title} coming up, starting with $song.",
+            )
+            "picks" -> listOf(
+                "${g}Here's one from an artist you told me you love. $song.",
+                "${g}Going back to your top artists now. This is $song.",
+            )
+            "genre" -> listOf(
+                "${g}Let's get into some ${mix.title.removeSuffix(" Mix")}. Here's $song.",
+                "${g}More ${mix.title.removeSuffix(" Mix")} coming up, starting with $song.",
             )
             "rediscover" -> listOf(
                 "${g}Here's something you haven't heard in a while. Remember $song?",

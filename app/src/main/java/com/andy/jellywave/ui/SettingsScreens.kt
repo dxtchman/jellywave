@@ -165,6 +165,7 @@ fun SettingsScreen() {
                     }) { Text("Sign out") }
                 }
             }
+            ClickRow("Your genres and artists", com.andy.jellywave.TasteProfile.describe()) { com.andy.jellywave.TasteProfile.edit() }
         } else {
             LoginForm()
         }
