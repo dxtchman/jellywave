@@ -163,7 +163,7 @@ fun rememberArtColor(art: String?): Color {
  * on top so the controls stay easy to read. Follows the "colors from cover art" setting.
  */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.BlurredArt(t: Track) {
+internal fun androidx.compose.foundation.layout.BoxScope.BlurredArt(t: Track) {
     if (!Settings.dynamicColors || android.os.Build.VERSION.SDK_INT < 31) return
     val ctx = LocalContext.current
     val model = Library.artModel(t.art ?: com.andy.jellywave.ArtLookup.urlFor(t), 300) ?: return
@@ -282,6 +282,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close") }
                 EmptyState("Nothing playing", "Pick a song from your library.")
             }
+            return@Box
+        }
+        // Themes (Settings → Themes) each draw the whole screen their own way; the sheets below are shared.
+        if (Settings.npTheme != "default" && NpThemes.all.any { it.id == Settings.npTheme }) {
+            ThemedNowPlaying(
+                Settings.npTheme,
+                NpCtx(
+                    t = t, tint = tint, pos = pos, dur = dur, wave = wave, lyrics = lyricLines, scrubMs = scrubMs,
+                    onScrub = { scrubMs = it }, showLyrics = showLyrics,
+                    setLyrics = { showLyrics = it; Settings.lyricsOpen = it }, openSheet = { sheet = it }, onClose = onClose,
+                ),
+            )
             return@Box
         }
         BlurredArt(t)
@@ -639,7 +651,7 @@ private fun VizBars(modifier: Modifier) {
  * second late), and a few times a second while paused.
  */
 @Composable
-private fun rememberPlayhead(): State<Long> {
+internal fun rememberPlayhead(): State<Long> {
     val s = remember { mutableLongStateOf(PlayerUi.position()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -668,7 +680,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
 }
 
 @Composable
-private fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier) {
+internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier) {
     val l = lines
     // Sing mode ends when you leave the lyrics, so the vocals don't stay quiet without you knowing why.
     DisposableEffect(Unit) { onDispose { Karaoke.set(false) } }

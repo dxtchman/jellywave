@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitCenter" android:src="@drawable/wshape_oval" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/w_art" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:padding="7dp" android:adjustViewBounds="true" android:contentDescription="@string/app_name"
+        android:scaleType="fitCenter" android:src="@drawable/ic_w_note" />
+    <FrameLayout android:layout_width="50dp" android:layout_height="50dp" android:layout_gravity="center">
+        <ImageView android:id="@+id/w_play_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:src="@drawable/wshape_oval" android:importantForAccessibility="no" />
+        <ImageButton android:id="@+id/w_play" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:background="@android:color/transparent" android:contentDescription="Play or pause" android:src="@drawable/ic_w_play" />
+    </FrameLayout>
+</FrameLayout>

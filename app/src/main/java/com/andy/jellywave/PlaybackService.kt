@@ -239,6 +239,11 @@ class PlaybackService : MediaLibraryService() {
             Preload.update(this@PlaybackService, player)
         }
 
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            // After a seek, the large widget's running clock needs a new starting point.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) Widget.refresh(this@PlaybackService)
+        }
+
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) Preload.update(this@PlaybackService, player)
         }

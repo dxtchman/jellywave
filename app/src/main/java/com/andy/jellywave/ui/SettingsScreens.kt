@@ -343,6 +343,29 @@ fun SettingsScreen() {
             runCatching { ctx.startActivity(i) }
         }
 
+        Section("Themes")
+        Text(
+            "How the now playing screen looks. Separate from Look below, which sets colors.",
+            color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(NpThemes.all.size) { i ->
+                val th = NpThemes.all[i]
+                val sel = Settings.npTheme == th.id
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { Settings.npTheme = th.id }.padding(2.dp)) {
+                    ThemePreview(
+                        th.id,
+                        Modifier.size(92.dp, 148.dp).clip(RoundedCornerShape(14.dp))
+                            .border(3.dp, if (sel) JW.accent else Color.Transparent, RoundedCornerShape(14.dp)),
+                    )
+                    Text(th.name, fontSize = 12.sp, color = if (sel) JW.accent else JW.dim, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        NpThemes.all.firstOrNull { it.id == Settings.npTheme }?.let { th ->
+            Text(th.description, color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+
         Section("Look")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(JW.accents.size) { i ->

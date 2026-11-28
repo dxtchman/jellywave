@@ -168,5 +168,7 @@ object Settings {
     // Look
     var accent by Pref("accent", 0)
     var dynamicColors by Pref("dynamic_colors", true)
+    /** Now playing theme (see ui/Themes.kt): default, glass, wheel, turntable, vhs, cassette, neon. */
+    var npTheme by Pref("np_theme", "default")
     var showSourceBadges by Pref("source_badges", true)
 }
