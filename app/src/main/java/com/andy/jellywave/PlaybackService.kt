@@ -548,7 +548,7 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             if (lyricLines.isEmpty() || !player.isPlaying) return
-            val pos = player.currentPosition + Lyrics.nudge(Library.get(key) ?: return)
+            val pos = player.currentPosition
             val idx = lyricLines.indexOfLast { it.timeMs <= pos + Lyrics.LEAD_MS }
             if (idx == lyricShown) return
             lyricShown = idx

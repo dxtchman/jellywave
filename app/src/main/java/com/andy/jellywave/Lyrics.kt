@@ -9,8 +9,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import kotlin.math.abs
 
 /**
@@ -246,19 +244,6 @@ object Lyrics {
         val f = if (toMs > from.timeMs) (ms - from.timeMs).toFloat() / (toMs - from.timeMs) else 1f
         return from.pos + (toPos - from.pos) * f.coerceIn(0f, 1f)
     }
-
-    /** Per-song timing nudge in ms (positive = lyrics come sooner), for files that are slightly off. */
-    fun nudge(t: Track): Long = Settings.prefs.getLong("lyric_nudge_" + hash(t.key), 0L)
-
-    fun setNudge(t: Track, ms: Long) {
-        val k = "lyric_nudge_" + hash(t.key)
-        Settings.prefs.edit().apply { if (ms == 0L) remove(k) else putLong(k, ms) }.apply()
-        nudgeVersion++
-    }
-
-    /** Goes up when a nudge changes, so the lyrics view re-reads it. */
-    var nudgeVersion by androidx.compose.runtime.mutableIntStateOf(0)
-        private set
 
     /** Lines are shown this much before their time, so your eyes are on them as they're sung. */
     const val LEAD_MS = 100L

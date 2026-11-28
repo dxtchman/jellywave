@@ -89,7 +89,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.Tune
 import com.andy.jellywave.Karaoke
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -358,7 +357,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
             val ll = lyricLines
             if (!showLyrics && ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) {
-                LyricPreview(t, ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
+                LyricPreview(ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
             }
             SeekBar(pos, dur, wave) { scrubMs = it }
 
@@ -653,10 +652,9 @@ private fun rememberPlayhead(): State<Long> {
 
 /** The lyric line being sung, under the song title. */
 @Composable
-private fun LyricPreview(t: Track, lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> Unit) {
+private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> Unit) {
     val head by rememberPlayhead()
-    val nudge = remember(t.key, Lyrics.nudgeVersion) { Lyrics.nudge(t) }
-    val now = (scrubMs ?: head) + nudge
+    val now = scrubMs ?: head
     val idx = lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS }
     Text(
         lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
@@ -691,8 +689,7 @@ private fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifi
             val scrubbing = scrubMs != null
             val head = rememberPlayhead()
             val scrub by rememberUpdatedState(scrubMs)
-            val nudge by rememberUpdatedState(remember(t.key, Lyrics.nudgeVersion) { Lyrics.nudge(t) })
-            val now = remember { derivedStateOf { (scrub ?: head.value) + nudge } }
+            val now = remember { derivedStateOf { scrub ?: head.value } }
             val current by remember(l) { derivedStateOf { if (synced) l.indexOfLast { it.timeMs <= now.value + Lyrics.LEAD_MS } else -1 } }
             val sing = Karaoke.on
             val state = rememberLazyListState()
@@ -708,7 +705,7 @@ private fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifi
                     val active = i == current
                     val size = if (!synced) 18.sp else if (sing) 28.sp else 24.sp
                     val rowMod = Modifier.fillMaxWidth()
-                        .clickable(enabled = synced) { PlayerUi.seekTo((line.timeMs - nudge).coerceAtLeast(0)) }
+                        .clickable(enabled = synced) { PlayerUi.seekTo(line.timeMs) }
                         .padding(vertical = if (synced) 8.dp else 3.dp)
                     // Word by word: always in sing mode, and in normal lyrics when the file times each word.
                     if (synced && active && !scrubbing && (sing || line.cues.isNotEmpty()) && line.text.isNotBlank()) {
@@ -730,7 +727,7 @@ private fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifi
                     }
                 }
             }
-            LyricsControls(t, synced)
+            SingControls()
         }
     }
 }
@@ -754,50 +751,25 @@ private fun KaraokeLine(line: LyricLine, nextMs: Long?, now: State<Long>, size: 
     Text(styled, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.Bold, modifier = modifier)
 }
 
-/** Sing mode with its vocals slider, and a nudge for lyrics that run a little early or late. */
+/** Sing mode and its vocals slider. */
 @Composable
-private fun LyricsControls(t: Track, synced: Boolean) {
-    var timing by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        if (timing && synced) {
-            val nudge = remember(t.key, Lyrics.nudgeVersion) { Lyrics.nudge(t) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { Lyrics.setNudge(t, nudge - 250) }) { Text("Later") }
-                Text(
-                    when {
-                        nudge == 0L -> "Lyrics on time"
-                        nudge > 0 -> "Lyrics %.2f s sooner".format(nudge / 1000f)
-                        else -> "Lyrics %.2f s later".format(-nudge / 1000f)
-                    },
-                    color = JW.dim, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { Lyrics.setNudge(t, nudge + 250) }) { Text("Sooner") }
-                if (nudge != 0L) TextButton(onClick = { Lyrics.setNudge(t, 0) }) { Text("Reset") }
-            }
+private fun SingControls() {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val sing = Karaoke.on
+        TextButton(onClick = Karaoke::toggle) {
+            Icon(Icons.Rounded.Mic, null, tint = if (sing) JW.accent else JW.dim, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Sing", color = if (sing) JW.accent else JW.dim, fontWeight = if (sing) FontWeight.Bold else FontWeight.Medium)
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val sing = Karaoke.on
-            TextButton(onClick = Karaoke::toggle) {
-                Icon(Icons.Rounded.Mic, null, tint = if (sing) JW.accent else JW.dim, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Sing", color = if (sing) JW.accent else JW.dim, fontWeight = if (sing) FontWeight.Bold else FontWeight.Medium)
-            }
-            if (sing) {
-                Icon(Icons.Rounded.MicOff, "Vocals off", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(0f) })
-                Slider(
-                    Karaoke.vocals, { Karaoke.changeVocals(it) },
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                    colors = SliderDefaults.colors(thumbColor = JW.accent, activeTrackColor = JW.accent),
-                )
-                Icon(Icons.Rounded.Mic, "Vocals full", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(1f) })
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-            if (synced) {
-                IconButton(onClick = { timing = !timing }) {
-                    Icon(Icons.Rounded.Tune, "Lyrics timing", tint = if (timing) JW.accent else JW.dim)
-                }
-            }
+        if (sing) {
+            Icon(Icons.Rounded.MicOff, "Vocals off", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(0f) })
+            Slider(
+                Karaoke.vocals, { Karaoke.changeVocals(it) },
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                colors = SliderDefaults.colors(thumbColor = JW.accent, activeTrackColor = JW.accent),
+            )
+            Icon(Icons.Rounded.Mic, "Vocals full", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(1f) })
+            Spacer(Modifier.width(12.dp))
         }
     }
 }
