@@ -146,6 +146,7 @@ fun App() {
                             Route.Search -> SearchScreen()
                             Route.SettingsR -> SettingsScreen()
                             Route.EqR -> EqScreen()
+                            Route.AutoEqR -> com.andy.jellywave.ui.AutoEqScreen()
                             is Route.MixR -> MixScreen(route.id)
                             Route.VoiceR -> VoiceScreen()
                             Route.DevicesR -> com.andy.jellywave.ui.DevicesScreen()

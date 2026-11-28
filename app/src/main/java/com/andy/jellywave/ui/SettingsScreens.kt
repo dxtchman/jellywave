@@ -174,6 +174,23 @@ fun SettingsScreen() {
             Settings.offline = it
             if (!it) Library.sync()
         }
+        ChoiceRow(
+            "Pre-load upcoming songs",
+            listOf(0 to "Off", 1 to "Next song", 3 to "Next 3 songs", 5 to "Next 5 songs", 10 to "Next 10 songs"),
+            Settings.preloadCount,
+        ) { Settings.preloadCount = it }
+        if (Settings.preloadCount > 0) {
+            SwitchRow("Pre-load on mobile data too", "Uses some data ahead of time, so songs keep playing through tunnels and weak signal.", Settings.preloadOnMobile) { Settings.preloadOnMobile = it }
+        }
+        ChoiceRow(
+            "Space for streamed songs",
+            listOf(256 to "256 MB", 512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 4096 to "4 GB", 8192 to "8 GB"),
+            Settings.streamCacheMb,
+        ) { Settings.streamCacheMb = it }
+        Text(
+            "Songs you stream are kept on the phone until this fills up, so replaying them uses no data. Pre-loaded songs are saved here too. The song that's playing also buffers up to 10 minutes ahead.",
+            color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp),
+        )
 
         Section("Downloads")
         ChoiceRow(
@@ -186,6 +203,38 @@ fun SettingsScreen() {
             if (it) Library.sync()
         }
         SwitchRow("Auto-download on Wi-Fi only", null, Settings.autoDlWifiOnly) { Settings.autoDlWifiOnly = it }
+        SwitchRow("Download only on Wi-Fi", "Songs you download on mobile data wait and start when you're back on Wi-Fi.", Settings.downloadWifiOnly) { Settings.downloadWifiOnly = it }
+        ChoiceRow(
+            "Download at the same time",
+            listOf(1 to "1 song", 2 to "2 songs", 3 to "3 songs", 4 to "4 songs", 5 to "5 songs"),
+            Settings.downloadParallel,
+        ) { Settings.downloadParallel = it }
+        val locs = remember(Downloads.done.size, Downloads.moving) { Downloads.locations() }
+        var moveTo by remember { mutableStateOf<Downloads.Location?>(null) }
+        StringChoiceRow(
+            "Save downloads to",
+            locs.map { it.id to "${it.label} (%.1f GB free)".format(Locale.US, it.free / 1_073_741_824.0) },
+            Downloads.target().id,
+        ) { id ->
+            Settings.downloadLocation = id
+            val to = locs.firstOrNull { it.id == id }
+            if (to != null && Downloads.done.isNotEmpty() && Downloads.moving == 0) moveTo = to
+        }
+        if (locs.size < 2) {
+            Text("Insert an SD card to save downloads there.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        }
+        moveTo?.let { to ->
+            ClickRow("Move existing downloads to ${to.label.lowercase()}", "New downloads go there now. Tap to move the ${Downloads.done.size} songs already downloaded too.") {
+                Downloads.moveAll(to)
+                moveTo = null
+            }
+        }
+        if (Downloads.moving > 0) {
+            Text("Moving downloads… ${Downloads.moving} left", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        }
+        if (Downloads.waitingForWifi) {
+            Text("Downloads are waiting for Wi-Fi.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        }
         Text(
             "To keep a Jellyfin playlist downloaded, open it and tap the pin. Downloads keep going after you close the app.",
             color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp),
@@ -399,12 +448,14 @@ fun SettingsScreen() {
         var cacheMb by remember { mutableStateOf(-1f) }
         LaunchedEffect(Unit) {
             cacheMb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                (ctx.cacheDir.walk().sumOf { if (it.isFile) it.length() else 0L } + java.io.File(ctx.filesDir, "wave").walk().sumOf { if (it.isFile) it.length() else 0L }) / 1048576f
+                (ctx.cacheDir.walk().sumOf { if (it.isFile) it.length() else 0L } + java.io.File(ctx.filesDir, "wave").walk().sumOf { if (it.isFile) it.length() else 0L } +
+                    com.andy.jellywave.Preload.usedBytes()) / 1048576f
             }
         }
-        ClickRow("Clear cache", if (cacheMb >= 0) "%.1f MB of cover images and waveforms. Downloads aren't touched.".format(Locale.US, cacheMb) else null) {
+        ClickRow("Clear cache", if (cacheMb >= 0) "%.1f MB of cover images, waveforms and streamed songs. Downloads aren't touched.".format(Locale.US, cacheMb) else null) {
             ctx.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
             java.io.File(ctx.filesDir, "wave").deleteRecursively()
+            com.andy.jellywave.Preload.clear()
             cacheMb = 0f
             Library.toast("Cache cleared")
         }
@@ -545,6 +596,7 @@ fun EqScreen() {
             "Jellywave's own 10-band EQ, so it sounds the same on speakers, wired and Bluetooth.",
             color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp),
         )
+        HeadphoneCorrectionCard()
         Spacer(Modifier.height(10.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val all = Eq.presets.entries.map { it.key to it.value } + customs.entries.map { it.key to it.value }
@@ -634,6 +686,41 @@ fun EqScreen() {
             color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp),
         )
         Spacer(Modifier.height(40.dp))
+    }
+}
+
+/** AutoEQ: the measured correction for the headphones playing right now. */
+@Composable
+private fun HeadphoneCorrectionCard() {
+    val nav = LocalNav.current
+    val route = com.andy.jellywave.OutputRoute.name
+    val speaker = com.andy.jellywave.OutputRoute.key == "speaker"
+    var tick by remember { mutableIntStateOf(0) }
+    val profile = remember(tick, route) { com.andy.jellywave.AutoEq.profile }
+    val on = remember(tick, route) { com.andy.jellywave.AutoEq.enabled }
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(JW.surface2)
+            .clickable(enabled = !speaker) { nav.push(Route.AutoEqR) }.padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Headphone correction", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    when {
+                        speaker -> "Connect your headphones to pick their model."
+                        profile == null -> "Pick your headphones for $route to make them sound neutral (AutoEQ)."
+                        else -> "${profile.name} • ${profile.source}"
+                    },
+                    color = JW.dim, fontSize = 13.sp,
+                )
+            }
+            if (profile != null && !speaker) {
+                Switch(on, { com.andy.jellywave.AutoEq.setEnabled(it); tick++ })
+            }
+        }
+        if (profile != null && !speaker) {
+            Text("For $route. Runs before your EQ, so set your taste on top. Tap to change.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
 

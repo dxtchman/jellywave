@@ -106,6 +106,7 @@ sealed interface Route {
     data object Search : Route
     data object SettingsR : Route
     data object EqR : Route
+    data object AutoEqR : Route
     data class MixR(val id: String) : Route
     data object VoiceR : Route
     data object DevicesR : Route

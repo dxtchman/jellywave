@@ -152,8 +152,12 @@ object OutputRoute {
         key = k
         name = n
         if (wasUsb || k == "usb") Engine.reconfigure?.invoke()
+        AutoEq.loadRoute(k)
+        val corr = AutoEq.profile?.takeIf { AutoEq.enabled }?.let { " • corrected for ${it.name}" }.orEmpty()
         if (Settings.eqPerDevice && Eq.loadRoute(k)) {
-            Library.toast("EQ for $n: " + if (Eq.enabled) Settings.eqPreset else "off")
+            Library.toast("EQ for $n: " + (if (Eq.enabled) Settings.eqPreset else "off") + corr)
+        } else if (corr.isNotEmpty()) {
+            Library.toast("$n$corr")
         }
     }
 }

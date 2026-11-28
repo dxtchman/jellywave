@@ -65,6 +65,11 @@ object Settings {
     /** Separate quality for mobile data. 0 = same as Wi-Fi. */
     var mobileQuality by Pref("mobile_quality", 192)
     var offline by Pref("offline", false)
+    /** How many upcoming songs to save ahead of time. 0 = off. */
+    var preloadCount by Pref("preload_count", 3)
+    var preloadOnMobile by Pref("preload_mobile", true)
+    /** Space for streamed songs kept on the phone (recent and upcoming), in MB. */
+    var streamCacheMb by Pref("stream_cache_mb", 1024)
 
     // Library
     /** 0 all, 1 phone, 2 Jellyfin, 3 downloaded */
@@ -96,11 +101,17 @@ object Settings {
     var djRate by Pref("dj_rate", 1.0f)
 
     // Downloads
-    /** 0 = original file, otherwise an MP3 at this many kbps. */
+    /** 0 = original file, otherwise an Opus file at this many kbps. */
     var downloadQuality by Pref("download_quality", 0)
     var autoDlFavorites by Pref("auto_dl_favs", false)
     var autoDlWifiOnly by Pref("auto_dl_wifi", true)
     var autoDlPlaylists by Pref("auto_dl_playlists", "")
+    /** How many songs download at the same time. */
+    var downloadParallel by Pref("download_parallel", 3)
+    /** "phone" or "sd". */
+    var downloadLocation by Pref("download_location", "phone")
+    /** Holds every download (not just automatic ones) until the phone is on Wi-Fi. */
+    var downloadWifiOnly by Pref("download_wifi_only", false)
 
     // Sound
     /** 0 = level each song, 1 = level by album. */

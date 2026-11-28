@@ -117,10 +117,14 @@ object Eq {
     }
 }
 
-/** A 10-band peaking EQ plus bass/treble shelves, preamp, ReplayGain, mono, balance and a soft limiter. */
+/**
+ * AutoEQ headphone correction (up to 16 filters), then a 10-band peaking EQ plus bass/treble shelves, preamp,
+ * ReplayGain, mono, balance and a soft limiter.
+ */
 @UnstableApi
 class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProcessor() {
-    private val count = 12 // 10 bands + bass shelf + treble shelf
+    private val auto = AutoEqFormat.MAX_FILTERS
+    private val count = auto + 12 // headphone correction, then 10 bands + bass shelf + treble shelf
     private val coef = Array(count) { DoubleArray(5) }
     private val active = BooleanArray(count)
     private var state = Array(2) { DoubleArray(count * 2) }
@@ -152,20 +156,31 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         seen = Eq.version
         val sr = inputAudioFormat.sampleRate.toDouble().takeIf { it > 0 } ?: 44100.0
         val on = Eq.enabled && !Engine.bitPerfect
+        // Headphone correction is its own switch: it stays on even with the EQ off.
+        val ap = AutoEq.profile?.takeIf { AutoEq.enabled && !Engine.bitPerfect }
+        for (i in 0 until auto) {
+            val f = ap?.filters?.getOrNull(i)
+            active[i] = f != null && abs(f.gain) > 0.05 && f.fc < sr * 0.45
+            if (f != null && active[i]) when (f.type) {
+                "LSC" -> shelf(coef[i], f.fc.toDouble(), f.gain.toDouble(), sr, high = false, q = f.q.toDouble())
+                "HSC" -> shelf(coef[i], f.fc.toDouble(), f.gain.toDouble(), sr, high = true, q = f.q.toDouble())
+                else -> peaking(coef[i], f.fc.toDouble(), f.q.toDouble(), f.gain.toDouble(), sr)
+            }
+        }
         val b = Eq.bands
         for (i in 0 until 10) {
             val g = if (on) b.getOrElse(i) { 0f }.toDouble() else 0.0
-            active[i] = abs(g) > 0.05 && Eq.freqs[i] < sr * 0.45
-            if (active[i]) peaking(coef[i], Eq.freqs[i].toDouble(), 1.1, g, sr)
+            active[auto + i] = abs(g) > 0.05 && Eq.freqs[i] < sr * 0.45
+            if (active[auto + i]) peaking(coef[auto + i], Eq.freqs[i].toDouble(), 1.1, g, sr)
         }
         val bass = if (on) Eq.bass.toDouble() else 0.0
-        active[10] = abs(bass) > 0.05
-        if (active[10]) shelf(coef[10], 105.0, bass, sr, high = false)
+        active[auto + 10] = abs(bass) > 0.05
+        if (active[auto + 10]) shelf(coef[auto + 10], 105.0, bass, sr, high = false)
         val treble = if (on) Eq.treble.toDouble() else 0.0
-        active[11] = abs(treble) > 0.05 && 7500.0 < sr * 0.45
-        if (active[11]) shelf(coef[11], 7500.0, treble, sr, high = true)
+        active[auto + 11] = abs(treble) > 0.05 && 7500.0 < sr * 0.45
+        if (active[auto + 11]) shelf(coef[auto + 11], 7500.0, treble, sr, high = true)
         filtering = active.any { it }
-        val db = Eq.replayGainDb + (if (on) Eq.preamp else 0f)
+        val db = Eq.replayGainDb + (if (on) Eq.preamp else 0f) + (ap?.preamp ?: 0f)
         gain = 10.0.pow(db / 20.0)
         if (Engine.bitPerfect) gain = 1.0
         monoOn = Eq.mono && !Engine.bitPerfect
@@ -249,11 +264,12 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         k[4] = (1 - alpha / a) / a0
     }
 
-    private fun shelf(k: DoubleArray, f: Double, db: Double, sr: Double, high: Boolean) {
+    /** q = 0.707 is the classic gentle shelf; AutoEQ gives its own Q per shelf. */
+    private fun shelf(k: DoubleArray, f: Double, db: Double, sr: Double, high: Boolean, q: Double = 1 / sqrt(2.0)) {
         val a = 10.0.pow(db / 40.0)
         val w = 2 * PI * f / sr
         val cw = cos(w)
-        val alpha = sin(w) / 2 * sqrt(2.0)
+        val alpha = sin(w) / (2 * q)
         val sa = 2 * sqrt(a) * alpha
         if (!high) {
             val a0 = (a + 1) + (a - 1) * cw + sa

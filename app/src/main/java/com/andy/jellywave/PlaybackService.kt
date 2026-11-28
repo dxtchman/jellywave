@@ -91,8 +91,15 @@ class PlaybackService : MediaLibraryService() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
+        // Audio is small, so buffer far ahead (up to 10 minutes or 48 MB): a song keeps playing through a dead zone.
+        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(60_000, 600_000, 2_500, 5_000)
+            .setTargetBufferBytes(48 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
         return ExoPlayer.Builder(ctx, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+            .setLoadControl(load)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(Preload.dataSourceFactory(ctx, http)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 handleFocus,
@@ -225,7 +232,16 @@ class PlaybackService : MediaLibraryService() {
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) saveQueue()
             djOnTransition(mediaItem?.mediaId)
             Widget.refresh(this@PlaybackService)
+            Preload.update(this@PlaybackService, player)
         }
+
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) Preload.update(this@PlaybackService, player)
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = Preload.update(this@PlaybackService, player)
+
+        override fun onRepeatModeChanged(repeatMode: Int) = Preload.update(this@PlaybackService, player)
 
         override fun onTracksChanged(tracks: Tracks) {
             if (Engine.bitPerfect) {
