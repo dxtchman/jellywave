@@ -309,7 +309,7 @@ fun SettingsScreen() {
         SwitchRow("Colors from cover art", "Tints the now playing screen to match the album.", Settings.dynamicColors) { Settings.dynamicColors = it }
 
         SwitchRow("Visualizer", "Bars that move with the music on the now playing screen.", Settings.visualizer) { Settings.visualizer = it }
-        SwitchRow("Waveform seek bar", "Shows the shape of the song. Works for songs on your phone and downloads.", Settings.waveform) { Settings.waveform = it }
+        SwitchRow("Waveform seek bar", "Shows the shape of the song.", Settings.waveform) { Settings.waveform = it }
 
         Section("Listening")
         ChoiceRow(

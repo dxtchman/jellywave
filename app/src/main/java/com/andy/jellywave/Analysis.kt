@@ -20,8 +20,6 @@ import java.nio.ByteOrder
 import java.nio.ShortBuffer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
-import kotlin.math.pow
-import kotlin.math.sqrt
 
 /** Decodes a song file to raw audio so it can be measured (tempo, energy, waveform). */
 object AudioDecode {
@@ -126,6 +124,10 @@ object Analysis {
      */
     private val server = ConcurrentHashMap<String, Feat>()
 
+    /** Where each server song's waveform sits in the server's waves file (record number), by key. */
+    private val serverWave = ConcurrentHashMap<String, Int>()
+    @Volatile private var wavesFile = ""
+
     /** Set once the server has been asked for its measurements this session; streamed songs wait for it. */
     @Volatile private var serverChecked = false
 
@@ -152,10 +154,32 @@ object Analysis {
         } catch (e: Exception) {
         }
         try {
-            server.putAll(parseServer(serverFile().readText()))
+            useServer(parseServer(serverFile().readText()))
         } catch (e: Exception) {
         }
         updateCount()
+    }
+
+    private class ServerData(val feats: Map<String, Feat>, val waveIndex: Map<String, Int>, val wavesFile: String)
+
+    private fun useServer(d: ServerData) {
+        server.clear()
+        server.putAll(d.feats)
+        serverWave.clear()
+        serverWave.putAll(d.waveIndex)
+        wavesFile = d.wavesFile
+    }
+
+    /**
+     * Where to fetch this song's waveform from the server: the waves file's URL and the byte range of its
+     * bars, or null if the server didn't draw it.
+     */
+    fun serverWaveRange(key: String): Pair<String, LongRange>? {
+        val file = wavesFile
+        val i = serverWave[key] ?: return null
+        if (file.isEmpty()) return null
+        val start = i.toLong() * Waveform.BARS
+        return Settings.server.trimEnd('/') + "/jellywave/" + file to (start until start + Waveform.BARS)
     }
 
     fun get(key: String): Feat? = server[key] ?: map[key]?.takeIf { it.energy >= 0f }
@@ -165,17 +189,24 @@ object Analysis {
         main.post { count = n }
     }
 
-    /** The PC analyzer's file: {"version":1,"songs":{"<jellyfin id>":[bpm,energy,period,phase],...}} */
-    private fun parseServer(text: String): Map<String, Feat> {
+    /**
+     * The PC analyzer's file: {"version":1,"waves":"waves-<hash>.bin","bars":140,
+     * "songs":{"<jellyfin id>":[bpm,energy,period,phase,waveRecord?],...}}
+     */
+    private fun parseServer(text: String): ServerData {
         val o = JSONObject(text)
         if (o.optInt("version") != 1) throw IllegalArgumentException("unknown analysis version")
         val songs = o.getJSONObject("songs")
         val out = HashMap<String, Feat>(songs.length() * 2)
+        val waves = HashMap<String, Int>(songs.length() * 2)
+        // Only use waveforms drawn with the same number of bars, from a file name that's safe to put in a URL.
+        val file = o.optString("waves").takeIf { o.optInt("bars") == Waveform.BARS && Regex("waves-[0-9a-f]{16}\\.bin").matches(it) }.orEmpty()
         for (id in songs.keys()) {
             val a = songs.getJSONArray(id)
             out["jf:$id"] = Feat(a.getInt(0), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat())
+            if (file.isNotEmpty() && a.length() > 4) waves["jf:$id"] = a.getInt(4)
         }
-        return out
+        return ServerData(out, waves, file)
     }
 
     /**
@@ -207,8 +238,7 @@ object Analysis {
             tmp.writeText(text)
             tmp.renameTo(serverFile())
             prefs.edit().putString("analysis_server_etag", r.header("ETag").orEmpty()).apply()
-            server.clear()
-            server.putAll(parsed)
+            useServer(parsed)
             updateCount()
         }
     }
@@ -216,6 +246,8 @@ object Analysis {
     /** Forgets the server's measurements (after signing out). */
     fun clearServer() {
         server.clear()
+        serverWave.clear()
+        wavesFile = ""
         runCatching { serverFile().delete() }
         Settings.prefs.edit().remove("analysis_server_etag").apply()
         updateCount()
@@ -298,24 +330,32 @@ object Analysis {
         AnalysisCore.analyze(durationMs) { startUs, maxUs, onChunk -> AudioDecode.decode(src, startUs, maxUs, onChunk) }
 }
 
-/** The shape of a song's loudness over time, drawn as the seek bar. */
+/**
+ * The shape of a song's loudness over time, drawn as the seek bar. Songs on the phone and downloads are drawn
+ * here; streamed songs use the server's drawing (a 140-byte piece of its waves file), when it has one.
+ */
 object Waveforms {
-    private const val N = 140
+    private const val N = Waveform.BARS
     private val mem = HashMap<String, FloatArray>()
 
     suspend fun load(t: Track): FloatArray? = withContext(Dispatchers.IO) {
         val cached = synchronized(mem) { mem[t.key] }
         if (cached != null) return@withContext cached
         if (t.durationMs < 5_000 || t.durationMs > 1_500_000) return@withContext null
-        val src = Analysis.source(t) ?: return@withContext null
         val dir = File(Library.app.filesDir, "wave").apply { mkdirs() }
         val f = File(dir, Integer.toHexString(t.key.hashCode()) + "_" + t.durationMs + ".w")
         val w: FloatArray? = if (f.exists() && f.length() == N.toLong()) {
-            val b = f.readBytes()
-            FloatArray(N) { (b[it].toInt() and 0xff) / 255f }
+            Waveform.fromBytes(f.readBytes())
         } else {
-            compute(src, t.durationMs)?.also { a ->
-                runCatching { f.writeBytes(ByteArray(N) { (a[it] * 255f).toInt().coerceIn(0, 255).toByte() }) }
+            val src = Analysis.source(t)?.takeIf { !it.startsWith("http") }
+            val drawn = if (src != null) {
+                Waveform.compute(t.durationMs) { s, m, cb -> AudioDecode.decode(src, s, m, cb) }?.let(Waveform::toBytes)
+            } else if (t.source == Source.JELLYFIN) {
+                runCatching { fetch(t) }.getOrNull()
+            } else null
+            drawn?.let { b ->
+                runCatching { f.writeBytes(b) }
+                Waveform.fromBytes(b)
             }
         }
         if (w != null) synchronized(mem) {
@@ -325,38 +365,20 @@ object Waveforms {
         w
     }
 
-    private fun compute(src: String, durationMs: Long): FloatArray? {
-        val sums = DoubleArray(N)
-        val counts = IntArray(N)
-        val durUs = durationMs * 1000.0
-        AudioDecode.decode(src, 0L, 0L) { buf, ch, _, pts ->
-            val idx = (pts / durUs * N).toInt().coerceIn(0, N - 1)
-            var s = 0.0
-            var c = 0
-            val step = ch.coerceAtLeast(1) * 4
-            var i = buf.position()
-            val end = buf.limit()
-            while (i < end) {
-                val x = buf.get(i) / 32768.0
-                s += x * x
-                c++
-                i += step
-            }
-            if (c > 0) {
-                sums[idx] += s / c
-                counts[idx]++
-            }
-            true
+    /** This song's bars from the server's waves file, or null if the server has none for it. */
+    private fun fetch(t: Track): ByteArray? {
+        if (!Jellyfin.online()) return null
+        val (url, range) = Analysis.serverWaveRange(t.key) ?: return null
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", Jellyfin.authHeader())
+            .header("Range", "bytes=${range.first}-${range.last}")
+            .build()
+        Jellyfin.http.newCall(req).execute().use { r ->
+            // Anything but the exact piece (a server that ignores Range sends the whole file) is skipped.
+            if (r.code != 206) return null
+            val b = r.body?.bytes() ?: return null
+            return b.takeIf { it.size == N }
         }
-        if (counts.count { it > 0 } < N / 3) return null
-        val out = FloatArray(N)
-        var max = 0f
-        for (i in 0 until N) {
-            out[i] = if (counts[i] > 0) sqrt(sums[i] / counts[i]).toFloat() else if (i > 0) out[i - 1] else 0f
-            if (out[i] > max) max = out[i]
-        }
-        if (max <= 0f) return null
-        for (i in 0 until N) out[i] = (out[i] / max).toDouble().pow(0.8).toFloat().coerceIn(0.04f, 1f)
-        return out
     }
 }

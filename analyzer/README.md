@@ -5,7 +5,8 @@ stream songs to measure them. It uses the same math as the app (`shared/src`), s
 the same way whether a song was measured on the phone or here.
 
 For each song it records tempo (BPM), the exact beat length and where the beats fall, and energy. The app
-uses these for mood mixes, song radio, DJ set order and beat-matched transitions.
+uses these for mood mixes, song radio, DJ set order and beat-matched transitions. With `--waves` it also draws
+each song's waveform, so streamed songs get the waveform seek bar too.
 
 ## Build
 
@@ -19,15 +20,21 @@ and `ffprobe`.
 ## Run
 
 ```
-java -jar jellywave-analyzer.jar --songs songs.tsv --cache cache.tsv --out analysis.json [--threads N]
+java -jar jellywave-analyzer.jar --songs songs.tsv --cache cache.tsv --out analysis.json [--waves waves.tsv] [--threads N]
 ```
 
 - `songs.tsv`: one song per line, tab-separated: Jellyfin item id, length in ms (0 if unknown), a version
   that changes when the file changes (such as its modified date), and the file's path on this computer.
 - `cache.tsv`: results from earlier runs. Songs whose version hasn't changed aren't measured again.
 - `analysis.json`: `{"version":1,"algorithm":2,"generated":…,"songs":{"<id>":[bpm,energy,beatMs,firstBeatMs]}}`
+- `waves.tsv` (optional): waveforms from earlier runs. With it, a `waves-<hash>.bin` file is written next to
+  `analysis.json` (140 bytes per song), the JSON gets `"waves":"waves-<hash>.bin","bars":140`, and each song's
+  entry gets its record number as a 5th value. The app reads its 140 bytes with a `Range` request to
+  `<server>/jellywave/waves-<hash>.bin` when the song plays. The name changes with the contents, so serve the
+  new file before the `analysis.json` that names it, and keep the previous one for phones that haven't synced.
 
 Measuring takes about a quarter of a second per song per thread (two 40-second windows, decoded with ffmpeg).
+Waveforms decode the whole song, so a first run over a large library is limited by how fast the disk reads.
 
 ## Serving it to the app
 
@@ -43,6 +50,11 @@ location = /jellywave/analysis.json {
     default_type application/json;
     gzip on;
     gzip_types application/json;
+}
+location ~ "^/jellywave/(waves-[0-9a-f]{16}\.bin)$" {
+    auth_request /_jellywave_auth;
+    alias /var/www/jellywave/$1;
+    default_type application/octet-stream;
 }
 location = /_jellywave_auth {
     internal;
