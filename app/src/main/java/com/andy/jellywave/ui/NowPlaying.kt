@@ -247,7 +247,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val tint = rememberArtColor(t?.art ?: t?.let { com.andy.jellywave.ArtLookup.urlFor(it) })
     var showLyrics by remember { mutableStateOf(Settings.lyricsOpen) }
     var lyricLines by remember(t?.key) { mutableStateOf<List<LyricLine>?>(null) }
-    LaunchedEffect(t?.key) { if (t != null) lyricLines = Lyrics.load(t) }
+    LaunchedEffect(t?.key, Lyrics.updated) { if (t != null) lyricLines = Lyrics.load(t) }
     var wave by remember(t?.key) { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(t?.key, Settings.waveform) { wave = if (t != null && Settings.waveform) Waveforms.load(t) else null }
     var sheet by remember { mutableStateOf<String?>(null) }
@@ -686,6 +686,13 @@ private fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifi
         }
         else -> Column(modifier) {
             val synced = l.first().timeMs >= 0
+            if (!synced && t.key in com.andy.jellywave.AiKaraoke.timing) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = JW.accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Timing these lyrics on your PC…", color = JW.dim, fontSize = 12.sp)
+                }
+            }
             val scrubbing = scrubMs != null
             val head = rememberPlayhead()
             val scrub by rememberUpdatedState(scrubMs)
@@ -754,6 +761,10 @@ private fun KaraokeLine(line: LyricLine, nextMs: Long?, now: State<Long>, size: 
 /** Sing mode and its vocals slider. */
 @Composable
 private fun SingControls() {
+    val status = com.andy.jellywave.AiKaraoke.status
+    if (Karaoke.on && status.isNotEmpty()) {
+        Text(status, color = JW.dim, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp))
+    }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val sing = Karaoke.on
         TextButton(onClick = Karaoke::toggle) {

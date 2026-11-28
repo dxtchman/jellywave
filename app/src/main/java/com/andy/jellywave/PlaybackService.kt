@@ -91,6 +91,10 @@ class PlaybackService : MediaLibraryService() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
+        // The PC's AI karaoke stems sit behind the Jellyfin sign-in: only those requests get the sign-in header.
+        val authed = androidx.media3.datasource.ResolvingDataSource.Factory(http) { spec ->
+            if (AiKaraoke.isStemsUrl(spec.uri.toString())) spec.withAdditionalHeaders(mapOf("Authorization" to Jellyfin.authHeader())) else spec
+        }
         // Audio is small, so buffer far ahead (up to 10 minutes or 48 MB): a song keeps playing through a dead zone.
         val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(60_000, 600_000, 2_500, 5_000)
@@ -99,7 +103,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
         return ExoPlayer.Builder(ctx, renderers)
             .setLoadControl(load)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(Preload.dataSourceFactory(ctx, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(Preload.dataSourceFactory(ctx, authed)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 handleFocus,
@@ -289,6 +293,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // AI karaoke stems this phone can't play: back to the normal song, same spot.
+            if (AiKaraoke.recover()) return
             errorsInARow++
             val title = Library.get(player.currentMediaItem?.mediaId)?.title ?: "song"
             Library.toast("Couldn't play $title: ${error.errorCodeName}")
@@ -529,6 +535,7 @@ class PlaybackService : MediaLibraryService() {
     private var lyricKey: String? = null
     private var lyricLines: List<LyricLine> = emptyList()
     private var lyricShown = -2
+    private var lyricVersion = 0
 
     private val lyricTick = object : Runnable {
         override fun run() {
@@ -536,6 +543,7 @@ class PlaybackService : MediaLibraryService() {
             if (!Settings.lockLyrics || Engine.casting) return
             val item = player.currentMediaItem ?: return
             val key = item.mediaId
+            if (Lyrics.updated != lyricVersion) { lyricVersion = Lyrics.updated; lyricKey = null }
             if (key != lyricKey) {
                 lyricKey = key
                 lyricLines = emptyList()

@@ -9,6 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlin.math.abs
 
 /**
@@ -27,20 +29,36 @@ object Lyrics {
 
     fun canReadLrcFiles(): Boolean = Environment.isExternalStorageManager()
 
-    // "lyrics2": copies saved before lookups stopped borrowing timings from other versions of a song are dropped,
-    // so they're looked up again.
-    private fun dir(): File = File(Library.app.filesDir, "lyrics2").apply {
-        if (!exists()) File(Library.app.filesDir, "lyrics").deleteRecursively()
+    // "lyrics3": copies saved by older versions (which could keep words-only lyrics when timed ones existed, or
+    // borrow timings from another version of the song) are dropped, so they're looked up again.
+    private fun dir(): File = File(Library.app.filesDir, "lyrics3").apply {
+        if (!exists()) listOf("lyrics", "lyrics2").forEach { File(Library.app.filesDir, it).deleteRecursively() }
         mkdirs()
     }
 
     private fun hash(s: String): String =
         MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
 
+    /** Goes up when a song's lyrics get better (timed by your PC), so screens showing them load them again. */
+    var updated by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
     suspend fun load(t: Track): List<LyricLine> = withContext(Dispatchers.IO) {
         memory[t.key]?.let { return@withContext it }
-        val lines = find(t)?.let { parse(it) } ?: emptyList()
+        val text = find(t)
+        val lines = text?.let { parse(it) } ?: emptyList()
         memory[t.key] = lines
+        // Only the words, no timings anywhere: have the PC time them (in the background), then swap them in.
+        if (text != null && lines.isNotEmpty() && !isTimed(text) && Settings.onlineLyrics) {
+            AiKaraoke.timeLyrics(t, lines.joinToString("\n") { it.text }) { lrc ->
+                val timed = parse(lrc)
+                if (timed.isNotEmpty() && timed.first().timeMs >= 0) {
+                    runCatching { File(dir(), hash(t.key) + ".lrc").writeText(lrc) }
+                    memory[t.key] = timed
+                    updated++
+                }
+            }
+        }
         lines
     }
 
@@ -69,7 +87,12 @@ object Lyrics {
         if (t.source == Source.LOCAL) localLrc(t.path)?.let { if (isTimed(it)) return it else plain = plain ?: it }
         // 3. saved from an earlier lookup
         val saved = File(dir(), hash(t.key) + ".lrc")
-        if (saved.exists()) return saved.readText().let { if (isTimed(it) || plain == null) it else plain }
+        if (saved.exists()) {
+            val text = saved.readText()
+            // Words-only copies are checked again weekly, in case someone adds timings to LRCLIB.
+            if (isTimed(text) || System.currentTimeMillis() - saved.lastModified() < RETRY_MS) return if (isTimed(text) || plain == null) text else plain
+            plain = plain ?: text
+        }
         val none = File(dir(), hash(t.key) + ".none")
         if (none.exists() && System.currentTimeMillis() - none.lastModified() < RETRY_MS) return plain
         // 4. LRCLIB
@@ -106,25 +129,67 @@ object Lyrics {
         return o.str("plainLyrics").ifBlank { null }
     }
 
+    /**
+     * LRCLIB often has several copies of a song, some timed and some with only the words; its exact lookup can
+     * hand back an untimed copy even when timed ones exist (it picks whichever is within 2 seconds). So the
+     * exact copy is used only if it's timed; otherwise every copy is searched for a timed one of the same length,
+     * and words-only lyrics are the last resort.
+     */
     private fun lrclib(t: Track): String? {
-        val title = clean(t.title)
-        val artist = mainArtist(t.artist)
-        val secs = t.durationMs / 1000
-        val base = "https://lrclib.net/api"
-        val exact = "$base/get?track_name=${Uri.encode(title)}&artist_name=${Uri.encode(artist)}" +
-            "&album_name=${Uri.encode(t.album)}" + (if (secs > 0) "&duration=$secs" else "")
-        httpGet(exact)?.let { body -> pick(JSONObject(body))?.let { return it } }
+        // Band names can contain "&" (Above & Beyond, Simon & Garfunkel), so the full name is tried before the
+        // first of several credited artists.
+        val names = listOf(t.albumArtist, t.artist.split(", ", "; ").first(), mainArtist(t.artist))
+            .map { it.trim() }.filter { it.isNotEmpty() && !it.equals("various artists", true) }.distinctBy { it.lowercase() }
+        var plain: String? = null
+        for (artist in names) {
+            val r = lrclib(t, artist)
+            if (isTimed(r)) return r
+            if (plain == null && r != null) plain = r
+        }
+        return plain
+    }
 
-        val search = httpGet("$base/search?track_name=${Uri.encode(title)}&artist_name=${Uri.encode(artist)}") ?: return null
-        val arr = JSONArray(search)
-        val results = (0 until arr.length()).map { arr.getJSONObject(it) }
-        val close = results.filter { secs <= 0 || abs(it.optDouble("duration", 0.0) - secs) <= 4 }
-        val best = close.firstOrNull { it.str("syncedLyrics").isNotBlank() }
-            ?: close.firstOrNull { it.str("plainLyrics").isNotBlank() }
-        if (best != null) return pick(best)
-        // Only other versions (live, remix, a different edit) were found: their timings wouldn't match this
-        // recording, so take just the words.
-        return results.firstOrNull { it.str("plainLyrics").isNotBlank() }?.str("plainLyrics")
+    private fun lrclib(t: Track, artist: String): String? {
+        val title = clean(t.title)
+        val secs = t.durationMs / 1000.0
+        val base = "https://lrclib.net/api"
+        val exact = httpGet(
+            "$base/get?track_name=${Uri.encode(title)}&artist_name=${Uri.encode(artist)}" +
+                "&album_name=${Uri.encode(t.album)}" + (if (secs > 0) "&duration=${secs.toLong()}" else ""),
+        )?.let { JSONObject(it) }
+        if (exact != null) {
+            if (exact.optBoolean("instrumental")) return pick(exact)
+            if (exact.str("syncedLyrics").isNotBlank()) return exact.str("syncedLyrics")
+        }
+
+        val results = ArrayList<JSONObject>()
+        fun search(query: String) {
+            val body = httpGet("$base/search?$query") ?: return
+            val arr = JSONArray(body)
+            for (i in 0 until arr.length()) results += arr.getJSONObject(i)
+        }
+        search("track_name=${Uri.encode(title)}&artist_name=${Uri.encode(artist)}")
+        if (results.none { it.str("syncedLyrics").isNotBlank() }) search("q=${Uri.encode("$artist $title")}")
+        fun gap(o: JSONObject) = if (secs <= 0) 0.0 else abs(o.optDouble("duration", 0.0) - secs)
+        val timed = results.filter { it.str("syncedLyrics").isNotBlank() && gap(it) <= 5 && sameSong(it, title, artist) }
+            .minByOrNull { gap(it) }
+        if (timed != null) return timed.str("syncedLyrics")
+
+        // No timed copy of this recording: just the words (from this length if possible, else any version).
+        exact?.str("plainLyrics")?.takeIf { it.isNotBlank() }?.let { return it }
+        val words = results.filter { it.str("plainLyrics").isNotBlank() && sameSong(it, title, artist) }
+        return (words.minByOrNull { gap(it) } ?: words.firstOrNull())?.str("plainLyrics")
+    }
+
+    /** The free-text search can return other songs: checks the title and artist really match. */
+    private fun sameSong(o: JSONObject, title: String, artist: String): Boolean {
+        fun n(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val t = n(clean(o.str("trackName")))
+        val a = n(o.str("artistName"))
+        val wantT = n(title)
+        val wantA = n(artist)
+        return t.isNotEmpty() && (t == wantT || t.startsWith(wantT) || wantT.startsWith(t)) &&
+            (a.contains(wantA) || wantA.contains(a))
     }
 
     private fun localLrc(path: String): String? {

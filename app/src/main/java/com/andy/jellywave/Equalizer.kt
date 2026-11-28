@@ -151,6 +151,10 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount > 8) return AudioProcessor.AudioFormat.NOT_SET
+        // 4 channels = AI karaoke stems from the PC (instrumental L/R, vocals L/R; see [AiKaraoke]): mixed down to
+        // stereo here, with the vocals at the Sing slider's level. (For real 4-channel music this is the usual
+        // front + back downmix.)
+        if (inputAudioFormat.channelCount == 4) return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
         return inputAudioFormat
     }
 
@@ -215,23 +219,34 @@ class EqProcessor(private val feedsVisualizer: Boolean = false) : BaseAudioProce
         if (seen != Eq.version) recompute()
         val bytes = inputBuffer.remaining()
         if (bytes == 0) return
-        val out = replaceOutputBuffer(bytes)
+        val stems = inputAudioFormat.channelCount == 4
+        val out = replaceOutputBuffer(if (stems) bytes / 2 else bytes)
         val viz = feedsVisualizer && Viz.enabled
-        val ch = inputAudioFormat.channelCount.coerceIn(1, 8)
-        val sing = karaoke && ch >= 2
+        val ch = if (stems) 2 else inputAudioFormat.channelCount.coerceIn(1, 8)
+        val sing = karaoke && ch >= 2 && !stems
         val stereoFx = ch >= 2 && (monoOn || balL != 1.0 || balR != 1.0 || sing)
-        if (!filtering && abs(gain - 1.0) < 1e-4 && !stereoFx && !viz) {
+        if (!stems && !filtering && abs(gain - 1.0) < 1e-4 && !stereoFx && !viz) {
             out.put(inputBuffer)
             out.flip()
             return
         }
         if (state.size != ch) state = Array(ch) { DoubleArray(count * 2) }
-        val frame = ch * 2
+        val frame = (if (stems) 4 else ch) * 2
         val g = gain
-        val limit = filtering || g > 1.0
+        val limit = filtering || g > 1.0 || stems
         val x = fr
         while (inputBuffer.remaining() >= frame) {
-            for (c in 0 until ch) x[c] = inputBuffer.short / 32768.0
+            if (stems) {
+                val il = inputBuffer.short / 32768.0
+                val ir = inputBuffer.short / 32768.0
+                val vl = inputBuffer.short / 32768.0
+                val vr = inputBuffer.short / 32768.0
+                vocalNow += (vocalTarget - vocalNow) * 0.0005
+                x[0] = il + vocalNow * vl
+                x[1] = ir + vocalNow * vr
+            } else {
+                for (c in 0 until ch) x[c] = inputBuffer.short / 32768.0
+            }
             if (sing) {
                 val mid = (x[0] + x[1]) * 0.5
                 val side = (x[0] - x[1]) * 0.5

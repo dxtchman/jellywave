@@ -19,6 +19,7 @@ class JellywaveApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Library.init(this)
+        AiKaraoke.start()
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
