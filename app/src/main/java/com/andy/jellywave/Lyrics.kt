@@ -64,6 +64,18 @@ object Lyrics {
         lines
     }
 
+    /** Songs got new ids on the server (see [IdMigration]): moves their saved lyrics along. */
+    fun remap(keys: Map<String, String>) {
+        for ((o, n) in keys) {
+            memory.remove(o)?.let { memory[n] = it }
+            for (ext in listOf(".lrc", ".none")) {
+                val f = File(dir(), hash(o) + ext)
+                val dest = File(dir(), hash(n) + ext)
+                if (f.exists() && !dest.exists()) f.renameTo(dest)
+            }
+        }
+    }
+
     fun forget(t: Track) {
         memory.remove(t.key)
         File(dir(), hash(t.key) + ".lrc").delete()

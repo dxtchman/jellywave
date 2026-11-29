@@ -161,7 +161,11 @@ object Analysis {
         updateCount()
     }
 
-    private class ServerData(val feats: Map<String, Feat>, val waveIndex: Map<String, Int>, val wavesFile: String, val fans: Map<String, Int>)
+    private class ServerData(val feats: Map<String, Feat>, val waveIndex: Map<String, Int>, val wavesFile: String, val fans: Map<String, Int>, val moved: Map<String, String> = emptyMap())
+
+    /** Songs the server says got new ids (old id -> new id) after their files moved; see [IdMigration.applyServerMap]. */
+    @Volatile var serverMoved: Map<String, String> = emptyMap()
+        private set
 
     /**
      * How many fans each artist in the server library has on Deezer, keyed by [Taste.normName]
@@ -176,6 +180,7 @@ object Analysis {
         serverWave.clear()
         serverWave.putAll(d.waveIndex)
         wavesFile = d.wavesFile
+        serverMoved = d.moved
         main.post { artistFans = d.fans }
     }
 
@@ -222,7 +227,9 @@ object Analysis {
                 if (k.isNotEmpty()) fans[k] = maxOf(fans[k] ?: 0, a.optInt(name))
             }
         }
-        return ServerData(out, waves, file, fans)
+        val moved = HashMap<String, String>()
+        o.optJSONObject("moved")?.let { m -> m.keys().forEach { k -> m.optString(k).takeIf { it.isNotEmpty() }?.let { moved[k] = it } } }
+        return ServerData(out, waves, file, fans, moved)
     }
 
     /**
@@ -276,6 +283,13 @@ object Analysis {
         Source.JELLYFIN -> Downloads.file(t.id)?.path
             ?: if (Settings.analyzeStreams && Jellyfin.online() && !Jellyfin.onMeteredNetwork()) Jellyfin.originalUrl(t.id) else null
         Source.PODCAST -> null
+    }
+
+    /** Songs got new ids on the server (see [IdMigration]): moves what was measured on the phone along. */
+    fun remap(keys: Map<String, String>) {
+        var changed = false
+        for ((o, n) in keys) map.remove(o)?.let { map[n] = it; changed = true }
+        if (changed) runCatching { save() }
     }
 
     private fun save() {
@@ -354,6 +368,20 @@ object Analysis {
 object Waveforms {
     private const val N = Waveform.BARS
     private val mem = HashMap<String, FloatArray>()
+
+    private fun cacheFile(key: String, durationMs: Long) =
+        File(File(Library.app.filesDir, "wave"), Integer.toHexString(key.hashCode()) + "_" + durationMs + ".w")
+
+    /** Songs got new ids on the server (see [IdMigration]): moves their saved waveforms along. */
+    fun remap(keys: Map<String, String>, durations: Map<String, Long>) {
+        for ((o, n) in keys) {
+            val d = durations[n] ?: continue
+            synchronized(mem) { mem.remove(o)?.let { mem[n] = it } }
+            val f = cacheFile(o, d)
+            val dest = cacheFile(n, d)
+            if (f.exists() && !dest.exists()) f.renameTo(dest)
+        }
+    }
 
     suspend fun load(t: Track): FloatArray? = withContext(Dispatchers.IO) {
         val cached = synchronized(mem) { mem[t.key] }

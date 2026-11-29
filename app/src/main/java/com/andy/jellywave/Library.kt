@@ -278,6 +278,9 @@ object Library {
                 val favs = HashSet<String>()
                 val tracks = Jellyfin.fetchTracks(favs)
                 val pls = runCatching { Jellyfin.playlists() }.getOrDefault(remotePlaylists)
+                // Songs whose files moved come back with new ids: carry everything kept by the old ids across.
+                val moved = runCatching { IdMigration.run(remote, tracks, favs) }.getOrDefault(0)
+                if (moved > 0) toast("Jellyfin moved $moved songs: your playlists, downloads and history came along")
                 remote = tracks
                 jfFavorites = favs
                 remotePlaylists = pls
@@ -314,6 +317,9 @@ object Library {
                 runCatching { flushPendingPlays() }
                 Scrobbler.flush()
                 runCatching { Analysis.fetchServer() }
+                // If this phone synced the new ids before it could match them itself, the server's list of moved
+                // songs carries everything across instead.
+                runCatching { IdMigration.applyServerMap(Analysis.serverMoved, remote) }
                 Analysis.start()
                 runCatching { autoDownload() }
                 TasteProfile.check()
@@ -497,6 +503,24 @@ object Library {
             }
         }
         Settings.prefs.edit().putString("pending_plays", left.joinToString("\n")).apply()
+    }
+
+    /** Songs got new ids on the server (see [IdMigration]): moves playlists, play counts, history and favorites. */
+    fun remapKeys(keys: Map<String, String>, ids: Map<String, String>) {
+        userPlaylists = userPlaylists.map { p -> p.copy(keys = p.keys.map { keys[it] ?: it }.distinct()) }
+        savePlaylists()
+        val counts = HashMap<String, Int>()
+        playCounts.forEach { (k, v) -> val n = keys[k] ?: k; counts[n] = (counts[n] ?: 0) + v }
+        playCounts = counts
+        recentPlays = recentPlays.map { keys[it] ?: it }.distinct()
+        jfFavorites = jfFavorites.mapTo(HashSet()) { ids[it] ?: it }
+        val o = JSONObject()
+        playCounts.forEach { (k, v) -> o.put(k, v) }
+        Settings.prefs.edit()
+            .putString("play_counts", o.toString())
+            .putString("recent_plays", recentPlays.joinToString("\n"))
+            .putString("jf_favs", jfFavorites.joinToString("\n"))
+            .apply()
     }
 
     // ---------- Play history ----------

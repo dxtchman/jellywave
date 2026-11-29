@@ -123,6 +123,17 @@ object Downloads {
     }
 
     fun has(id: String) = files.containsKey(id)
+
+    /** Songs got new ids on the server (see [IdMigration]): renames their downloaded files to match. */
+    fun remap(ids: Map<String, String>) {
+        for ((o, n) in ids) {
+            val f = files[o] ?: continue
+            if (files.containsKey(n)) continue
+            val dest = File(f.parentFile, n + f.name.removePrefix(o))
+            if (f.renameTo(dest)) { files.remove(o); files[n] = dest }
+        }
+        refresh()
+    }
     fun file(id: String): File? = files[id]?.takeIf { it.exists() }
 
     val pendingCount: Int get() = pending.size
