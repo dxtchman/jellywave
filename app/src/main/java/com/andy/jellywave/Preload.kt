@@ -63,6 +63,9 @@ object Preload {
     }
 
     @Volatile private var targets: List<Target> = emptyList()
+    /** Songs to have ready although they aren't queued: the first songs of the prepared DJ session. */
+    @Volatile private var standby: List<Target> = emptyList()
+    @Volatile private var appCtx: Context? = null
     @Volatile private var playingKey: String? = null
     @Volatile private var writing: Target? = null
     @Volatile private var writer: CacheWriter? = null
@@ -153,7 +156,19 @@ object Preload {
      * Call on the main thread whenever the queue or the current song changes: works out the next songs
      * to save and hands them to the worker.
      */
+    /**
+     * Pre-loads songs that aren't in the queue yet (the prepared DJ session's first songs), after the queue's own.
+     * Works once the player has started at least once this run (it sets up the cache).
+     */
+    fun standby(tracks: List<Track>) {
+        val list = tracks.mapNotNull { t -> Library.mediaItemFor(t.key)?.localConfiguration?.uri?.toString()?.takeIf { it.startsWith("http") }?.let { Target(t.key, it) } }
+        standby = list
+        val ctx = appCtx ?: return
+        if (list.isNotEmpty() && !Settings.offline && (Settings.preloadOnMobile || !Server.onMeteredNetwork())) start(ctx)
+    }
+
     fun update(ctx: Context, player: Player) {
+        appCtx = ctx.applicationContext
         val count = Settings.preloadCount
         val allowed = count > 0 && !Settings.offline && !Engine.casting &&
             (Settings.preloadOnMobile || !Server.onMeteredNetwork())
@@ -176,7 +191,7 @@ object Preload {
         targets = next
         // Stop saving a song that left the list, or that is now playing (the player reads it itself).
         val w = writing
-        if (w != null && (w.key == playingKey || next.none { it.key == w.key })) cancelWriter()
+        if (w != null && (w.key == playingKey || (next.none { it.key == w.key } && standby.none { it.key == w.key }))) cancelWriter()
         if (next.isNotEmpty()) start(ctx)
         refreshReady()
     }
@@ -209,7 +224,7 @@ object Preload {
             .createDataSource()
         var idleRounds = 0
         while (idleRounds < 2) {
-            val t = targets.firstOrNull { it.key != playingKey && !runCatching { complete(c, it.key) }.getOrDefault(true) }
+            val t = (targets + standby).firstOrNull { it.key != playingKey && !runCatching { complete(c, it.key) }.getOrDefault(true) }
             if (t == null) {
                 refreshReady()
                 // Nothing to do: wait a while for more songs, then let the thread end.
@@ -237,7 +252,7 @@ object Preload {
             // A converted stream stopped halfway can't be picked up from the middle later, so start it over.
             if (!ok && StreamKey.isConverted(t.url)) runCatching { c.removeResource(t.key) }
             refreshReady()
-            if (!ok && targets.any { it.key == t.key } && t.key != playingKey) {
+            if (!ok && (targets + standby).any { it.key == t.key } && t.key != playingKey) {
                 // Network trouble: wait before trying again.
                 synchronized(lock) { lock.wait(10_000) }
             }

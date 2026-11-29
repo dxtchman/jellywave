@@ -28,8 +28,10 @@ fun main(args: Array<String>) {
     val tracks = json.decodeFromJsonElement(ListSerializer(Track.serializer()), cache["tracks"]!!).filter { map.rowOfKey(it.key) >= 0 }
     val favs = (cache["favorites"] as? JsonArray)?.map { (it as JsonPrimitive).content }?.toSet().orEmpty()
     val byKey = tracks.associateBy { it.key }
+    val fams = com.andy.jellywave.mix.GenreFamilies.library(tracks.map { Triple(it.key, it.artistOrAlbumArtist, it.genres.ifEmpty { it.genre }) })
     val songs = tracks.map { t ->
-        MixSong(t.key, t.title, t.artist, t.albumArtist, t.album, t.genreList, t.year, t.durationMs, t.addedAt, favorite = t.id in favs)
+        val tags = com.andy.jellywave.mix.GenreFamilies.splitTags(t.genres.ifEmpty { t.genre }).let { if (it.size > 6) emptyList() else it }
+        MixSong(t.key, t.title, t.artist, t.albumArtist, t.album, tags + fams[t.key].orEmpty(), t.year, t.durationMs, t.addedAt, favorite = t.id in favs)
     }
     val http = HttpClient.newHttpClient()
     fun text(texts: List<String>): List<FloatArray> {
@@ -39,7 +41,7 @@ fun main(args: Array<String>) {
         return (parseObj(r.body())["vectors"] as JsonArray).map { row -> (row as JsonArray).map { ((it as JsonPrimitive).doubleOrNull ?: 0.0).toFloat() }.toFloatArray() }
     }
     println("${tracks.size} songs on the map")
-    val genres = tracks.flatMap { it.genreList }.toSet()
+    val genres = songs.flatMap { it.genres }.toSet()
     val artists = tracks.flatMap { listOf(it.artistOrAlbumArtist) + it.artist.split(", ") }.toSet()
     fun show(keys: List<String>, n: Int = 12) = keys.take(n).joinToString("\n") { k -> byKey[k]?.let { "      ${it.artist} - ${it.title}" } ?: k }
     for (p in File(args[3]).readLines().filter { it.isNotBlank() }) {

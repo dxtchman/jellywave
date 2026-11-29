@@ -340,9 +340,13 @@ object Library {
                 }
                 val pls = runCatching { Server.api.playlists() }.getOrDefault(remotePlaylists)
                 // Songs whose files moved come back with new ids: carry everything kept by the old ids across.
-                val moved = runCatching { IdMigration.run(remote, tracks, favs) }.getOrDefault(0)
+                // (Off the main thread: matching 20k songs froze the screen for seconds on every sync.)
+                val before = remote
+                val moved = withContext(Dispatchers.Default) { runCatching { IdMigration.run(before, tracks, favs) }.getOrDefault(0) }
                 if (moved > 0) toast("${Server.label} moved $moved songs: your playlists, downloads and history came along")
-                remote = tracks
+                // Only replace the list when it really changed: every screen showing the library redraws when it does.
+                val same = withContext(Dispatchers.Default) { tracks == before }
+                if (!same) remote = tracks
                 jfFavorites = favs
                 remotePlaylists = pls
                 lastSync = System.currentTimeMillis()
@@ -365,7 +369,8 @@ object Library {
                 }
                 runCatching {
                     val names = Server.api.favoriteArtists()
-                    val locals = favArtists.filter { n -> remote.none { it.artistOrAlbumArtist.lowercase() == n } }
+                    val onServer = withContext(Dispatchers.Default) { remote.mapTo(HashSet()) { it.artistOrAlbumArtist.lowercase() } }
+                    val locals = favArtists.filter { n -> n !in onServer }
                     favArtists = locals.toSet() + names.map { it.lowercase() }
                     Settings.prefs.edit().putString("fav_artists", favArtists.joinToString("\n")).apply()
                 }
@@ -385,6 +390,7 @@ object Library {
                 Analysis.start()
                 runCatching { autoDownload() }
                 TasteProfile.check()
+                Dj.prepare()
                 if (showToast) toast("Synced ${tracks.size} songs from ${Server.label}")
             } catch (e: Exception) {
                 syncError = e.message ?: e.toString()

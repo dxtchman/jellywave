@@ -14,34 +14,8 @@ import java.text.Normalizer
 object Taste {
     class Genre(val id: String, val name: String, val c1: Long, val c2: Long, val words: List<String>)
 
-    val GENRES = listOf(
-        Genre("hiphop", "Hip-Hop & Rap", 0xFF232526, 0xFFE52D27, listOf("hip hop", "hip-hop", "hiphop", "rap", "trap", "drill", "grime", "boom bap", "dirty south", "crunk", "horrorcore")),
-        Genre("pop", "Pop", 0xFFFF5F6D, 0xFFFFC371, listOf("pop", "electropop", "synthpop", "synth-pop", "k-pop", "kpop", "j-pop", "europop", "country pop")),
-        Genre("rock", "Rock", 0xFF603813, 0xFFB29F94, listOf("rock", "grunge", "post-grunge", "shoegaze", "britpop", "rock and roll", "rock n roll")),
-        Genre("alternative", "Alternative", 0xFF4B6CB7, 0xFF182848, listOf("alternative", "alternative rock", "alt rock", "alt-rock", "alternative metal", "grunge", "post-grunge", "nu metal", "rap rock")),
-        Genre("indie", "Indie", 0xFF56AB2F, 0xFFA8E063, listOf("indie", "indie rock", "indie pop", "indie folk", "indietronica", "indie electronic", "bedroom pop", "dream pop")),
-        Genre("metal", "Metal", 0xFF141414, 0xFF8E0E00, listOf("metal", "metalcore", "deathcore", "djent", "post-hardcore", "screamo", "grindcore")),
-        Genre("punk", "Punk & Emo", 0xFFED213A, 0xFF93291E, listOf("punk", "pop punk", "punk rock", "emo", "skate punk", "post-punk", "pop-punk", "easycore")),
-        Genre("electronic", "Electronic & Dance", 0xFF8E2DE2, 0xFF4A00E0, listOf("electronic", "electronica", "edm", "electro", "dance", "idm", "big room", "electroclash")),
-        Genre("bass", "Dubstep & Bass", 0xFF00B09B, 0xFF96C93D, listOf("dubstep", "brostep", "riddim", "bass music", "future bass", "melodic bass", "tearout", "wonky", "midtempo bass")),
-        Genre("dnb", "Drum & Bass", 0xFFFC466B, 0xFF3F5EFB, listOf("drum and bass", "drum n bass", "drum'n'bass", "drumnbass", "dnb", "d and b", "liquid funk", "jungle", "neurofunk", "jump up")),
-        Genre("house", "House", 0xFFF953C6, 0xFFB91D73, listOf("house")),
-        Genre("trance", "Trance", 0xFF00C6FF, 0xFF0072FF, listOf("trance", "psytrance", "psy-trance", "goa")),
-        Genre("techno", "Techno", 0xFF2C3E50, 0xFF4CA1AF, listOf("techno", "minimal techno", "minimal")),
-        Genre("hardstyle", "Hardstyle", 0xFFCB2D3E, 0xFFEF473A, listOf("hardstyle", "rawstyle", "hard dance", "hardcore techno", "gabber", "frenchcore")),
-        Genre("rnb", "R&B", 0xFF6A3093, 0xFFA044FF, listOf("r and b", "r&b", "rnb", "rhythm and blues", "neo soul", "neo-soul", "contemporary r&b")),
-        Genre("soul", "Soul & Funk", 0xFFF7971E, 0xFFFFD200, listOf("soul", "funk", "disco", "motown", "boogie", "nu-disco", "nu disco")),
-        Genre("country", "Country", 0xFFB79891, 0xFF94716B, listOf("country", "americana", "bluegrass", "country pop", "country rock", "outlaw country", "honky tonk")),
-        Genre("folk", "Folk & Acoustic", 0xFF5A3F37, 0xFF2C7744, listOf("folk", "acoustic", "singer-songwriter", "singer songwriter", "folk rock", "indie folk")),
-        Genre("chill", "Chill & Lo-fi", 0xFF3A7BD5, 0xFF00D2FF, listOf("lo-fi", "lofi", "lo fi", "chillhop", "chillout", "chill", "downtempo", "trip hop", "trip-hop", "ambient", "chillwave", "chillstep")),
-        Genre("jazz", "Jazz", 0xFF3E5151, 0xFFDECBA4, listOf("jazz", "bebop", "swing", "big band", "jazz fusion", "acid jazz")),
-        Genre("blues", "Blues", 0xFF1E3C72, 0xFF2A5298, listOf("blues", "blues rock", "delta blues")),
-        Genre("classical", "Classical", 0xFF614385, 0xFF516395, listOf("classical", "orchestral", "baroque", "opera", "symphony", "modern classical", "neoclassical", "contemporary classical")),
-        Genre("soundtrack", "Soundtracks", 0xFF16222A, 0xFF3A6073, listOf("soundtrack", "score", "film score", "video game music", "game", "anime", "musical", "show tunes")),
-        Genre("reggae", "Reggae", 0xFF11998E, 0xFF38EF7D, listOf("reggae", "ska", "dancehall", "roots reggae", "dub")),
-        Genre("latin", "Latin", 0xFFFF416C, 0xFFFF4B2B, listOf("latin", "reggaeton", "salsa", "bachata", "cumbia", "latin pop", "latin trap", "urbano latino", "regional mexican")),
-        Genre("christian", "Christian & Gospel", 0xFF8360C3, 0xFF2EBF91, listOf("christian", "gospel", "worship", "ccm", "christian rock", "christian rap")),
-    )
+    /** The familiar genres (shared with the other apps and the sentence playlists: mix/GenreFamilies.kt). */
+    val GENRES = com.andy.jellywave.mix.GenreFamilies.ALL.map { Genre(it.id, it.name, it.c1, it.c2, it.words) }
 
     private val byId = GENRES.associateBy { it.id }
     fun genre(id: String): Genre? = byId[id]
@@ -70,13 +44,7 @@ object Taste {
      * The genres one tag belongs to. A tag matches a genre word when it is that word or ends with it
      * ("west coast hip hop" is hip-hop, "dance-pop" is pop, "pop rap" is rap and not pop).
      */
-    fun genresOfTag(tag: String): Set<String> {
-        val t = normTag(tag)
-        if (t.isEmpty()) return emptySet()
-        return tagCache.getOrPut(t) {
-            GENRES.filter { g -> g.words.any { w -> t == w || t.endsWith(" $w") || t.endsWith("-$w") } }.map { it.id }.toSet()
-        }
-    }
+    fun genresOfTag(tag: String): Set<String> = com.andy.jellywave.mix.GenreFamilies.ofTag(tag)
 
     fun genresOf(t: Track): Set<String> {
         val tags = splitTags(t.genres.ifBlank { t.genre })

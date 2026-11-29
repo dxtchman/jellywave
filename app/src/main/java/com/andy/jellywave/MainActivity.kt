@@ -1,5 +1,7 @@
 package com.andy.jellywave
 
+import kotlinx.coroutines.launch
+
 import android.Manifest
 import android.content.Context
 import android.os.Build
@@ -70,6 +72,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The DJ starts instantly: wake the PC's voice and have a session ready while you look around.
+        PcVoice.warm()
+        com.andy.jellywave.ui.UiState.scope.launch { kotlinx.coroutines.delay(4_000); Dj.prepare() }
         PlayerUi.connect(this)
     }
 

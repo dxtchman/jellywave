@@ -144,8 +144,11 @@ object PcVoice {
     }
 
     /** Lines already made, kept on the phone (the DJ's openers come back often). */
-    private fun diskFile(key: String) = java.io.File(java.io.File(Library.app.cacheDir, "djvoice").apply { mkdirs() },
+    private val diskDir by lazy { java.io.File(Library.app.cacheDir, "djvoice").apply { mkdirs() } }
+    private fun diskFile(key: String) = java.io.File(diskDir,
         java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".wav")
+    /** Lines known to be ready (the player asks several times a second near the end of a song). */
+    private val readyKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private fun request(text: String, voice: String): Future<Wav.Pcm> = synchronized(cache) {
         val key = "$voice|$text"
@@ -166,8 +169,13 @@ object PcVoice {
     }
 
     /** True when this line is already on the phone or made, so it can be said right away. */
-    fun ready(text: String): Boolean = diskFile("${Settings.djPcVoice}|$text").exists() ||
-        synchronized(cache) { cache["${Settings.djPcVoice}|$text"]?.let { it.isDone && runCatching { it.get() }.isSuccess } == true }
+    fun ready(text: String): Boolean {
+        val key = "${Settings.djPcVoice}|$text"
+        if (key in readyKeys) return true
+        val ok = synchronized(cache) { cache[key]?.let { it.isDone && runCatching { it.get() }.isSuccess } == true } || diskFile(key).exists()
+        if (ok) readyKeys += key
+        return ok
+    }
 
     /** How long a line that's ready lasts, in milliseconds (0 when it isn't ready yet). */
     fun lengthMs(text: String): Long {

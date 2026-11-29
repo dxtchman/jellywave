@@ -357,6 +357,9 @@ object PromptMix {
         if (Regex(" half an hour ").containsMatchIn(t)) minutes = 30
         Regex(" (\\d+) (minutes?|mins?|m) ").find(t)?.let { minutes = it.groupValues[1].toInt() }
         Regex(" (\\d+) (songs?|tracks?) ").find(t)?.let { songs = it.groupValues[1].toInt().coerceIn(1, 500) }
+        // Lengths said, they aren't words to look for ("two hours" made "two" a keyword).
+        t = t.replace(Regex(" (\\d+(?:\\.\\d+)?|an|a|one|two|three|four|five|six|couple|few|half an?)(?: of)? (hours?|hrs?|h|minutes?|mins?|m|songs?|tracks?) "), " ")
+            .replace(Regex(" (hours?|minutes?|long|length) "), " ")
 
         // Tempo.
         var bpm: IntRange? = null
@@ -514,6 +517,29 @@ object PromptMix {
         "sleep" to listOf("sleep"), "rock" to listOf("rock"), "rap" to listOf("rap"),
     )
 
+    /**
+     * Genre families (the app's Taste.GENRES ids, which it adds to each song's genres): which ones a genre word
+     * asks for. "edm" is all of electronic dance music; "house" is just house.
+     */
+    private val familyOfWord = mapOf(
+        "edm" to listOf("electronic", "house", "trance", "bass", "dnb", "techno", "hardstyle"),
+        "electronic" to listOf("electronic", "house", "trance", "bass", "dnb", "techno", "hardstyle"),
+        "dance" to listOf("electronic", "house", "trance"), "house" to listOf("house"), "trance" to listOf("trance"),
+        "techno" to listOf("techno"), "dubstep" to listOf("bass"), "drum and bass" to listOf("dnb"), "dnb" to listOf("dnb"),
+        "hip hop" to listOf("hiphop"), "rap" to listOf("hiphop"), "trap" to listOf("hiphop"),
+        "rock" to listOf("rock", "alternative"), "metal" to listOf("metal"), "punk" to listOf("punk"), "emo" to listOf("punk"),
+        "pop" to listOf("pop"), "indie" to listOf("indie"), "r&b" to listOf("rnb"), "rnb" to listOf("rnb"), "soul" to listOf("soul"),
+        "funk" to listOf("soul"), "disco" to listOf("soul"), "country" to listOf("country"), "folk" to listOf("folk"), "jazz" to listOf("jazz"),
+        "blues" to listOf("blues"), "classical" to listOf("classical"), "reggae" to listOf("reggae"), "latin" to listOf("latin"),
+        "lo fi" to listOf("chill"), "lofi" to listOf("chill"), "ambient" to listOf("chill"), "gospel" to listOf("christian"),
+    )
+    private val familyIds = familyOfWord.values.flatten().toSet()
+
+    fun familiesOf(word: String): List<String> = familyOfWord[word] ?: if (word in familyIds) listOf(word) else emptyList()
+
+    /** The families a song's own tag belongs to (a family id itself, or a known genre word), for spotting clashes. */
+    private fun familiesOfTag(tag: String): List<String> = if (tag in familyIds) listOf(tag) else familyOfWord[tag].orEmpty()
+
     /** The playlist for [q] from [songs], as song keys. [nowSec] is the current time; [seed] varies each make. */
     fun build(q: Query, songs: List<MixSong>, nowSec: Long, seed: Int): List<String> = make(q, songs, nowSec, seed).keys
 
@@ -550,6 +576,18 @@ object PromptMix {
             return q.exclude.any { e -> hay.contains(" $e ") || (e.endsWith("s") && hay.contains(" ${e.dropLast(1)} ")) }
         }
 
+        // Named genres are a requirement, not a hint: "melodic edm" is EDM that sounds melodic, never melodic rap.
+        // A song is in the genre when one of its tags (or the family the app filed it under) is, or, for songs
+        // without useful tags, when the sound map clearly hears it.
+        val wantFamilies = q.genres.flatMap { familiesOf(it) }.toSet()
+        fun inGenre(s: MixSong): Boolean {
+            if (q.genres.isEmpty()) return true
+            val tags = s.genres.map { norm(it) }
+            if (tags.any { tag -> q.genres.any { w -> tag == w || containsWords(tag, w) } || tag in wantFamilies }) return true
+            val row = map?.rowOfKey(s.key) ?: -1
+            return row >= 0 && genreZ.any { it[row] > 1.6f } && tags.none { tag -> familiesOfTag(tag).isNotEmpty() && familiesOfTag(tag).none { it in wantFamilies } }
+        }
+
         // Skits and commentary tracks aren't songs, unless they were asked for.
         val wantTalk = talkWords.any { containsWords(norm(q.text), it) }
         val pool = songs.filter { s ->
@@ -561,6 +599,11 @@ object PromptMix {
                 (!q.forgotten || (s.plays > 0 || s.favorite) && nowSec - s.lastPlayedAt > 60L * 86400) &&
                 (!q.recentlyAdded || s.key in newest) &&
                 (q.bpm == null || s.bpm == 0 || s.bpm in q.bpm)
+        }.let { all ->
+            // Keep only the genre when the library has enough of it; otherwise fall back to scoring.
+            val target = q.songs ?: q.minutes?.let { (it / 3.5).toInt() + 3 } ?: 50
+            val strict = if (q.genres.isEmpty() || onlyN.isNotEmpty()) all else all.filter { inGenre(it) }
+            if (strict.size >= minOf(12, all.size) || strict.size >= target / 2) strict else all
         }
 
         val soft = q.moods.isNotEmpty() || q.genres.isNotEmpty() || likeN.isNotEmpty() || q.keywords.isNotEmpty() || textZ != null

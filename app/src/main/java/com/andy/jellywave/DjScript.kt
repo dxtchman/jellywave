@@ -72,32 +72,50 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
         )
     }
 
-    /** Introduces a set: why these songs, a fact, who's coming, and the first song. */
+    /**
+     * Introduces a set, Spotify-length (about 10 seconds said): why these songs, then one fact or who's coming,
+     * then the first song. Optional parts are dropped when the line would run long.
+     */
     fun setIntro(s: Set, m: Moment, previous: Song? = null): String {
         val first = s.songs.firstOrNull() ?: return ""
-        val parts = ArrayList<String>()
-        if (previous != null && m.setsSoFar > 0 && r.nextInt(100) < 35) parts += backAnnounce(previous)
-        parts += why(s, m)
-        fact(first, m, allowBio = true)?.let { if (r.nextInt(100) < 70) parts += it }
-        lineup(s)?.let { if (r.nextInt(100) < 45) parts += it }
-        parts += firstUp(first)
-        return join(parts)
+        val why = why(s, m)
+        val extra = if (r.nextInt(100) < 70) fact(first, m, allowBio = true) else lineup(s)
+        val back = if (previous != null && m.setsSoFar > 0 && r.nextInt(100) < 25) backAnnounce(previous) else null
+        return fit(listOfNotNull(back, why, extra), firstUp(first), SET_CHARS)
     }
 
-    /** A short line between two songs in the middle of a set: what just played and something about what's next. */
+    /**
+     * The very first line of a session: hello, why this set, the first song. Written ahead of time (see
+     * Dj.prepare), so it can be long-ish and still play the moment the DJ starts.
+     */
+    fun opening(s: Set, m: Moment): String {
+        val first = s.songs.firstOrNull() ?: return greeting(m)
+        val extra = fact(first, m, allowBio = false)?.takeIf { r.nextInt(100) < 50 }
+        return fit(listOfNotNull(greeting(m), why(s, m), extra), firstUp(first), OPEN_CHARS)
+    }
+
+    /** A short line between two songs in the middle of a set: something about what's next (about 6 seconds). */
     fun between(previous: Song, next: Song, m: Moment): String? {
         val f = fact(next, m, allowBio = true) ?: return null
-        val parts = ArrayList<String>()
-        if (r.nextBoolean()) parts += backAnnounce(previous)
-        parts += f
-        parts += pick("mid-next", listOf("Here's ${song(next)}.", "This is ${song(next)}.", "Up next, ${artist(next)} with ${title(next)}.", "${song(next)}."))
-        return join(parts)
+        val back = if (r.nextInt(100) < 35) backAnnounce(previous) else null
+        val up = pick("mid-next", listOf("Here's ${song(next)}.", "This is ${song(next)}.", "Up next, ${artist(next)}.", "${song(next)}."))
+        return fit(listOfNotNull(back, f), up, MID_CHARS)
+    }
+
+    /** Keeps the parts in order while they fit in [max] characters (the last part always stays). */
+    private fun fit(optional: List<String>, last: String, max: Int): String {
+        val kept = optional.toMutableList()
+        while (kept.isNotEmpty() && join(kept + last).length > max) {
+            // Drop the least important first: a back-announce, then the fact, then the reason.
+            kept.removeAt(if (kept.size >= 3) 0 else kept.size - 1)
+        }
+        return join(kept + last)
     }
 
     /** When you tap "Switch it up". */
     fun switchUp(s: Set, m: Moment): String {
         val opener = pick("switch", listOf("Alright, switching it up.", "Not feeling it? Let's try something else.", "Okay, new direction.", "Say less. Changing lanes."))
-        return join(listOf(opener, why(s, m), firstUp(s.songs.first())))
+        return fit(listOf(opener, why(s, m)), firstUp(s.songs.first()), SET_CHARS)
     }
 
     /** When you ask the DJ for something. [understood] is what the request was taken to mean ("chill • 1990s"). */
@@ -107,13 +125,22 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
         } else {
             pick("req", listOf("You got it.", "Coming right up.", "Good call.", "On it."))
         }
-        val what = understood.split(" • ").filter { it.isNotBlank() && !it.startsWith("nothing fit") && it != "matched by sound" }.take(3)
+        val what = understood.split(" • ").filter { it.isNotBlank() && !it.startsWith("nothing fit") && it != "matched by sound" && !it.startsWith("about ") }
+            .map { it.trim('“', '”', '"') }.take(3)
         val middle = when {
             what.isNotEmpty() -> "Here's some ${listJoin(what)}."
             else -> "Here's what I picked for \"${asked.take(60)}\"."
         }
-        val l = lineup(s)
-        return join(listOfNotNull(opener, middle, l, firstUp(s.songs.first())))
+        return fit(listOf(opener, middle), firstUp(s.songs.first()), SET_CHARS)
+    }
+
+    /** The next set of a request that's still going ("more melodic EDM"). */
+    fun requestMore(understood: String, s: Set, m: Moment): String {
+        val what = understood.split(" • ").filter { it.isNotBlank() && !it.startsWith("nothing fit") && it != "matched by sound" && !it.startsWith("about ") }.take(2)
+        val more = if (what.isEmpty()) pick("req-more0", listOf("Keeping that going.", "More of what you asked for.", "Staying in that lane."))
+        else pick("req-more", listOf("More ${listJoin(what)} coming up.", "Keeping the ${listJoin(what)} going.", "Staying with ${listJoin(what)}."))
+        val extra = fact(s.songs.first(), m, allowBio = true)?.takeIf { r.nextInt(100) < 50 }
+        return fit(listOfNotNull(more, extra), firstUp(s.songs.first()), SET_CHARS)
     }
 
     // ------------------------------------------------------------------ pieces
@@ -273,6 +300,11 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
     private fun join(parts: List<String>) = parts.filter { it.isNotBlank() }.joinToString(" ") { it.trim() }.replace(Regex("\\s+"), " ").trim()
 
     companion object {
+        /** About 14 characters a second as the PC says them: ~11 s for a set, ~13 s to open, ~6 s mid-set. */
+        const val SET_CHARS = 160
+        const val OPEN_CHARS = 185
+        const val MID_CHARS = 95
+
         fun partOfDay(hour: Int) = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
 
         private val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

@@ -27,6 +27,8 @@
         android:theme="@style/Theme.Jellywave"
         android:usesCleartextTraffic="true"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- Lets `simpleperf` sample a release build over USB, to find what makes the screen stutter. -->
+        <profileable android:shell="true" />
 
         <activity
             android:name=".MainActivity"

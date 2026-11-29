@@ -278,8 +278,10 @@ private fun ThemeProgress(
  * while playing. Returns the angle and a function to turn it by hand (for scratching).
  */
 @Composable
-private fun rememberSpin(degPerSec: Float, playing: Boolean, held: Boolean = false): Float {
-    var angle by remember { mutableFloatStateOf(0f) }
+private fun rememberSpin(degPerSec: Float, playing: Boolean, held: Boolean = false): androidx.compose.runtime.FloatState {
+    // Returned as a state and read only while drawing, so the record turning redraws the record, not the screen.
+    val angleState = remember { mutableFloatStateOf(0f) }
+    var angle by angleState
     var vel by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(degPerSec, playing, held) {
         var last = 0L
@@ -296,7 +298,7 @@ private fun rememberSpin(degPerSec: Float, playing: Boolean, held: Boolean = fal
             if (!playing && abs(vel) < 0.5f) { vel = 0f; break }
         }
     }
-    return angle
+    return angleState
 }
 
 /** The lyric line being sung right now (for themes that show it small). */
@@ -606,7 +608,7 @@ private fun TurntableTheme(c: NpCtx) {
                         val r = size.minDimension / 2
                         // Platter rim with strobe dots.
                         drawCircle(Brush.sweepGradient(listOf(Color(0xFF9A9A9E), Color(0xFFDADADF), Color(0xFF8A8A8E), Color(0xFFD0D0D4), Color(0xFF9A9A9E))), r)
-                        rotate(spin + manual) {
+                        rotate(spin.floatValue + manual) {
                             for (k in 0 until 90) {
                                 val ang = k * 4f * PI.toFloat() / 180f
                                 drawCircle(Color(0xFF555559), 2.2f, Offset(center.x + cos(ang) * r * 0.965f, center.y + sin(ang) * r * 0.965f))
@@ -623,7 +625,7 @@ private fun TurntableTheme(c: NpCtx) {
                     }
                     Art(
                         c.t.art,
-                        Modifier.fillMaxSize(0.36f).rotate(spin + manual).clip(CircleShape),
+                        Modifier.fillMaxSize(0.36f).graphicsLayer { rotationZ = spin.floatValue + manual }.clip(CircleShape),
                         corner = 200.dp, size = 500, track = c.t,
                     )
                     // Light falling on the record (doesn't turn).
@@ -863,8 +865,8 @@ private fun CassetteTheme(c: NpCtx) {
                         drawCircle(Color(0xFF4A3426), maxR * leftR, lc)
                         drawCircle(Color(0xFF4A3426), maxR * rightR, rc)
                         drawLine(Color(0xFF4A3426), lc + Offset(0f, maxR * leftR), rc + Offset(0f, maxR * rightR), 3f)
-                        reel(lc, hubR, leftSpin)
-                        reel(rc, hubR, rightSpin)
+                        reel(lc, hubR, leftSpin.floatValue)
+                        reel(rc, hubR, rightSpin.floatValue)
                     }
                 }
             }

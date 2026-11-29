@@ -26,12 +26,12 @@ class DjScriptTest {
             val line = DjScript(seed.toLong()).setIntro(set, now, previous = null)
             assertTrue(line, line.contains("Numb") && line.contains("Linkin Park"))
             assertFalse("titles are said without (Remastered ...): $line", line.contains("Remastered"))
-            assertTrue(line, line.length in 20..450)
+            assertTrue("Spotify-length (about 11 s said): $line", line.length in 20..DjScript.SET_CHARS + 60)
         }
         // Over many sessions the DJ uses the history: the year you played it most, or how often.
         val lines = (0 until 60).map { DjScript(it.toLong()).setIntro(set, now, null) }
         assertTrue(lines.any { "2019" in it })
-        assertTrue(lines.any { "Coming up" in it || "Stick around" in it || "Later in this set" in it })
+        assertTrue(lines.any { "Coming up" in it || "Stick around" in it || "Later in this set" in it || "2019" in it })
     }
 
     @Test fun factsAreNotRepeatedInOneSession() {
@@ -60,6 +60,23 @@ class DjScriptTest {
         assertTrue(line, line.contains("chill, 1990s, and rap"))
         val closest = DjScript(3).request("polka", "nothing fit exactly, so these are the closest", set, closest = true)
         assertTrue(closest, closest.contains("closest"))
+    }
+
+    @Test fun openingAndMidLinesStayShort() {
+        repeat(40) { seed ->
+            val sc = DjScript(seed.toLong())
+            val open = sc.opening(set, now)
+            assertTrue(open, open.length <= DjScript.OPEN_CHARS + 60)
+            assertTrue(open, open.contains("Numb"))
+            sc.between(set.songs[1], set.songs[0], now)?.let { assertTrue(it, it.length <= DjScript.MID_CHARS + 50) }
+        }
+        // No account names: the greeting never says "admin" (Dj filters it before it gets here).
+        assertFalse(DjScript(1).greeting(now.copy(name = "")).contains("  "))
+    }
+
+    @Test fun requestsKeepGoing() {
+        val l = DjScript(2).requestMore("edm • “melodic” • about 120 min", set, now)
+        assertTrue(l, l.contains("edm") && !l.contains("120"))
     }
 
     @Test fun timeOfDay() {

@@ -93,10 +93,14 @@ class PlaybackService : MediaLibraryService() {
             .setReadTimeoutMs(30_000)
         // The PC's AI karaoke stems sit behind the Jellyfin sign-in: only those requests get the sign-in header.
         // Plex converted streams need a decision request first (this runs on the loading thread, so it can wait).
+        // At home, songs come straight from the server on the same Wi-Fi (HomeRoute); the cache key stays the
+        // normal address, so cached songs are found either way.
         val authed = androidx.media3.datasource.ResolvingDataSource.Factory(http) { spec ->
             val url = spec.uri.toString()
             PlexApi.prepareTranscode(url)
-            if (AiKaraoke.isStemsUrl(url)) spec.withAdditionalHeaders(mapOf("Authorization" to Server.authHeader())) else spec
+            val home = HomeRoute.rewrite(url)
+            val routed = if (home != url) spec.withUri(android.net.Uri.parse(home)) else spec
+            if (AiKaraoke.isStemsUrl(url)) routed.withAdditionalHeaders(mapOf("Authorization" to Server.authHeader())) else routed
         }
         // Audio is small, so buffer far ahead (up to 10 minutes or 48 MB): a song keeps playing through a dead zone.
         val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -122,6 +126,7 @@ class PlaybackService : MediaLibraryService() {
         Eq.load()
         OutputRoute.start(this)
 
+        HomeRoute.start(this)
         player = buildPlayer(this, Eq.processor, handleFocus = true)
         player.skipSilenceEnabled = Settings.skipSilence
         player.playbackParameters = PlaybackParameters(Settings.speed, Settings.pitch)
@@ -700,8 +705,13 @@ class PlaybackService : MediaLibraryService() {
         if (!PcVoice.usable() || !PcVoice.ready(line)) return false
         val speed = player.playbackParameters.speed.coerceAtLeast(0.25f)
         val left = ((dur - pos) / speed).toLong()
+        // Saved lines are read into memory a little ahead, so their length is known and they start instantly.
+        if (left < 25_000 && PcVoice.lengthMs(line) == 0L) PcVoice.prepare(line)
         val len = PcVoice.lengthMs(line).takeIf { it > 0 } ?: 8_000L
-        val lead = (len * 0.4).toLong().coerceIn(2_500L, 7_000L)
+        // Fit the line into the end of this song plus the quiet start of the next (from its waveform): a song
+        // with a long build-up takes most of the talking; one that starts straight in gets it said beforehand.
+        val intro = Dj.introMs[nextKey] ?: 0L
+        val lead = (len - intro * 0.85).toLong().coerceIn(2_500L, 9_000L)
         if (left > lead) return false
         talkedFor = instance
         Dj.intros.remove(nextKey)
@@ -709,7 +719,7 @@ class PlaybackService : MediaLibraryService() {
         val curKey = cur.mediaId
         speak(line, stillWanted = {
             val k = player.currentMediaItem?.mediaId
-            k == curKey || (k == nextKey && player.currentPosition < 20_000)
+            k == curKey || (k == nextKey && player.currentPosition < 15_000)
         })
         return true
     }
@@ -723,9 +733,11 @@ class PlaybackService : MediaLibraryService() {
         val opener = Dj.opener?.also { Dj.opener = null }
         val line = key?.let { Dj.intros.remove(it) }
         if (Settings.djVoice && key != null) {
-            // A line belongs to its song: said as it starts, or late if it was still being made, but only while that
-            // song is in its first 45 seconds.
-            val wanted = { player.currentMediaItem?.mediaId == key && player.currentPosition < 45_000 }
+            // A line belongs to its song: said as it starts, or a little late if it was still being made, but only
+            // while the song is still in its quiet start. Past that it's dropped: talking over the vocals (or a
+            // whole short track) is what a real DJ never does.
+            val window = ((Dj.introMs[key] ?: 0L) - 1_500L).coerceIn(7_000L, 20_000L)
+            val wanted = { player.currentMediaItem?.mediaId == key && player.currentPosition < window }
             when {
                 opener != null && line != null -> speak(opener, wanted) { speak(line, wanted) }
                 opener != null -> speak(opener, wanted)

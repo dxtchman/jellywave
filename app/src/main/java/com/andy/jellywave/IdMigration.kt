@@ -15,12 +15,15 @@ import java.text.Normalizer
  * on later syncs for a month.
  */
 object IdMigration {
+    private val notLetters = Regex("[^\\p{L}\\p{N}]")
     private const val KEEP_MS = 30L * 24 * 3600 * 1000
     private fun limboFile() = File(Library.app.filesDir, "id_limbo.json")
 
     /** Pure matching, for tests: old track id -> new track id. */
     fun match(gone: List<Track>, now: List<Track>): Map<String, String> {
-        fun n(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKD).lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+        // One compiled pattern and one answer per distinct string: this runs over the whole library on every sync.
+        val seen = HashMap<String, String>()
+        fun n(s: String) = seen.getOrPut(s) { Normalizer.normalize(s, Normalizer.Form.NFKD).lowercase().replace(notLetters, "") }
         fun who(t: Track) = n(t.albumArtist.ifBlank { t.artist })
         val exact = now.groupBy { "${n(it.title)}|${who(it)}|${n(it.album)}|${it.discNo}|${it.trackNo}" }
         val loose = now.groupBy { "${n(it.title)}|${n(it.artist)}" }

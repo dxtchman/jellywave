@@ -656,9 +656,11 @@ private fun VizBars(modifier: Modifier) {
 internal fun rememberPlayhead(): State<Long> {
     val s = remember { mutableLongStateOf(PlayerUi.position()) }
     LaunchedEffect(Unit) {
+        // About 30 times a second while playing: plenty for lyrics and the seek bar. Every frame (120 a second on
+        // some phones) redrew the whole Now Playing screen nonstop and made taps feel stuck.
         while (true) {
-            if (PlayerUi.isPlaying) withFrameMillis { s.longValue = PlayerUi.position() }
-            else { s.longValue = PlayerUi.position(); delay(200) }
+            if (PlayerUi.isPlaying) { s.longValue = PlayerUi.position(); delay(33) }
+            else { s.longValue = PlayerUi.position(); delay(250) }
         }
     }
     return s

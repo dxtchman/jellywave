@@ -88,8 +88,8 @@ fun ForYouTab() {
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) { PromptCard { nav.push(Route.PromptR(it)) } }
-        item(span = { GridItemSpan(maxLineSpan) }) { DjCard() }
+        // One box for the DJ and for playlists from a sentence.
+        item(span = { GridItemSpan(maxLineSpan) }) { DjCard { nav.push(Route.PromptR(it)) } }
         section("Made for you", personal) { nav.push(Route.MixR(it.id)) }
         section("Moods", moods) { nav.push(Route.MixR(it.id)) }
         section("Decades", decades) { nav.push(Route.MixR(it.id)) }
@@ -116,43 +116,6 @@ private fun LazyGridScope.section(title: String, list: List<Mix>, onOpen: (Mix) 
 private fun dayPart() = com.andy.jellywave.mix.Daylist.Part.of(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
 
 private val promptExamples = listOf("dark rainy night drive", "an hour of upbeat songs, no metal", "sad songs I haven't heard in a while", "chill 90s hip hop for studying", "songs like Avicii but heavier")
-
-/** "Describe a playlist": type a sentence, get a playlist from your library. */
-@Composable
-private fun PromptCard(onMake: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val go = { if (text.isNotBlank()) onMake(text.trim()) }
-    Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(22.dp)).background(JW.surface).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.AutoAwesome, null, tint = JW.accent)
-            Spacer(Modifier.width(8.dp))
-            Text("Make a playlist", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        }
-        Text(
-            if (com.andy.jellywave.Sound.songs > 0) "Describe it in your own words: a mood, a scene, a sound. Your PC listens to the sentence and finds songs that sound like it."
-            else "Describe it in your own words. It's made from your library, on your phone.",
-            color = JW.dim, fontSize = 13.sp,
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            text, { text = it }, Modifier.fillMaxWidth(),
-            placeholder = { Text(promptExamples[0]) }, singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { go() }),
-            trailingIcon = { IconButton(onClick = go, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Make it") } },
-        )
-        val recent = remember { com.andy.jellywave.PromptHistory.all().take(8).map { it.text } }
-        if (recent.isNotEmpty()) {
-            Text("Recent", color = JW.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                recent.forEach { ex -> AssistChip(onClick = { onMake(ex) }, label = { Text(ex, fontSize = 12.sp) }) }
-            }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            promptExamples.forEach { ex -> AssistChip(onClick = { onMake(ex) }, label = { Text(ex, fontSize = 12.sp) }) }
-        }
-    }
-}
 
 /** The playlist made from a sentence, with what was understood, a "try again" and "save as a playlist". */
 @Composable
@@ -190,8 +153,13 @@ fun PromptScreen(text: String) {
 }
 
 @Composable
-private fun DjCard() {
+private fun DjCard(onPlaylist: (String) -> Unit) {
     val brush = Brush.linearGradient(listOf(JW.accent, Color(0xFF3B1E6E), Color(0xFF0E0F14)))
+    var ask by rememberSaveable { mutableStateOf("") }
+    val playDj = { val t = ask.trim(); if (t.isNotEmpty() && !Dj.working) { PlayerUi.djRequest(t); ask = "" } }
+    val makeList = { val t = ask.trim(); if (t.isNotEmpty()) onPlaylist(t) }
+    val white = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+    val glass = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.2f), contentColor = Color.White)
     Box(
         Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(22.dp)).background(brush).padding(18.dp),
     ) {
@@ -210,50 +178,57 @@ private fun DjCard() {
             }
             Text(
                 if (Dj.active) "Now playing: ${Dj.setLabel.ifBlank { "your mix" }}"
-                else "An endless mix of your music with a voice host who knows your listening. It moves through what you've had on repeat, throwbacks, moods and new finds, and talks between songs like a real DJ.",
+                else "Your music with a host who knows your listening, talking between songs like a real DJ. Or ask for anything below.",
                 color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (Dj.active) {
-                    Button(
-                        onClick = { PlayerUi.djSwitch() },
-                        enabled = !Dj.working,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    ) { Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Switching…" else "Switch it up") }
-                    Button(
-                        onClick = { Dj.stop() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.2f), contentColor = Color.White),
-                    ) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop") }
+                    Button(onClick = { PlayerUi.djSwitch() }, enabled = !Dj.working, colors = white) {
+                        Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Switching…" else "Switch it up")
+                    }
+                    Button(onClick = { Dj.stop() }, colors = glass) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop") }
                 } else {
-                    Button(
-                        onClick = { PlayerUi.startDj() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Starting…" else "Start DJ") }
+                    Button(onClick = { PlayerUi.startDj() }, enabled = !Dj.working, colors = white) {
+                        Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Starting…" else "Start DJ")
+                    }
                 }
             }
-            // Requests, like Spotify's DJ: say what you're in the mood for and the next set is that.
-            var ask by rememberSaveable { mutableStateOf("") }
-            val send = { val t = ask.trim(); if (t.isNotEmpty() && !Dj.working) { PlayerUi.djRequest(t); ask = "" } }
-            Spacer(Modifier.height(10.dp))
+            // Ask for anything: the DJ plays it (and stays in that lane for a while), or it becomes a playlist.
+            Spacer(Modifier.height(14.dp))
             OutlinedTextField(
                 value = ask,
-                onValueChange = { ask = it.take(120) },
+                onValueChange = { ask = it.take(140) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Ask the DJ: \"something chill from the 90s\"", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) },
-                trailingIcon = {
-                    IconButton(onClick = send, enabled = ask.isNotBlank() && !Dj.working) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, "Ask the DJ", tint = Color.White)
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
+                placeholder = { Text("Ask for anything: \"two hours of melodic edm\"", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { playDj() }),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                     focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(alpha = 0.4f), cursorColor = Color.White,
                 ),
             )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = playDj, enabled = ask.isNotBlank() && !Dj.working, colors = white) {
+                    Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play with DJ")
+                }
+                Button(onClick = makeList, enabled = ask.isNotBlank(), colors = glass) {
+                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Make playlist")
+                }
+            }
+            val recent = remember { com.andy.jellywave.PromptHistory.all().map { it.text }.distinct().take(8) }
+            val chips = (recent + promptExamples).distinct().take(10)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                chips.forEach { ex ->
+                    AssistChip(
+                        onClick = { ask = ex },
+                        label = { Text(ex, fontSize = 12.sp, color = Color.White) },
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    )
+                }
+            }
         }
     }
 }

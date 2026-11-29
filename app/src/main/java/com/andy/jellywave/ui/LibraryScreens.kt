@@ -1,6 +1,8 @@
 package com.andy.jellywave.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
@@ -460,14 +462,27 @@ private fun FoldersTab(tracks: List<Track>) {
 @Composable
 private fun GenresTab(tracks: List<Track>) {
     val nav = LocalNav.current
-    val genres = remember(tracks) { Library.genres(tracks).entries.toList() }
-    if (genres.isEmpty()) {
-        EmptyState("No genres", "Your songs don't have genre tags yet.")
-        return
+    // Familiar genres (Hip-Hop & Rap, House, Trance…) instead of every raw tag: tags in real libraries are a mess
+    // ("Dance;Dance-Pop;Drum And Bass;…" as one genre). Sorted off the main thread.
+    val families by androidx.compose.runtime.produceState<List<Pair<com.andy.jellywave.mix.GenreFamilies.Family, List<Track>>>?>(null, tracks) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.andy.jellywave.Genres.byFamily(tracks) }
     }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(genres, key = { it.key }) { (name, ts) ->
-            ListRow(name, "${ts.size} songs", art = ts.firstNotNullOfOrNull { it.art }, onClick = { nav.push(Route.GenreR(name)) })
+    val list = families
+    when {
+        list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+        list.isEmpty() -> EmptyState("No genres", "Your songs don't have genre tags yet.")
+        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+            items(list.size, key = { list[it].first.id }) { i ->
+                val (g, ts) = list[i]
+                Box(
+                    Modifier.padding(6.dp).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(Color(g.c1), Color(g.c2))))
+                        .clickable { nav.push(Route.GenreR(g.id)) }.padding(12.dp),
+                ) {
+                    Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.align(Alignment.TopStart))
+                    Text("${ts.size} songs", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart))
+                }
+            }
         }
     }
 }
@@ -730,8 +745,36 @@ fun FolderScreen(path: String) {
 
 @Composable
 fun GenreScreen(name: String) {
-    val tracks by remember(name) { derivedStateOf { Library.visible().filter { it.genre.trim().equals(name, true) }.sortedBy { it.title.lowercase() } } }
-    TrackListScreen(name, null, tracks)
+    val family = com.andy.jellywave.mix.GenreFamilies.family(name)
+    if (family == null) {
+        // An old link to a raw tag.
+        val tracks by remember(name) { derivedStateOf { Library.visible().filter { com.andy.jellywave.Genres.hasTag(it, name) }.sortedBy { it.title.lowercase() } } }
+        TrackListScreen(name, null, tracks)
+        return
+    }
+    val all = Library.visible()
+    val data by androidx.compose.runtime.produceState<Pair<List<Track>, List<Pair<String, Int>>>?>(null, name, all) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fam = com.andy.jellywave.Genres.of(all)
+            val ts = all.filter { family.id in fam[it.key].orEmpty() }.sortedWith(compareBy({ it.artistOrAlbumArtist.lowercase() }, { it.album.lowercase() }, { it.trackNo }))
+            ts to com.andy.jellywave.Genres.subGenres(family.id, ts)
+        }
+    }
+    var sub by rememberSaveable(name) { mutableStateOf<String?>(null) }
+    val (ts, subs) = data ?: (emptyList<Track>() to emptyList())
+    val shown = remember(ts, sub) { sub?.let { s -> ts.filter { com.andy.jellywave.Genres.hasTag(it, s) } } ?: ts }
+    Column(Modifier.fillMaxSize()) {
+        if (subs.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                subs.forEach { (tag, n) ->
+                    FilterChip(selected = sub == tag, onClick = { sub = if (sub == tag) null else tag }, label = { Text("$tag  $n", fontSize = 12.sp) })
+                }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            TrackListScreen(family.name, if (data == null) "Sorting…" else "${shown.size} songs", shown, loading = data == null)
+        }
+    }
 }
 
 @Composable

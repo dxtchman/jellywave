@@ -15,18 +15,22 @@ import java.util.TimeZone
 
 /** Connects the shared Daylist and sentence playlists (shared/common SmartMix.kt) to the Android library. */
 object SmartMixes {
-    private fun genresOf(t: Track) = t.genres.ifEmpty { t.genre }.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+    /** A song's own tags (split properly, ";" lists too) plus the familiar genres it was filed under (Genres). */
+    private fun genresOf(t: Track, families: Map<String, Set<String>>) =
+        com.andy.jellywave.mix.GenreFamilies.splitTags(t.genres.ifEmpty { t.genre }).let { tags -> if (tags.size > 6) emptyList() else tags } +
+            families[t.key].orEmpty()
 
     /** The library as the shared playlist makers see it, with plays, favorites and measurements. */
     fun songs(tracks: List<Track>, history: List<PlayLog.Play>): List<MixSong> {
         val last = HashMap<String, Long>()
         history.forEach { p -> if (p.at > (last[p.key] ?: 0L)) last[p.key] = p.at }
         val counts = Library.playCounts
+        val families = Genres.of(tracks)
         return tracks.map { t ->
             val f = Analysis.get(t.key)
             MixSong(
                 key = t.key, title = t.title, artist = t.artist, albumArtist = t.albumArtist, album = t.album,
-                genres = genresOf(t), year = t.year, durationMs = t.durationMs, addedAt = t.addedAt,
+                genres = genresOf(t, families), year = t.year, durationMs = t.durationMs, addedAt = t.addedAt,
                 bpm = f?.bpm ?: 0, energy = f?.energy ?: -1f,
                 plays = counts[t.key] ?: 0, favorite = Library.isFavorite(t), lastPlayedAt = last[t.key] ?: 0L,
             )
@@ -59,7 +63,8 @@ object SmartMixes {
      */
     fun prompt(text: String, seed: Int): Pair<PromptMix.Query, List<Track>> {
         val tracks = Library.visible()
-        val genres = tracks.flatMap { genresOf(it) }.toSet()
+        val families = Genres.of(tracks)
+        val genres = tracks.flatMap { genresOf(it, families) }.toSet()
         val artists = tracks.flatMap { listOf(it.artistOrAlbumArtist) + it.artist.split(", ") }.toSet()
         val q = PromptMix.parse(text, genres, artists)
         val sound = Sound.map?.let { m ->

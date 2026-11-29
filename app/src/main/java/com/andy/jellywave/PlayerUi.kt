@@ -197,8 +197,13 @@ object PlayerUi {
         com.andy.jellywave.ui.UiState.scope.launch {
             Dj.working = true
             val tracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Dj.begin(request) }.getOrDefault(emptyList()) }
+            if (tracks.isEmpty()) { Dj.working = false; return@launch Library.toast("Add some music first, then the DJ can play it") }
+            // The opening line is normally already on the phone (prepared in the background); if it's still being
+            // made, give it a moment so the DJ talks from the first second.
+            val line = Dj.intros[tracks[0].key]
+            val until = System.currentTimeMillis() + 3_000
+            while (line != null && Settings.djVoice && PcVoice.usable() && !PcVoice.ready(line) && System.currentTimeMillis() < until) kotlinx.coroutines.delay(150)
             Dj.working = false
-            if (tracks.isEmpty()) return@launch Library.toast("Add some music first, then the DJ can play it")
             play(tracks, 0, shuffled = false, dj = true)
         }
     }
@@ -228,7 +233,7 @@ object PlayerUi {
                 return@launch Library.toast("The DJ couldn't find songs for that. Try saying it another way.")
             }
             val line = Dj.intros[set[0].key]
-            val waitUntil = System.currentTimeMillis() + 15_000
+            val waitUntil = System.currentTimeMillis() + 10_000
             while (line != null && Settings.djVoice && PcVoice.usable() && !PcVoice.ready(line) && System.currentTimeMillis() < waitUntil) {
                 kotlinx.coroutines.delay(250)
             }
