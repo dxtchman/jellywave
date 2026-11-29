@@ -118,7 +118,8 @@ class PlexApi(private val ns: String) : MediaServer {
     }
 
     override suspend fun createPlaylist(name: String, itemIds: List<String>) = withContext(Dispatchers.IO) {
-        send("POST", "/playlists?type=audio&smart=0&title=${urlEnc(name)}" + if (itemIds.isEmpty()) "" else "&uri=${itemsUri(itemIds)}")
+        if (itemIds.isEmpty()) throw IOException("Plex playlists need at least one song")
+        send("POST", "/playlists?type=audio&smart=0&title=${urlEnc(name)}&uri=${itemsUri(itemIds)}")
     }
 
     private fun rate(ratingKey: String, favorite: Boolean) =
@@ -222,10 +223,11 @@ class PlexApi(private val ns: String) : MediaServer {
 
     private fun transcode(t: Track, kbps: Int): String {
         val id = raw(t.id)
-        return "${base()}/music/:/transcode/universal/start.mp3?path=${urlEnc("/library/metadata/$id")}" +
+        // Each song and quality gets its own session, so pre-loading the next song doesn't stop the one playing.
+        val session = "jw-$id-$kbps"
+        return "${base()}$TRANSCODE_START?path=${urlEnc("/library/metadata/$id")}" +
             "&mediaIndex=0&partIndex=0&protocol=http&directPlay=0&directStream=0&hasMDE=1" +
-            "&musicBitrate=$kbps&maxAudioBitrate=$kbps&audioBitrate=$kbps&session=jw-$id-$kbps" +
-            "&X-Plex-Client-Profile-Extra=${urlEnc("add-transcode-target(type=musicProfile&context=streaming&protocol=http&container=mp3&audioCodec=mp3)")}" +
+            "&musicBitrate=$kbps&maxAudioBitrate=$kbps&session=$session&X-Plex-Session-Identifier=$session" +
             "&X-Plex-Product=Jellywave&X-Plex-Platform=Android&X-Plex-Client-Identifier=${urlEnc(Settings.deviceId)}&X-Plex-Token=${token()}"
     }
 
@@ -259,6 +261,22 @@ class PlexApi(private val ns: String) : MediaServer {
         private const val PAGE = 1000
         private const val FAV_RATING = 8.0
         private const val PLEX_TV = "https://plex.tv/api/v2"
+        private const val TRANSCODE_START = "/music/:/transcode/universal/start.mp3"
+
+        fun isTranscode(url: String) = url.contains(TRANSCODE_START)
+
+        /**
+         * Plex only converts a song for a session it has first been asked to decide about (otherwise it answers
+         * 400), so this asks, with the same parameters, before the converted stream is fetched. Blocking.
+         */
+        fun prepareTranscode(url: String) {
+            if (!isTranscode(url)) return
+            runCatching {
+                val req = Request.Builder().url(url.replace(TRANSCODE_START, "/music/:/transcode/universal/decision"))
+                    .header("Accept", "application/json").build()
+                Server.http.newCall(req).execute().close()
+            }
+        }
 
         fun headers(token: String?): Map<String, String> = buildMap {
             put("Accept", "application/json")

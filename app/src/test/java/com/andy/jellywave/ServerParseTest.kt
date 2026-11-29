@@ -59,6 +59,12 @@ class ServerParseTest {
         assertNull(JellyfinApi.lyricsToLrc(JSONObject("{}")))
     }
 
+    @Test fun embyLyricsBecomeLrc() {
+        // As Emby's subtitle stream sends it (Stream.js).
+        val o = JSONObject("""{"TrackEvents":[{"Text":"First line","StartPositionTicks":10000000,"EndPositionTicks":50000000},{"Text":"Second line","StartPositionTicks":50000000}]}""")
+        assertEquals("[00:01.00]First line\n[00:05.00]Second line\n", JellyfinApi.embyEventsToLrc(o))
+    }
+
     private val plexTrack = JSONObject(
         """{"ratingKey":"123","key":"/library/metadata/123","parentRatingKey":"122","grandparentRatingKey":"121","type":"track",
            "title":"Song","grandparentTitle":"Band","parentTitle":"Record","originalTitle":"Band feat. Guest","index":4,"parentIndex":1,

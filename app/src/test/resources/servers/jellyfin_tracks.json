@@ -1,0 +1,189 @@
+{
+    "Items": [
+        {
+            "Name": "Song 1",
+            "ServerId": "7d0d6b3f1bb0472b94aac742a2a32bce",
+            "Id": "75aa1ae4dcf0d677fd5d92479e3af2b6",
+            "DateCreated": "2026-11-29T01:31:23.0076584Z",
+            "HasLyrics": true,
+            "Container": "flac",
+            "PremiereDate": "2001-01-01T00:00:00.0000000Z",
+            "ChannelId": null,
+            "Genres": [
+                "Rock"
+            ],
+            "RunTimeTicks": 200000000,
+            "ProductionYear": 2001,
+            "IndexNumber": 1,
+            "IsFolder": false,
+            "ParentId": "e2871a0c53bc17c0a609497a73e22c3d",
+            "Type": "Audio",
+            "GenreItems": [
+                {
+                    "Name": "Rock",
+                    "Id": "56fb6975193af0b35d4dc8edf77a419d"
+                }
+            ],
+            "UserData": {
+                "PlaybackPositionTicks": 0,
+                "PlayCount": 0,
+                "IsFavorite": false,
+                "Played": false,
+                "Key": "Test Band-First Record-0001Song 1",
+                "ItemId": "75aa1ae4dcf0d677fd5d92479e3af2b6"
+            },
+            "Artists": [
+                "Test Band"
+            ],
+            "ArtistItems": [
+                {
+                    "Name": "Test Band",
+                    "Id": "9765398862d91dc3c8c951a2cbef4311"
+                }
+            ],
+            "Album": "First Record",
+            "AlbumId": "e2871a0c53bc17c0a609497a73e22c3d",
+            "AlbumPrimaryImageTag": "64a1e90de62974bed1e6042d52f23d79",
+            "AlbumArtist": "Test Band",
+            "AlbumArtists": [
+                {
+                    "Name": "Test Band",
+                    "Id": "9765398862d91dc3c8c951a2cbef4311"
+                }
+            ],
+            "ImageTags": {},
+            "BackdropImageTags": [],
+            "ImageBlurHashes": {
+                "Primary": {
+                    "64a1e90de62974bed1e6042d52f23d79": "ehLETjbg#BT~t0t7RYOrTAX6jFH;r=H^aLofa^r?aPjZkCrGOro]jY"
+                }
+            },
+            "LocationType": "FileSystem",
+            "MediaType": "Audio"
+        },
+        {
+            "Name": "Song 2",
+            "ServerId": "7d0d6b3f1bb0472b94aac742a2a32bce",
+            "Id": "5b6f019351e104b97a941aea1125fdcd",
+            "DateCreated": "2026-11-29T01:31:23.1206589Z",
+            "HasLyrics": false,
+            "Container": "flac",
+            "PremiereDate": "2001-01-01T00:00:00.0000000Z",
+            "ChannelId": null,
+            "Genres": [
+                "Rock"
+            ],
+            "RunTimeTicks": 200000000,
+            "ProductionYear": 2001,
+            "IndexNumber": 2,
+            "IsFolder": false,
+            "ParentId": "e2871a0c53bc17c0a609497a73e22c3d",
+            "Type": "Audio",
+            "GenreItems": [
+                {
+                    "Name": "Rock",
+                    "Id": "56fb6975193af0b35d4dc8edf77a419d"
+                }
+            ],
+            "UserData": {
+                "PlaybackPositionTicks": 0,
+                "PlayCount": 0,
+                "IsFavorite": false,
+                "Played": false,
+                "Key": "Test Band-First Record-0002Song 2",
+                "ItemId": "5b6f019351e104b97a941aea1125fdcd"
+            },
+            "Artists": [
+                "Test Band"
+            ],
+            "ArtistItems": [
+                {
+                    "Name": "Test Band",
+                    "Id": "9765398862d91dc3c8c951a2cbef4311"
+                }
+            ],
+            "Album": "First Record",
+            "AlbumId": "e2871a0c53bc17c0a609497a73e22c3d",
+            "AlbumPrimaryImageTag": "64a1e90de62974bed1e6042d52f23d79",
+            "AlbumArtist": "Test Band",
+            "AlbumArtists": [
+                {
+                    "Name": "Test Band",
+                    "Id": "9765398862d91dc3c8c951a2cbef4311"
+                }
+            ],
+            "ImageTags": {},
+            "BackdropImageTags": [],
+            "ImageBlurHashes": {
+                "Primary": {
+                    "64a1e90de62974bed1e6042d52f23d79": "ehLETjbg#BT~t0t7RYOrTAX6jFH;r=H^aLofa^r?aPjZkCrGOro]jY"
+                }
+            },
+            "LocationType": "FileSystem",
+            "MediaType": "Audio"
+        },
+        {
+            "Name": "Song 3",
+            "ServerId": "7d0d6b3f1bb0472b94aac742a2a32bce",
+            "Id": "ff70a011d874a658d6177a37a8f944f8",
+            "DateCreated": "2026-11-29T01:31:23.2266595Z",
+            "HasLyrics": false,
+            "Container": "flac",
+            "PremiereDate": "2001-01-01T00:00:00.0000000Z",
+            "ChannelId": null,
+            "Genres": [
+                "Rock"
+            ],
+            "RunTimeTicks": 200000000,
+            "ProductionYear": 2001,
+            "IndexNumber": 3,
+            "IsFolder": false,
+            "ParentId": "e2871a0c53bc17c0a609497a73e22c3d",
+            "Type": "Audio",
+            "GenreItems": [
+                {
+                    "Name": "Rock",
+                    "Id": "56fb6975193af0b35d4dc8edf77a419d"
+                }
+            ],
+            "UserData": {
+                "PlaybackPositionTicks": 0,
+                "PlayCount": 0,
+                "IsFavorite": false,
+                "Played": false,
+                "Key": "Test Band-First Record-0003Song 3",
+                "ItemId": "ff70a011d874a658d6177a37a8f944f8"
+            },
+            "Artists": [
+                "Test Band"
+            ],
+            "ArtistItems": [
+                {
+                    "Name": "Test Band",
+                    "Id": "9765398862d91dc3c8c951a2cbef4311"
+                }
+            ],
+            "Album": "First Record",
+            "AlbumId": "e2871a0c53bc17c0a609497a73e22c3d",
+            "AlbumPrimaryImageTag": "64a1e90de62974bed1e6042d52f23d79",
+            "AlbumArtist": "Test Band",
+            "AlbumArtists": [
+                {
+                    "Name": "Test Band",
+                    "Id": "9765398862d91dc3c8c951a2cbef4311"
+                }
+            ],
+            "ImageTags": {},
+            "BackdropImageTags": [],
+            "ImageBlurHashes": {
+                "Primary": {
+                    "64a1e90de62974bed1e6042d52f23d79": "ehLETjbg#BT~t0t7RYOrTAX6jFH;r=H^aLofa^r?aPjZkCrGOro]jY"
+                }
+            },
+            "LocationType": "FileSystem",
+            "MediaType": "Audio"
+        }
+    ],
+    "TotalRecordCount": 3,
+    "StartIndex": 0
+}

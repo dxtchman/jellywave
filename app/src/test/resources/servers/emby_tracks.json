@@ -1,0 +1,155 @@
+{
+    "Items": [
+        {
+            "Name": "Song 1",
+            "ServerId": "d4d5fef725864cc9aefb02a59a38a252",
+            "Id": "9",
+            "DateCreated": "2026-11-29T01:31:23.0000000Z",
+            "Container": "flac",
+            "Genres": [
+                "Rock"
+            ],
+            "RunTimeTicks": 200000000,
+            "ProductionYear": 2001,
+            "IndexNumber": 1,
+            "IsFolder": false,
+            "ParentId": "6",
+            "Type": "Audio",
+            "GenreItems": [
+                {
+                    "Name": "Rock",
+                    "Id": 12
+                }
+            ],
+            "UserData": {
+                "PlaybackPositionTicks": 0,
+                "PlayCount": 0,
+                "IsFavorite": true,
+                "Played": true
+            },
+            "Artists": [
+                "Test Band"
+            ],
+            "ArtistItems": [
+                {
+                    "Name": "Test Band",
+                    "Id": "10"
+                }
+            ],
+            "Composers": [],
+            "Album": "First Record",
+            "AlbumId": "11",
+            "AlbumArtist": "Test Band",
+            "AlbumArtists": [
+                {
+                    "Name": "Test Band",
+                    "Id": "10"
+                }
+            ],
+            "ImageTags": {},
+            "BackdropImageTags": [],
+            "MediaType": "Audio"
+        },
+        {
+            "Name": "Song 2",
+            "ServerId": "d4d5fef725864cc9aefb02a59a38a252",
+            "Id": "8",
+            "DateCreated": "2026-11-29T01:31:23.0000000Z",
+            "Container": "flac",
+            "Genres": [
+                "Rock"
+            ],
+            "RunTimeTicks": 200000000,
+            "ProductionYear": 2001,
+            "IndexNumber": 2,
+            "IsFolder": false,
+            "ParentId": "6",
+            "Type": "Audio",
+            "GenreItems": [
+                {
+                    "Name": "Rock",
+                    "Id": 12
+                }
+            ],
+            "UserData": {
+                "PlaybackPositionTicks": 0,
+                "PlayCount": 0,
+                "IsFavorite": false,
+                "Played": true
+            },
+            "Artists": [
+                "Test Band"
+            ],
+            "ArtistItems": [
+                {
+                    "Name": "Test Band",
+                    "Id": "10"
+                }
+            ],
+            "Composers": [],
+            "Album": "First Record",
+            "AlbumId": "11",
+            "AlbumArtist": "Test Band",
+            "AlbumArtists": [
+                {
+                    "Name": "Test Band",
+                    "Id": "10"
+                }
+            ],
+            "ImageTags": {},
+            "BackdropImageTags": [],
+            "MediaType": "Audio"
+        },
+        {
+            "Name": "Song 3",
+            "ServerId": "d4d5fef725864cc9aefb02a59a38a252",
+            "Id": "7",
+            "DateCreated": "2026-11-29T01:31:23.0000000Z",
+            "Container": "flac",
+            "Genres": [
+                "Rock"
+            ],
+            "RunTimeTicks": 200000000,
+            "ProductionYear": 2001,
+            "IndexNumber": 3,
+            "IsFolder": false,
+            "ParentId": "6",
+            "Type": "Audio",
+            "GenreItems": [
+                {
+                    "Name": "Rock",
+                    "Id": 12
+                }
+            ],
+            "UserData": {
+                "PlaybackPositionTicks": 0,
+                "PlayCount": 0,
+                "IsFavorite": false,
+                "Played": false
+            },
+            "Artists": [
+                "Test Band"
+            ],
+            "ArtistItems": [
+                {
+                    "Name": "Test Band",
+                    "Id": "10"
+                }
+            ],
+            "Composers": [],
+            "Album": "First Record",
+            "AlbumId": "11",
+            "AlbumArtist": "Test Band",
+            "AlbumArtists": [
+                {
+                    "Name": "Test Band",
+                    "Id": "10"
+                }
+            ],
+            "ImageTags": {},
+            "BackdropImageTags": [],
+            "MediaType": "Audio"
+        }
+    ],
+    "TotalRecordCount": 3
+}

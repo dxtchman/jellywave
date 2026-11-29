@@ -1,0 +1,61 @@
+{
+    "MediaContainer": {
+        "size": 1,
+        "allowSync": true,
+        "art": "/:/resources/artist-fanart.jpg",
+        "identifier": "com.plexapp.plugins.library",
+        "librarySectionID": 1,
+        "librarySectionTitle": "Music",
+        "librarySectionUUID": "bcac623a-4e6b-45aa-9c89-127921c9323d",
+        "mediaTagPrefix": "/system/bundle/media/flags/",
+        "mediaTagVersion": 1792751798,
+        "nocache": true,
+        "thumb": "/:/resources/artist.png",
+        "title1": "Music",
+        "title2": "All Artists",
+        "viewGroup": "artist",
+        "viewMode": 65592,
+        "Metadata": [
+            {
+                "ratingKey": "2",
+                "key": "/library/metadata/2/children",
+                "parentRatingKey": "1",
+                "guid": "local://2",
+                "parentGuid": "local://1",
+                "type": "album",
+                "title": "First Record",
+                "parentKey": "/library/metadata/1",
+                "parentTitle": "Test Band",
+                "summary": "",
+                "index": 1,
+                "userRating": 10.0,
+                "viewCount": 1,
+                "lastViewedAt": 1795916404,
+                "lastRatedAt": 1795916404,
+                "year": 2001,
+                "thumb": "/library/metadata/2/thumb/1795916418",
+                "originallyAvailableAt": "2001-01-01",
+                "addedAt": 1795916249,
+                "updatedAt": 1795916418,
+                "Image": [
+                    {
+                        "alt": "First Record",
+                        "type": "coverPoster",
+                        "url": "/library/metadata/2/thumb/1795916418"
+                    }
+                ],
+                "UltraBlurColors": {
+                    "topLeft": "010193",
+                    "topRight": "03030f",
+                    "bottomRight": "3715fa",
+                    "bottomLeft": "af1201"
+                },
+                "Genre": [
+                    {
+                        "tag": "Rock"
+                    }
+                ]
+            }
+        ]
+    }
+}

@@ -1,0 +1,170 @@
+{
+    "MediaContainer": {
+        "size": 3,
+        "allowSync": true,
+        "art": "/:/resources/artist-fanart.jpg",
+        "identifier": "com.plexapp.plugins.library",
+        "librarySectionID": 1,
+        "librarySectionTitle": "Music",
+        "librarySectionUUID": "bcac623a-4e6b-45aa-9c89-127921c9323d",
+        "mediaTagPrefix": "/system/bundle/media/flags/",
+        "mediaTagVersion": 1792751798,
+        "nocache": true,
+        "thumb": "/:/resources/artist.png",
+        "title1": "Music",
+        "title2": "All Artists",
+        "viewGroup": "artist",
+        "viewMode": 65592,
+        "Metadata": [
+            {
+                "ratingKey": "3",
+                "key": "/library/metadata/3",
+                "parentRatingKey": "2",
+                "grandparentRatingKey": "1",
+                "guid": "local://3",
+                "parentGuid": "local://2",
+                "grandparentGuid": "local://1",
+                "type": "track",
+                "title": "Song 1",
+                "grandparentKey": "/library/metadata/1",
+                "parentKey": "/library/metadata/2",
+                "grandparentTitle": "Test Band",
+                "parentTitle": "First Record",
+                "summary": "",
+                "index": 1,
+                "parentIndex": 1,
+                "parentYear": 2001,
+                "thumb": "/library/metadata/2/thumb/1795916418",
+                "parentThumb": "/library/metadata/2/thumb/1795916418",
+                "duration": 20000,
+                "addedAt": 1795915883,
+                "Media": [
+                    {
+                        "id": 1,
+                        "duration": 20000,
+                        "audioChannels": 2,
+                        "audioCodec": "flac",
+                        "container": "flac",
+                        "Part": [
+                            {
+                                "id": 1,
+                                "key": "/library/parts/1/1795915883/file.flac",
+                                "duration": 20000,
+                                "file": "/music/Test Band/First Record/01 Song 1.flac",
+                                "size": 256283,
+                                "container": "flac"
+                            }
+                        ]
+                    }
+                ],
+                "Image": [
+                    {
+                        "alt": "Song 1",
+                        "type": "coverPoster",
+                        "url": "/library/metadata/2/thumb/1795916418"
+                    }
+                ]
+            },
+            {
+                "ratingKey": "4",
+                "key": "/library/metadata/4",
+                "parentRatingKey": "2",
+                "grandparentRatingKey": "1",
+                "guid": "local://4",
+                "parentGuid": "local://2",
+                "grandparentGuid": "local://1",
+                "type": "track",
+                "title": "Song 2",
+                "grandparentKey": "/library/metadata/1",
+                "parentKey": "/library/metadata/2",
+                "grandparentTitle": "Test Band",
+                "parentTitle": "First Record",
+                "summary": "",
+                "index": 2,
+                "parentIndex": 1,
+                "viewCount": 1,
+                "lastViewedAt": 1795916404,
+                "parentYear": 2001,
+                "thumb": "/library/metadata/2/thumb/1795916418",
+                "parentThumb": "/library/metadata/2/thumb/1795916418",
+                "duration": 20000,
+                "addedAt": 1795915883,
+                "Media": [
+                    {
+                        "id": 2,
+                        "duration": 20000,
+                        "audioChannels": 2,
+                        "audioCodec": "flac",
+                        "container": "flac",
+                        "Part": [
+                            {
+                                "id": 2,
+                                "key": "/library/parts/2/1795915883/file.flac",
+                                "duration": 20000,
+                                "file": "/music/Test Band/First Record/02 Song 2.flac",
+                                "size": 256794,
+                                "container": "flac"
+                            }
+                        ]
+                    }
+                ],
+                "Image": [
+                    {
+                        "alt": "Song 2",
+                        "type": "coverPoster",
+                        "url": "/library/metadata/2/thumb/1795916418"
+                    }
+                ]
+            },
+            {
+                "ratingKey": "5",
+                "key": "/library/metadata/5",
+                "parentRatingKey": "2",
+                "grandparentRatingKey": "1",
+                "guid": "local://5",
+                "parentGuid": "local://2",
+                "grandparentGuid": "local://1",
+                "type": "track",
+                "title": "Song 3",
+                "grandparentKey": "/library/metadata/1",
+                "parentKey": "/library/metadata/2",
+                "grandparentTitle": "Test Band",
+                "parentTitle": "First Record",
+                "summary": "",
+                "index": 3,
+                "parentIndex": 1,
+                "parentYear": 2001,
+                "thumb": "/library/metadata/2/thumb/1795916418",
+                "parentThumb": "/library/metadata/2/thumb/1795916418",
+                "duration": 20000,
+                "addedAt": 1795915883,
+                "Media": [
+                    {
+                        "id": 3,
+                        "duration": 20000,
+                        "audioChannels": 2,
+                        "audioCodec": "flac",
+                        "container": "flac",
+                        "Part": [
+                            {
+                                "id": 3,
+                                "key": "/library/parts/3/1795915883/file.flac",
+                                "duration": 20000,
+                                "file": "/music/Test Band/First Record/03 Song 3.flac",
+                                "size": 259076,
+                                "container": "flac"
+                            }
+                        ]
+                    }
+                ],
+                "Image": [
+                    {
+                        "alt": "Song 3",
+                        "type": "coverPoster",
+                        "url": "/library/metadata/2/thumb/1795916418"
+                    }
+                ]
+            }
+        ]
+    }
+}

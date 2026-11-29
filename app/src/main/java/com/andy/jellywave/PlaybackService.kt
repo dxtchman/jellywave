@@ -92,8 +92,11 @@ class PlaybackService : MediaLibraryService() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
         // The PC's AI karaoke stems sit behind the Jellyfin sign-in: only those requests get the sign-in header.
+        // Plex converted streams need a decision request first (this runs on the loading thread, so it can wait).
         val authed = androidx.media3.datasource.ResolvingDataSource.Factory(http) { spec ->
-            if (AiKaraoke.isStemsUrl(spec.uri.toString())) spec.withAdditionalHeaders(mapOf("Authorization" to Server.authHeader())) else spec
+            val url = spec.uri.toString()
+            PlexApi.prepareTranscode(url)
+            if (AiKaraoke.isStemsUrl(url)) spec.withAdditionalHeaders(mapOf("Authorization" to Server.authHeader())) else spec
         }
         // Audio is small, so buffer far ahead (up to 10 minutes or 48 MB): a song keeps playing through a dead zone.
         val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()

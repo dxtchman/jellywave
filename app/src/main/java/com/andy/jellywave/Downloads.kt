@@ -219,8 +219,10 @@ object Downloads {
         // Originals can carry on from where a broken download stopped; converted ones start over.
         var have = if (q == 0 && part.exists()) part.length() else 0L
         if (have == 0L) part.delete()
+        val url = if (q > 0) Server.api.transcodeDownloadUrl(t, q) else Server.api.downloadUrl(t)
+        PlexApi.prepareTranscode(url)
         val req = Request.Builder()
-            .url(if (q > 0) Server.api.transcodeDownloadUrl(t, q) else Server.api.downloadUrl(t))
+            .url(url)
             .apply { if (have > 0) header("Range", "bytes=$have-") }
             .build()
         Server.http.newCall(req).execute().use { r ->

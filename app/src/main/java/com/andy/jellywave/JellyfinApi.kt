@@ -29,6 +29,9 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     override val transcodeExt: String = if (emby) "mp3" else "opus"
     override val hasRemoteDevices: Boolean get() = true
 
+    /** Emby leaves out the file format and year unless asked. */
+    private val fields = if (emby) "$TRACK_FIELDS,Container,ProductionYear" else TRACK_FIELDS
+
     private fun base() = apiBase(kind, Settings.server)
     private fun uid() = Settings.userId
     private fun key() = keyParam(kind)
@@ -71,7 +74,7 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         var start = 0
         while (true) {
             val o = getObj(
-                "/Users/${uid()}/Items?IncludeItemTypes=Audio&Recursive=true&Fields=$TRACK_FIELDS" +
+                "/Users/${uid()}/Items?IncludeItemTypes=Audio&Recursive=true&Fields=$fields" +
                     "&EnableUserData=true&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=1000"
             )
             val items = o.optJSONArray("Items") ?: JSONArray()
@@ -105,11 +108,11 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     }
 
     override suspend fun playlistTracks(id: String): List<Track> = withContext(Dispatchers.IO) {
-        tracks(getObj("/Playlists/${raw(id)}/Items?UserId=${uid()}&Fields=$TRACK_FIELDS"))
+        tracks(getObj("/Playlists/${raw(id)}/Items?UserId=${uid()}&Fields=$fields"))
     }
 
     override suspend fun playlistEntries(id: String): List<Pair<Track, String>> = withContext(Dispatchers.IO) {
-        val o = getObj("/Playlists/${raw(id)}/Items?UserId=${uid()}&Fields=$TRACK_FIELDS")
+        val o = getObj("/Playlists/${raw(id)}/Items?UserId=${uid()}&Fields=$fields")
         val items = o.optJSONArray("Items") ?: JSONArray()
         (0 until items.length()).map { items.getJSONObject(it) }.map { parseTrack(it, kind, ns) to it.str("PlaylistItemId") }
     }
@@ -217,12 +220,12 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     }
 
     override suspend fun audiobooks(): List<Track> = withContext(Dispatchers.IO) {
-        tracks(getObj("/Users/${uid()}/Items?IncludeItemTypes=AudioBook&Recursive=true&Fields=$TRACK_FIELDS&SortBy=SortName&Limit=3000"))
+        tracks(getObj("/Users/${uid()}/Items?IncludeItemTypes=AudioBook&Recursive=true&Fields=$fields&SortBy=SortName&Limit=3000"))
             .map { it.copy(genre = "Audiobook") }
     }
 
     override suspend fun instantMix(itemId: String): List<Track> = withContext(Dispatchers.IO) {
-        tracks(getObj("/Items/${raw(itemId)}/InstantMix?UserId=${uid()}&Limit=100&Fields=$TRACK_FIELDS"))
+        tracks(getObj("/Items/${raw(itemId)}/InstantMix?UserId=${uid()}&Limit=100&Fields=$fields"))
     }
 
     override suspend fun setFavorite(itemId: String, favorite: Boolean) = withContext(Dispatchers.IO) {
@@ -239,14 +242,16 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         lyricsToLrc(JSONObject(text))
     }
 
-    /** Emby keeps lyrics files as subtitle streams of the song. */
+    /**
+     * Emby keeps lyrics files as subtitle streams of the song. Asked for as JSON (it can't send .lrc back), they
+     * come with each line's start time.
+     */
     private fun embyLyrics(id: String): String? = runCatching {
         val o = getObj("/Users/${uid()}/Items/$id")
         val src = o.optJSONArray("MediaSources")?.optJSONObject(0) ?: return null
         val streams = src.optJSONArray("MediaStreams") ?: return null
         val sub = (0 until streams.length()).map { streams.getJSONObject(it) }.firstOrNull { it.str("Type") == "Subtitle" } ?: return null
-        val fmt = sub.str("Codec").ifBlank { "lrc" }.let { if (it == "lrc" || it == "txt") it else "lrc" }
-        getJson("/Videos/$id/${src.str("Id")}/Subtitles/${sub.optInt("Index")}/Stream.$fmt").ifBlank { null }
+        embyEventsToLrc(JSONObject(getJson("/Videos/$id/${src.str("Id")}/Subtitles/${sub.optInt("Index")}/Stream.js").trimStart('\uFEFF')))
     }.getOrNull()
 
     // ---------- URLs ----------
@@ -282,7 +287,12 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     override fun originalUrl(t: Track) = "${base()}/Audio/${raw(t.id)}/stream?static=true&${key()}=${Settings.token}"
 
     override fun transcodeDownloadUrl(t: Track, kbps: Int) =
-        "${base()}/Audio/${raw(t.id)}/stream.$transcodeExt?static=false&audioCodec=$transcodeExt&audioBitRate=${kbps * 1000}&maxStreamingBitrate=${kbps * 1000}&${common()}"
+        if (emby) {
+            // Emby refuses a converted file stream that names a DeviceId without a play session.
+            "${base()}/Audio/${raw(t.id)}/stream.mp3?AudioCodec=mp3&AudioBitRate=${kbps * 1000}&api_key=${Settings.token}"
+        } else {
+            "${base()}/Audio/${raw(t.id)}/stream.$transcodeExt?static=false&audioCodec=$transcodeExt&audioBitRate=${kbps * 1000}&maxStreamingBitrate=${kbps * 1000}&${common()}"
+        }
 
     override fun downloadUrl(t: Track) = "${base()}/Items/${raw(t.id)}/Download?${key()}=${Settings.token}"
 
@@ -294,6 +304,10 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         .put("IsPaused", paused)
         .put("CanSeek", true)
         .put("PlayMethod", if (Server.streamQuality() > 0) "Transcode" else "DirectStream")
+        .apply { if (emby) put("PlaySessionId", session(itemId)) }
+
+    /** Emby turns play reports down without a play session id. */
+    private fun session(itemId: String) = "jw-${Settings.deviceId.take(8)}-${raw(itemId)}"
 
     private fun reporting() = Server.signedIn && !Settings.offline && !privateSession()
 
@@ -306,7 +320,7 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     }
 
     override fun reportStop(itemId: String, posMs: Long) {
-        if (reporting()) runCatching { send("POST", "/Sessions/Playing/Stopped", JSONObject().put("ItemId", raw(itemId)).put("PositionTicks", posMs * 10_000)) }
+        if (reporting()) runCatching { send("POST", "/Sessions/Playing/Stopped", JSONObject().put("ItemId", raw(itemId)).put("PositionTicks", posMs * 10_000).apply { if (emby) put("PlaySessionId", session(itemId)) }) }
     }
 
     companion object {
@@ -467,6 +481,17 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         } catch (e: Exception) {
             // Emby sends 7 fraction digits with no Z sometimes; fall back to the date and time part.
             runCatching { Instant.parse(s.take(19) + "Z").epochSecond }.getOrDefault(0)
+        }
+
+        /** Emby's subtitle JSON ({"TrackEvents":[{"Text","StartPositionTicks"}]}) as LRC text, or null. */
+        fun embyEventsToLrc(o: JSONObject): String? {
+            val ev = o.optJSONArray("TrackEvents") ?: return null
+            val lines = JSONArray()
+            for (i in 0 until ev.length()) {
+                val e = ev.getJSONObject(i)
+                lines.put(JSONObject().put("Text", e.str("Text")).apply { if (e.has("StartPositionTicks")) put("Start", e.getLong("StartPositionTicks")) })
+            }
+            return lyricsToLrc(JSONObject().put("Lyrics", lines))
         }
 
         /** Jellyfin's lyrics JSON as LRC text (word cues written as <mm:ss.xx> before each word), or null. */
