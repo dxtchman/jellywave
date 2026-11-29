@@ -150,6 +150,7 @@ fun App() {
                             Route.EqR -> EqScreen()
                             Route.AutoEqR -> com.andy.jellywave.ui.AutoEqScreen()
                             is Route.MixR -> MixScreen(route.id)
+                            is Route.PromptR -> com.andy.jellywave.ui.PromptScreen(route.text)
                             Route.VoiceR -> VoiceScreen()
                             Route.DevicesR -> com.andy.jellywave.ui.DevicesScreen()
                             Route.StatsR -> com.andy.jellywave.ui.StatsScreen()

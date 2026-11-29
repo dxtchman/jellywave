@@ -10,6 +10,8 @@ android {
 
     // Song analysis math shared with the PC analyzer (analyzer/).
     sourceSets.getByName("main").java.srcDir("../shared/src")
+    // Daylist and playlists from a sentence, shared with the desktop and iPhone apps (core/).
+    sourceSets.getByName("main").java.srcDir("../shared/common")
 
     defaultConfig {
         applicationId = "com.andy.jellywave"

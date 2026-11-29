@@ -1,6 +1,25 @@
 package com.andy.jellywave.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,12 +70,14 @@ import com.andy.jellywave.Mixes
 import com.andy.jellywave.PlayerUi
 import com.andy.jellywave.Settings
 
-private val personalKinds = setOf("onrepeat", "picks", "daily", "genre", "rediscover", "fresh", "favorites")
+private val personalKinds = setOf("daylist", "onrepeat", "picks", "daily", "genre", "rediscover", "fresh", "favorites")
 
 @Composable
 fun ForYouTab() {
     val nav = LocalNav.current
-    val mixes by remember { derivedStateOf { Mixes.build() } }
+    // The daylist changes with the time of day: rebuild when the part of the day changes.
+    val part by produceState(dayPart()) { while (true) { delay(60_000); value = dayPart() } }
+    val mixes by remember(part) { derivedStateOf { Mixes.build() } }
     val personal = mixes.filter { it.kind in personalKinds }
     val moods = mixes.filter { it.kind == "mood" }
     val decades = mixes.filter { it.kind == "decade" }
@@ -66,6 +87,7 @@ fun ForYouTab() {
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        item(span = { GridItemSpan(maxLineSpan) }) { PromptCard { nav.push(Route.PromptR(it)) } }
         item(span = { GridItemSpan(maxLineSpan) }) { DjCard() }
         section("Made for you", personal) { nav.push(Route.MixR(it.id)) }
         section("Moods", moods) { nav.push(Route.MixR(it.id)) }
@@ -88,6 +110,61 @@ private fun LazyGridScope.section(title: String, list: List<Mix>, onOpen: (Mix) 
         Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 4.dp))
     }
     items(list, key = { it.id }) { m -> MixCard(m) { onOpen(m) } }
+}
+
+private fun dayPart() = com.andy.jellywave.mix.Daylist.Part.of(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+
+private val promptExamples = listOf("chill 90s hip hop for studying", "an hour of upbeat songs, no metal", "sad songs I haven't heard in a while", "fast workout songs 140 bpm")
+
+/** "Describe a playlist": type a sentence, get a playlist from your library. */
+@Composable
+private fun PromptCard(onMake: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val go = { if (text.isNotBlank()) onMake(text.trim()) }
+    Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(22.dp)).background(JW.surface).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = JW.accent)
+            Spacer(Modifier.width(8.dp))
+            Text("Make a playlist", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        Text("Describe it in your own words. It's made from your library, on your phone.", color = JW.dim, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            text, { text = it }, Modifier.fillMaxWidth(),
+            placeholder = { Text(promptExamples[0]) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { go() }),
+            trailingIcon = { IconButton(onClick = go, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Make it") } },
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            promptExamples.forEach { ex -> AssistChip(onClick = { onMake(ex) }, label = { Text(ex, fontSize = 12.sp) }) }
+        }
+    }
+}
+
+/** The playlist made from a sentence, with what was understood, a "try again" and "save as a playlist". */
+@Composable
+fun PromptScreen(text: String) {
+    var seed by remember { mutableIntStateOf(kotlin.random.Random.nextInt()) }
+    val result by produceState<Pair<com.andy.jellywave.mix.PromptMix.Query, List<com.andy.jellywave.Track>>?>(null, text, seed) {
+        value = withContext(Dispatchers.Default) { com.andy.jellywave.SmartMixes.prompt(text, seed) }
+    }
+    val title = com.andy.jellywave.mix.PromptMix.title(text)
+    val r = result
+    val tracks = r?.second.orEmpty()
+    TrackListScreen(
+        title,
+        r?.let { (q, ts) -> (if (q.summary.isNotBlank()) "Understood: ${q.summary} • " else "") + "${ts.size} songs" } ?: "Making your playlist…",
+        tracks,
+        loading = r == null,
+        empty = "Nothing in your library matched. Try other words, or fewer of them.",
+    ) {
+        IconButton(onClick = { seed++ }) { Icon(Icons.Rounded.Refresh, "Make it again") }
+        IconButton(onClick = {
+            com.andy.jellywave.Library.createPlaylist(title, tracks.map { it.key })
+            com.andy.jellywave.Library.toast("Saved as the playlist \"$title\"")
+        }, enabled = tracks.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save as a playlist") }
+    }
 }
 
 @Composable

@@ -108,6 +108,8 @@ sealed interface Route {
     data object EqR : Route
     data object AutoEqR : Route
     data class MixR(val id: String) : Route
+    /** A playlist made from a typed sentence. */
+    data class PromptR(val text: String) : Route
     data object VoiceR : Route
     data object DevicesR : Route
     data object StatsR : Route

@@ -73,7 +73,7 @@ object Mixes {
         val tracks = Library.visible()
         val counts = Library.playCounts
         val recent = Library.recentPlays
-        val key = "${day()}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.version}"
+        val key = "${day()}|p${com.andy.jellywave.mix.Daylist.Part.of(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.version}"
         if (key == cacheKey) return cache
         val out = generate(tracks, counts, recent)
         cacheKey = key
@@ -162,6 +162,9 @@ object Mixes {
         if (tracks.isEmpty()) return emptyList()
         val out = ArrayList<Mix>()
         val byKey = tracks.associateBy { it.key }
+
+        // Daylist: changes with the time of day (see shared/common SmartMix.kt).
+        runCatching { SmartMixes.daylist(tracks) }.getOrNull()?.let { out += it }
         val recentTop = recent.take(60).toSet()
 
         // On Repeat: what you've played most lately.
