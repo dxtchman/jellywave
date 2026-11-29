@@ -4,6 +4,7 @@ import com.russhwolf.settings.Settings
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.readByteArray
 import kotlinx.io.readString
 import kotlinx.io.writeString
 
@@ -46,6 +47,20 @@ class DataFiles(private val dir: String) {
             SystemFileSystem.createDirectories(Path(dir))
             val tmp = Path(dir, "$name.tmp")
             SystemFileSystem.sink(tmp).buffered().use { it.writeString(text) }
+            SystemFileSystem.atomicMove(tmp, Path(dir, name))
+        }
+    }
+
+    fun readBytes(name: String): ByteArray? = runCatching {
+        val p = Path(dir, name)
+        if (!SystemFileSystem.exists(p)) null else SystemFileSystem.source(p).buffered().use { it.readByteArray() }
+    }.getOrNull()
+
+    fun writeBytes(name: String, bytes: ByteArray) {
+        runCatching {
+            SystemFileSystem.createDirectories(Path(dir))
+            val tmp = Path(dir, "$name.tmp")
+            SystemFileSystem.sink(tmp).buffered().use { it.write(bytes) }
             SystemFileSystem.atomicMove(tmp, Path(dir, name))
         }
     }

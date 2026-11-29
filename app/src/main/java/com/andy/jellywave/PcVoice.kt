@@ -143,12 +143,31 @@ object PcVoice {
         net.execute { runCatching { call("warm", JSONObject()) } }
     }
 
+    /** Lines already made, kept on the phone (the DJ's openers come back often). */
+    private fun diskFile(key: String) = java.io.File(java.io.File(Library.app.cacheDir, "djvoice").apply { mkdirs() },
+        java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".wav")
+
     private fun request(text: String, voice: String): Future<Wav.Pcm> = synchronized(cache) {
         val key = "$voice|$text"
         cache[key]?.takeUnless { it.isDone && runCatching { it.get() }.isFailure }
-            ?: net.submit(Callable { Wav.parse(call("speak", JSONObject().put("text", text).put("voice", voice))) })
-                .also { cache[key] = it }
+            ?: net.submit(Callable {
+                val f = diskFile(key)
+                if (f.exists()) runCatching { return@Callable Wav.parse(f.readBytes()) }
+                val bytes = call("speak", JSONObject().put("text", text).put("voice", voice))
+                runCatching { f.writeBytes(bytes); pruneDisk(f.parentFile!!) }
+                Wav.parse(bytes)
+            }).also { cache[key] = it }
     }
+
+    private fun pruneDisk(dir: java.io.File) {
+        val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+        var total = 0L
+        for (f in files) { total += f.length(); if (total > 40L * 1024 * 1024) f.delete() }
+    }
+
+    /** True when this line is already on the phone or made, so it can be said right away. */
+    fun ready(text: String): Boolean = diskFile("${Settings.djPcVoice}|$text").exists() ||
+        synchronized(cache) { cache["${Settings.djPcVoice}|$text"]?.let { it.isDone && runCatching { it.get() }.isSuccess } == true }
 
     /** Starts making a line ahead of time. */
     fun prepare(text: String) {
@@ -159,7 +178,14 @@ object PcVoice {
      * Speaks a line in the PC voice. If it isn't ready within [waitMs] (or the PC is off) the line is skipped;
      * a PC that fails is left alone for a few minutes.
      */
-    fun speak(text: String, waitMs: Long, done: (Boolean) -> Unit) {
+    fun speak(text: String, waitMs: Long, done: (Boolean) -> Unit) = speak(text, waitMs, { true }, {}, done)
+
+    /**
+     * Speaks a line when it's ready, waiting up to [waitMs]. When it's ready, [stillWanted] (main thread) decides
+     * whether it still fits (the song it introduces may be long gone); [onStart] runs just before it's heard, so
+     * the music is turned down only while the DJ really talks.
+     */
+    fun speak(text: String, waitMs: Long, stillWanted: () -> Boolean, onStart: () -> Unit, done: (Boolean) -> Unit) {
         val f = request(text, Settings.djPcVoice)
         waiter.execute {
             val pcm = try {
@@ -177,7 +203,11 @@ object PcVoice {
                 tellUnavailable()
                 main.post { done(false) }
             } else {
-                Speaker.play(pcm.samples, pcm.sampleRate, done)
+                main.post {
+                    if (!stillWanted()) return@post done(false)
+                    onStart()
+                    Speaker.play(pcm.samples, pcm.sampleRate, done)
+                }
             }
         }
     }

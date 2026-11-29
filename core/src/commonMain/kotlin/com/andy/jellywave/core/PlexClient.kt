@@ -137,6 +137,11 @@ class PlexClient(override val account: ServerAccount, private val client: Client
 
     override suspend fun logout() {}
 
+    override suspend fun musicBrainzId(id: String): String? = runCatching {
+        meta(get("/library/metadata/${raw(id)}")).firstOrNull()?.arr("Guid")?.objs()?.map { it.str("id") }
+            ?.firstOrNull { it.startsWith("mbid://") }?.removePrefix("mbid://")
+    }.getOrNull()
+
     /** Every play the server remembers (Plex keeps a full history for the server's owner, Plexamp's included). */
     override suspend fun playHistory(): List<com.andy.jellywave.mix.Listen> {
         val out = ArrayList<com.andy.jellywave.mix.Listen>()

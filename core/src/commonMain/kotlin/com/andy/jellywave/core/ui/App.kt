@@ -130,6 +130,8 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 if (!app.setupDone) SetupScreen(app, nav, firstRun = true) else MainLayout(app, nav)
                 Message(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
+                AdventureDialog(app)
+                CreditsDialog(app)
             }
         }
     }

@@ -36,6 +36,9 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -318,6 +321,11 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
             if (Server.owns(t) && Server.signedIn && !Settings.offline) {
                 MenuItem("Instant mix", Icons.Rounded.AutoAwesome) { onDismiss(); instantMix(t.id) }
             }
+            if (com.andy.jellywave.Sound.has(t)) {
+                MenuItem("Sonic radio", Icons.Rounded.GraphicEq) { onDismiss(); SonicUi.radio(t) }
+                MenuItem("Sonic Adventure…", Icons.Rounded.Route) { onDismiss(); SonicUi.adventureFrom = t }
+            }
+            MenuItem("Credits", Icons.Rounded.Info) { onDismiss(); SonicUi.creditsFor = t }
             if (t.source == Source.LOCAL) {
                 MenuItem("Edit tags", Icons.Rounded.Edit) { onDismiss(); UiState.editTags = t }
             }

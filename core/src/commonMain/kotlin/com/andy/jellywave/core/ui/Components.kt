@@ -149,6 +149,11 @@ fun SongMenu(app: AppState, nav: Nav, t: Track, open: Boolean, onDismiss: () -> 
         MenuItem("Instant mix", JwIcons.AutoAwesome) { onDismiss(); instantMix(app, t.id) }
         MenuItem("Go to album", JwIcons.Album) { onDismiss(); nav.go(Screen.AlbumDetail(t.albumKey)) }
         MenuItem("Go to artist", Icons.Rounded.Person) { onDismiss(); nav.go(Screen.ArtistDetail(t.artistOrAlbumArtist)) }
+        if (app.sound.has(t)) {
+            MenuItem("Sonic radio", JwIcons.Waves) { onDismiss(); sonicRadio(app, t) }
+            MenuItem("Sonic Adventure…", JwIcons.Route) { onDismiss(); SonicUi.adventureFrom = t }
+        }
+        MenuItem("Credits", JwIcons.Info) { onDismiss(); SonicUi.creditsFor = t }
     }
 }
 

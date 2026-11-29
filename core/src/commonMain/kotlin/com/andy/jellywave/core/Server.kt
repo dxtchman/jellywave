@@ -79,6 +79,9 @@ interface MediaServer {
 
     suspend fun logout()
 
+    /** The song's MusicBrainz recording id, if the server knows it (for credits). */
+    suspend fun musicBrainzId(id: String): String? = null
+
     /** Your plays on the server, for Stats and Wrapped: every play (Plex) or play counts (Jellyfin, Emby). */
     suspend fun playHistory(): List<com.andy.jellywave.mix.Listen> = emptyList()
 

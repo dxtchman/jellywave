@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -114,7 +115,7 @@ private fun LazyGridScope.section(title: String, list: List<Mix>, onOpen: (Mix) 
 
 private fun dayPart() = com.andy.jellywave.mix.Daylist.Part.of(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
 
-private val promptExamples = listOf("chill 90s hip hop for studying", "an hour of upbeat songs, no metal", "sad songs I haven't heard in a while", "fast workout songs 140 bpm")
+private val promptExamples = listOf("dark rainy night drive", "an hour of upbeat songs, no metal", "sad songs I haven't heard in a while", "chill 90s hip hop for studying", "songs like Avicii but heavier")
 
 /** "Describe a playlist": type a sentence, get a playlist from your library. */
 @Composable
@@ -127,7 +128,11 @@ private fun PromptCard(onMake: (String) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text("Make a playlist", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
-        Text("Describe it in your own words. It's made from your library, on your phone.", color = JW.dim, fontSize = 13.sp)
+        Text(
+            if (com.andy.jellywave.Sound.songs > 0) "Describe it in your own words: a mood, a scene, a sound. Your PC listens to the sentence and finds songs that sound like it."
+            else "Describe it in your own words. It's made from your library, on your phone.",
+            color = JW.dim, fontSize = 13.sp,
+        )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             text, { text = it }, Modifier.fillMaxWidth(),
@@ -136,6 +141,13 @@ private fun PromptCard(onMake: (String) -> Unit) {
             keyboardActions = KeyboardActions(onGo = { go() }),
             trailingIcon = { IconButton(onClick = go, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Make it") } },
         )
+        val recent = remember { com.andy.jellywave.PromptHistory.all().take(8).map { it.text } }
+        if (recent.isNotEmpty()) {
+            Text("Recent", color = JW.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                recent.forEach { ex -> AssistChip(onClick = { onMake(ex) }, label = { Text(ex, fontSize = 12.sp) }) }
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             promptExamples.forEach { ex -> AssistChip(onClick = { onMake(ex) }, label = { Text(ex, fontSize = 12.sp) }) }
         }
@@ -162,7 +174,17 @@ fun PromptScreen(text: String) {
         IconButton(onClick = { seed++ }) { Icon(Icons.Rounded.Refresh, "Make it again") }
         IconButton(onClick = {
             com.andy.jellywave.Library.createPlaylist(title, tracks.map { it.key })
-            com.andy.jellywave.Library.toast("Saved as the playlist \"$title\"")
+            // On the server too, so it shows up in every app.
+            val ids = tracks.filter { com.andy.jellywave.Server.owns(it) }.map { it.id }
+            if (ids.isNotEmpty() && com.andy.jellywave.Server.signedIn && !Settings.offline) {
+                UiState.scope.launch {
+                    runCatching { com.andy.jellywave.Server.api.createPlaylist(title, ids) }
+                        .onSuccess { com.andy.jellywave.Library.refreshPlaylists(); com.andy.jellywave.Library.toast("Saved \"$title\" here and on ${com.andy.jellywave.Server.label}") }
+                        .onFailure { com.andy.jellywave.Library.toast("Saved \"$title\" on your phone (the server said: ${it.message})") }
+                }
+            } else {
+                com.andy.jellywave.Library.toast("Saved as the playlist \"$title\"")
+            }
         }, enabled = tracks.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save as a playlist") }
     }
 }

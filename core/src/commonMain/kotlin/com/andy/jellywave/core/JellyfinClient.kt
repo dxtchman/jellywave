@@ -178,6 +178,9 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
         return out
     }
 
+    override suspend fun musicBrainzId(id: String): String? =
+        runCatching { get("/Users/$uid/Items/${raw(id)}?Fields=ProviderIds").obj("ProviderIds")?.str("MusicBrainzRecording")?.ifEmpty { null } }.getOrNull()
+
     override suspend fun logout() {
         runCatching { send("POST", "/Sessions/Logout") }
     }

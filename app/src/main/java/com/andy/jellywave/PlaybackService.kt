@@ -672,23 +672,49 @@ class PlaybackService : MediaLibraryService() {
 
     // ---------- DJ ----------
 
+    @Volatile private var djFilling = false
+
     private fun djOnTransition(key: String?) {
         if (!Dj.active) return
         Dj.onTrackStarted(key)
+        // Keep the PC's voice awake for the whole session (it unloads after 10 quiet minutes, and loading it again
+        // takes over half a minute, which is what made lines come late or not at all).
+        DjVoice.warmUp()
+        val opener = Dj.opener?.also { Dj.opener = null }
         val line = key?.let { Dj.intros.remove(it) }
-        if (line != null && Settings.djVoice) speak(line)
-        // Keep the DJ going: add another set when we're close to the end.
+        if (Settings.djVoice && key != null) {
+            // A line belongs to its song: said as it starts, or late if it was still being made, but only while that
+            // song is in its first 45 seconds.
+            val wanted = { player.currentMediaItem?.mediaId == key && player.currentPosition < 45_000 }
+            when {
+                opener != null && line != null -> speak(opener, wanted) { speak(line, wanted) }
+                opener != null -> speak(opener, wanted)
+                line != null -> speak(line, wanted)
+            }
+        }
+        // Keep the DJ going: add another set when we're close to the end (made off the main thread).
         val left = player.mediaItemCount - player.currentMediaItemIndex - 1
-        if (left < 3) {
-            val more = Dj.nextSet().mapNotNull { Library.mediaItemFor(it.key) }
-            if (more.isNotEmpty()) player.addMediaItems(more)
+        if (left < 3 && !djFilling) {
+            djFilling = true
+            io.launch {
+                val more = runCatching { Dj.nextSet() }.getOrDefault(emptyList())
+                main.post {
+                    djFilling = false
+                    if (!Dj.active) return@post
+                    val items = more.mapNotNull { Library.mediaItemFor(it.key) }
+                    if (items.isNotEmpty()) player.addMediaItems(items)
+                }
+            }
         }
     }
 
-    private fun speak(text: String) {
-        duckVol = 0.25f
-        applyVolume()
-        DjVoice.speak(text) { unduck() }
+    private fun speak(text: String, stillWanted: () -> Boolean = { true }, then: (() -> Unit)? = null) {
+        DjVoice.speak(text, stillWanted, onStart = {
+            duckVol = 0.25f
+            applyVolume()
+        }) {
+            if (then != null) then() else unduck()
+        }
     }
 
     private fun unduck() {
@@ -756,7 +782,7 @@ class PlaybackService : MediaLibraryService() {
             val query = single?.requestMetadata?.searchQuery
             val expanded: Pair<List<Track>, Int>? = when {
                 single == null -> null
-                id == AutoTree.DJ -> Dj.begin() to 0
+                id == AutoTree.DJ -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Dj.begin() } to 0
                 id == AutoTree.SHUFFLE -> { Dj.stop(); Library.visible().shuffled() to 0 }
                 id.contains('|') -> {
                     Dj.stop()

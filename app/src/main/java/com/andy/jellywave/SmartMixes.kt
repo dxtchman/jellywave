@@ -4,6 +4,12 @@ import com.andy.jellywave.mix.Daylist
 import com.andy.jellywave.mix.MixPlay
 import com.andy.jellywave.mix.MixSong
 import com.andy.jellywave.mix.PromptMix
+import com.andy.jellywave.mix.Sonic
+import com.andy.jellywave.mix.SoundMap
+import org.json.JSONArray
+import org.json.JSONObject
+import com.andy.jellywave.ui.UiState
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -47,15 +53,71 @@ object SmartMixes {
         return Mix("daylist", "daylist", "daylist • ${r.title}", r.subtitle, c1, c2, r.keys.mapNotNull { byKey[it] })
     }
 
-    /** A playlist from a sentence: what was understood (with "closest" when nothing really fit), and the songs. */
+    /**
+     * A playlist from a sentence: what was understood (with "closest" when nothing really fit), and the songs.
+     * With the sound map, the PC hears the sentence and songs are matched by how they sound. Blocking.
+     */
     fun prompt(text: String, seed: Int): Pair<PromptMix.Query, List<Track>> {
         val tracks = Library.visible()
         val genres = tracks.flatMap { genresOf(it) }.toSet()
         val artists = tracks.flatMap { listOf(it.artistOrAlbumArtist) + it.artist.split(", ") }.toSet()
         val q = PromptMix.parse(text, genres, artists)
-        val r = PromptMix.make(q, songs(tracks, PlayLog.all()), System.currentTimeMillis() / 1000, seed)
+        val sound = Sound.map?.let { m ->
+            val (main, excl) = PromptMix.captions(text, q)
+            val vecs = Sound.textVectors(main + excl)
+            PromptMix.SoundInput(m, vecs?.take(main.size)?.let { SoundMap.average(it) }, vecs?.drop(main.size).orEmpty())
+        }
+        val r = PromptMix.make(q, songs(tracks, PlayLog.all()), System.currentTimeMillis() / 1000, seed, sound)
         val byKey = tracks.associateBy { it.key }
-        val shown = if (r.exact) q else q.copy(closest = true)
-        return shown to r.keys.mapNotNull { byKey[it] }
+        val shown = q.copy(closest = !r.exact, heard = r.heard)
+        val list = r.keys.mapNotNull { byKey[it] }
+        PromptHistory.add(text, shown.summary, list)
+        return shown to list
     }
+
+    /** Sonic radio: songs that sound like [seeds] (the last ones count most), or empty without the sound map. */
+    fun sonicRadio(seeds: List<Track>, avoid: Set<String>, size: Int = 40): List<Track> {
+        val m = Sound.map ?: return emptyList()
+        val tracks = Library.visible()
+        val recent = PlayLog.all().takeLast(150).map { it.key }.toSet()
+        val keys = Sonic.radio(m, songs(tracks, emptyList()), seeds.map { it.key }, avoid + recent, size, kotlin.random.Random.nextInt())
+        val byKey = tracks.associateBy { it.key }
+        return keys.mapNotNull { byKey[it] }
+    }
+
+    /** Sonic Adventure: a path of songs from [from] to [to], each a small step from the last. */
+    fun adventure(from: Track, to: Track): List<Track> {
+        val m = Sound.map ?: return emptyList()
+        val tracks = Library.visible()
+        val keys = Sonic.adventure(m, songs(tracks, emptyList()), from.key, to.key)
+        val byKey = tracks.associateBy { it.key }
+        return keys.mapNotNull { byKey[it] }
+    }
+}
+
+/**
+ * The sentences you've made playlists from, newest first (30 kept), with what was understood and the first songs.
+ * Kept on the phone and in your Jellywave settings on the server, so they can be looked at to make the playlist
+ * maker smarter.
+ */
+object PromptHistory {
+    data class Entry(val text: String, val at: Long, val summary: String, val count: Int, val first: List<String>)
+
+    fun all(): List<Entry> = runCatching {
+        val a = JSONArray(Settings.prefs.getString("prompt_history", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+            Entry(o.str("t"), o.optLong("at"), o.str("s"), o.optInt("n"), o.optJSONArray("f")?.let { f -> (0 until f.length()).map { f.optString(it) } }.orEmpty())
+        }
+    }.getOrDefault(emptyList())
+
+    fun add(text: String, summary: String, songs: List<Track>) {
+        val e = Entry(text.trim(), System.currentTimeMillis() / 1000, summary, songs.size, songs.take(8).map { "${it.artist} - ${it.title}" })
+        val list = (listOf(e) + all().filter { !it.text.equals(e.text, true) }).take(30)
+        val a = JSONArray()
+        list.forEach { x -> a.put(JSONObject().put("t", x.text).put("at", x.at).put("s", x.summary).put("n", x.count).put("f", JSONArray(x.first))) }
+        val json = a.toString()
+        Settings.prefs.edit().putString("prompt_history", json).apply()
+        if (Server.signedIn && !Settings.offline) UiState.scope.launch { runCatching { Server.api.setServerPref("jellywavePrompts", json) } }
+    }
+
 }

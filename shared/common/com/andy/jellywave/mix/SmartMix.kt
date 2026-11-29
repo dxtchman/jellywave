@@ -245,11 +245,14 @@ object PromptMix {
         val keywords: List<String> = emptyList(),
         /** Set after [make] found nothing that really fits and picked the closest songs. */
         val closest: Boolean = false,
+        /** Set by [make] when it matched songs by how they sound (the PC heard the sentence). */
+        val heard: Boolean = false,
     ) {
         /** What was understood, for showing under the playlist ("chill • 1990s • hip hop • about 60 min"). */
         val summary: String
             get() = buildList {
                 if (closest) add("nothing fit exactly, so these are the closest")
+                if (heard) add("matched by sound")
                 moods.forEach { add(Moods.all[it]?.label ?: it) }
                 genres.forEach { add(it) }
                 if (likeArtists.isNotEmpty()) add("like " + likeArtists.joinToString(", "))
@@ -396,24 +399,92 @@ object PromptMix {
         )
     }
 
-    /** The songs picked, and whether they really match (false: nothing did, so these are the closest). */
-    data class Result(val keys: List<String>, val exact: Boolean)
+    /** The songs picked, whether they really match (false: nothing did, so these are the closest), and whether
+     *  they were matched by how they sound. */
+    data class Result(val keys: List<String>, val exact: Boolean, val heard: Boolean = false)
+
+    /**
+     * What the sound map adds (see [SoundMap]). [text] is the sentence as the PC heard it (from [captions]), or
+     * null when the PC couldn't be asked; [excludes] are the "no ..." parts, heard the same way.
+     */
+    class SoundInput(val map: SoundMap, val text: FloatArray? = null, val excludes: List<FloatArray> = emptyList())
+
+    private val historyWords = Regex(
+        " (that )?(i )?(haven't|havent|have not|never) (heard|played|listened to)( in a while| lately| in ages)?|" +
+            " (in a while|lately|recently added|newly added|just added|most played|on repeat|my favorites|my favourites|" +
+            "favorites|favourites|liked songs|liked|hearted|loved songs|forgotten|rediscover|discover|unplayed|new to me) ",
+    )
+    private val filler = Regex(
+        " (make|give|play|create|build|want|need|find|get|put|me|us|a|an|the|some|playlist|mix|songs?|tracks?|music|" +
+            "please|of|with|that|which|i|i'm|im|for my|my) ",
+    )
+
+    /**
+     * The describing part of a sentence, for the sound map: lengths, history ("haven't heard in a while"), "no
+     * ..." parts and filler words taken out. "make me an hour of chill 90s hip hop for studying, no drake" ->
+     * "chill 90s hip hop for studying". Empty when nothing describing is left ("my favorites").
+     */
+    fun describe(text: String): String {
+        var t = " " + norm(text) + " "
+        t = t.replace(Regex(" (?:no|without|except|minus|not|but no|nothing) .+?(?= and | or | but | with | from | for |$)"), " ")
+        t = t.replace(Regex(" (\\d+(?:\\.\\d+)?|an|a|one|two|three|four|five|couple|few|half an?)(?: of)? (hours?|hrs?|h|minutes?|mins?|songs?|tracks?) "), " ")
+        t = t.replace(Regex(" (\\d{2,3}) ?bpm "), " ")
+        repeat(2) { t = historyWords.replace(t, " ") }
+        repeat(3) { t = filler.replace(t, " ") }
+        return t.replace(Regex(" +"), " ").trim()
+    }
+
+    /**
+     * What to ask the PC to hear: the description in two full-sentence captions (CLAP2 understands captions
+     * better than bare words), and one caption per "no ..." part. Empty when there's nothing to describe.
+     */
+    fun captions(text: String, q: Query): Pair<List<String>, List<String>> {
+        val d = describe(text)
+        val main = if (d.isEmpty()) emptyList() else listOf("Music that is $d.", "A $d song.")
+        return main to q.exclude.map { "A $it song." }
+    }
+
+    /** Library genre words and moods that the sound map's descriptions cover. */
+    private val tagOfWord = mapOf(
+        "hip hop" to "rap", "rap" to "rap", "trap" to "rap", "rock" to "rock", "metal" to "metal", "jazz" to "jazz", "pop" to "pop",
+        "house" to "house", "techno" to "house", "country" to "country", "classical" to "classical", "punk" to "punk",
+        "edm" to "edm", "electronic" to "edm", "dance" to "party", "dubstep" to "dubstep", "trance" to "trance",
+        "drum and bass" to "dnb", "dnb" to "dnb", "lo fi" to "lofi", "lofi" to "lofi", "r&b" to "rnb", "rnb" to "rnb",
+        "emo" to "emo", "acoustic" to "acoustic", "instrumental" to "instrumental", "live" to "live",
+    )
+    private val tagsOfMood = mapOf(
+        "chill" to listOf("chill"), "hype" to listOf("energetic", "aggressive"), "party" to listOf("party"),
+        "focus" to listOf("focus", "instrumental"), "night" to listOf("dark", "dreamy"), "feelgood" to listOf("happy"),
+        "sad" to listOf("sad"), "romantic" to listOf("romantic"), "workout" to listOf("workout", "energetic"),
+        "sleep" to listOf("sleep"), "rock" to listOf("rock"), "rap" to listOf("rap"),
+    )
 
     /** The playlist for [q] from [songs], as song keys. [nowSec] is the current time; [seed] varies each make. */
     fun build(q: Query, songs: List<MixSong>, nowSec: Long, seed: Int): List<String> = make(q, songs, nowSec, seed).keys
 
-    fun make(q: Query, songs: List<MixSong>, nowSec: Long, seed: Int): Result {
+    fun make(q: Query, songs: List<MixSong>, nowSec: Long, seed: Int, sound: SoundInput? = null): Result {
         val r = Random(seed)
+        val map = sound?.map
+        // How well each song fits, by sound, in standard deviations (see SoundMap.zScores).
+        val textZ = sound?.text?.let { map!!.zScores(it) }
+        val moodZ = if (map == null) emptyList() else q.moods.flatMap { tagsOfMood[it].orEmpty() }.distinct().mapNotNull { map.tagScores(it) }
+        val genreZ = if (map == null) emptyList() else q.genres.mapNotNull { tagOfWord[it] }.distinct().mapNotNull { map.tagScores(it) }
+        val excludeZ = if (map == null) emptyList() else
+            sound!!.excludes.map { map.zScores(it) } + q.exclude.mapNotNull { tagOfWord[it] }.distinct().mapNotNull { map.tagScores(it) }
         val newest = if (q.recentlyAdded) songs.sortedByDescending { it.addedAt }.take(300).map { it.key }.toSet() else emptySet()
         val onlyN = q.onlyArtists.map { norm(it) }.toSet()
         val likeN = q.likeArtists.map { norm(it) }.toSet()
         val likeSongs = songs.filter { norm(it.mainArtist) in likeN || likeN.any { a -> containsWords(norm(it.artist), a) } }
+        // "Like Daft Punk": what their songs sound like, on average.
+        val likeZ = map?.let { m -> SoundMap.average(likeSongs.mapNotNull { s -> m.rowOfKey(s.key).takeIf { it >= 0 }?.let { m.vector(it) } })?.let { m.zScores(it) } }
         val likeGenres = likeSongs.flatMap { it.genres.map { g -> norm(g) } }.groupingBy { it }.eachCount()
         val likeEnergy = likeSongs.filter { it.energy >= 0 }.map { it.energy }.takeIf { it.size >= 3 }?.average()
         val likeBpm = likeSongs.filter { it.bpm > 0 }.map { it.bpm }.takeIf { it.size >= 3 }?.average()
 
         fun excluded(s: MixSong): Boolean {
             if (q.exclude.isEmpty()) return false
+            val row = map?.rowOfKey(s.key) ?: -1
+            if (row >= 0 && excludeZ.any { it[row] > 1.0f }) return true
             val hay = " " + norm(s.mainArtist) + " " + norm(s.artist) + " " + s.genreText.replace('|', ' ') + " " + norm(s.title) + " "
             return q.exclude.any { e -> hay.contains(" $e ") || (e.endsWith("s") && hay.contains(" ${e.dropLast(1)} ")) }
         }
@@ -429,16 +500,28 @@ object PromptMix {
                 (q.bpm == null || s.bpm == 0 || s.bpm in q.bpm)
         }
 
-        val soft = q.moods.isNotEmpty() || q.genres.isNotEmpty() || likeN.isNotEmpty() || q.keywords.isNotEmpty()
+        val soft = q.moods.isNotEmpty() || q.genres.isNotEmpty() || likeN.isNotEmpty() || q.keywords.isNotEmpty() || textZ != null
         val scored = pool.map { s ->
             var score = r.nextDouble()
             val g = s.genreText.replace('|', ' ')
-            for (m in q.moods) Moods.all[m]?.let { score += Moods.fit(s, it) * 1.6 }
-            for (w in q.genres) if (containsWords(g, w) || s.genres.any { norm(it) == w }) score += 3.5
+            val row = map?.rowOfKey(s.key) ?: -1
+            if (row >= 0) {
+                // By sound. The sentence counts most; moods and genres the PC didn't hear still count from the map's
+                // descriptions. Genre tags are often whole-album lists ("Techno" on Pink Floyd), so they count less
+                // for songs on the map.
+                textZ?.let { score += it[row].coerceIn(-3f, 4f) * 2.6 }
+                val mw = if (textZ != null) 0.7 else 1.5
+                for (z in moodZ) score += z[row].coerceIn(-3f, 3f) * mw
+                for (z in genreZ) score += z[row].coerceIn(-3f, 3f) * mw
+                likeZ?.let { score += it[row].coerceIn(-3f, 4f) * 2.2 }
+            }
+            val tagWeight = if (row >= 0) 0.4 else 1.0
+            for (m in q.moods) Moods.all[m]?.let { score += Moods.fit(s, it) * 1.6 * tagWeight }
+            for (w in q.genres) if (containsWords(g, w) || s.genres.any { norm(it) == w }) score += 3.5 * tagWeight
             if (likeN.isNotEmpty()) {
                 if (norm(s.mainArtist) in likeN) score += 4.0
                 val shared = s.genres.sumOf { (likeGenres[norm(it)] ?: 0).toDouble() } / likeSongs.size.coerceAtLeast(1)
-                score += (shared * 3).coerceAtMost(3.0)
+                score += (shared * 3).coerceAtMost(3.0) * tagWeight
                 if (likeEnergy != null && s.energy >= 0) score += 2.0 - abs(s.energy - likeEnergy) * 5
                 if (likeBpm != null && s.bpm > 0 && abs(s.bpm - likeBpm) <= 8) score += 1.2
             }
@@ -452,14 +535,25 @@ object PromptMix {
             if (s.plays > 0) score += 0.3
             s to score
         }
-        val matched = if (soft) scored.filter { it.second >= 2.5 } else scored
+        // By sound, the bar is "clearly fits" (about the top quarter of the library for the sentence).
+        val bar = when {
+            textZ != null -> 2.4
+            moodZ.isNotEmpty() || genreZ.isNotEmpty() -> 1.6
+            else -> 2.5
+        }
+        val matched = if (soft) scored.filter { it.second >= bar } else scored
         // Nothing (or almost nothing) fits the moods and words: offer the closest songs instead of an empty page.
         val exact = !soft || matched.size >= minOf(5, scored.size)
         val kept = if (exact) matched else scored
         val ordered = kept.sortedByDescending { it.second }
         val target = q.songs ?: q.minutes?.let { (it / 3.5).toInt() + 3 } ?: 50
         val top = ordered.take((target * 2.5).toInt().coerceAtLeast(target + 10)).map { it.first }
-        val mixed = if (q.mostPlayed) top else top.shuffled(r)
+        val mixed = when {
+            q.mostPlayed -> top
+            // By sound: the best fits first, lightly shuffled so "make again" gives a different playlist.
+            textZ != null -> top.withIndex().sortedBy { it.index + r.nextDouble() * top.size * 0.35 }.map { it.value }
+            else -> top.shuffled(r)
+        }
         val spread = spreadArtists(mixed, if (onlyN.isNotEmpty()) Int.MAX_VALUE else 3, Int.MAX_VALUE, likeN.associateWith { 8 })
         val out = ArrayList<MixSong>()
         var ms = 0L
@@ -470,7 +564,11 @@ object PromptMix {
             out += s
             ms += s.durationMs
         }
-        return Result(out.map { it.key }, exact)
+        // Ordered so each song flows into the next (by sound), unless it's a "most played" list.
+        val keys = out.map { it.key }
+        val artistOf = out.associate { it.key to norm(it.mainArtist) }
+        val ordered2 = if (map != null && !q.mostPlayed) Sonic.separate(Sonic.flow(map, keys)) { artistOf[it] ?: it } else keys
+        return Result(ordered2, exact, heard = textZ != null)
     }
 
     /** A name for the playlist: the sentence, tidied. */

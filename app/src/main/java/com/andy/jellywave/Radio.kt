@@ -12,6 +12,7 @@ object Radio {
     data class Mode(val id: String, val title: String, val subtitle: String)
 
     val modes = listOf(
+        Mode("sonic", "Sonic", "Adds songs that sound like the ones playing, from your PC's sound map"),
         Mode("similar", "Similar", "Adds songs like the ones you queued up"),
         Mode("continuous", "Continuous", "Adds songs like the one playing now"),
         Mode("album", "Album mix", "Adds whole albums similar to this one"),
@@ -37,6 +38,11 @@ object Radio {
     fun more(mode: String, original: List<Track>, current: Track, inQueue: Set<String>): List<Track> {
         val fresh = { list: List<Track> -> list.filter { it.key !in inQueue }.distinctBy { it.key } }
         return when (mode) {
+            "sonic" -> {
+                // The sound map, steered by the last few songs; without it, like "continuous".
+                val seeds = (original.takeLast(3) + current).distinctBy { it.key }
+                SmartMixes.sonicRadio(seeds, inQueue, 20).ifEmpty { fresh(Mixes.radio(current).drop(1)).take(20) }
+            }
             "similar" -> {
                 val seeds = original.ifEmpty { listOf(current) }.shuffled().take(4)
                 fresh(seeds.flatMap { Mixes.radio(it).drop(1).take(8) }).shuffled().take(20)

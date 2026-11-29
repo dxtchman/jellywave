@@ -172,6 +172,8 @@ fun App() {
                 NowPlayingScreen(onClose = { playerOpen = false })
             }
             AddToPlaylistDialog()
+            com.andy.jellywave.ui.AdventureDialog()
+            com.andy.jellywave.ui.CreditsDialog()
             com.andy.jellywave.ui.TagEditorDialog()
             com.andy.jellywave.ui.TastePicker()
             com.andy.jellywave.ui.ServerSetup()

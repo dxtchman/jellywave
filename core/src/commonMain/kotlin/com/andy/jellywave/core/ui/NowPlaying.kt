@@ -112,6 +112,11 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { nav.nowPlaying = false }) { Icon(Icons.Rounded.KeyboardArrowDown, "Close") }
             Spacer(Modifier.weight(1f))
+            if (app.sound.has(t)) {
+                IconButton(onClick = { sonicRadio(app, t) }) { Icon(JwIcons.Waves, "Sonic radio", tint = JW.dim) }
+                IconButton(onClick = { SonicUi.adventureFrom = t }) { Icon(JwIcons.Route, "Sonic Adventure", tint = JW.dim) }
+            }
+            IconButton(onClick = { SonicUi.creditsFor = t }) { Icon(JwIcons.Info, "Credits", tint = JW.dim) }
             IconButton(onClick = { panel = if (panel == "lyrics") "none" else "lyrics" }) { Icon(JwIcons.Lyrics, "Lyrics", tint = if (panel == "lyrics") JW.accent else JW.dim) }
             IconButton(onClick = { panel = if (panel == "queue") "none" else "queue" }) { Icon(JwIcons.QueueMusic, "Queue", tint = if (panel == "queue") JW.accent else JW.dim) }
         }

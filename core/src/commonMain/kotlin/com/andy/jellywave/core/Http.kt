@@ -1,6 +1,7 @@
 package com.andy.jellywave.core
 
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -58,6 +59,16 @@ object Http {
     }
 
     suspend fun get(url: String, headers: Map<String, String> = emptyMap()) = call("GET", url, headers)
+
+    /** A binary download: (status, bytes, response headers we care about). */
+    suspend fun bytes(url: String, headers: Map<String, String> = emptyMap()): Triple<Int, ByteArray, String?> {
+        val r = client.request(url) {
+            method = HttpMethod.Get
+            headers.forEach { (k, v) -> header(k, v) }
+        }
+        val b: ByteArray = if (r.status.value in 200..299) r.body() else ByteArray(0)
+        return Triple(r.status.value, b, r.headers["ETag"])
+    }
 }
 
 /** Percent-encodes a URL part (spaces as %20, so it works in paths too). */

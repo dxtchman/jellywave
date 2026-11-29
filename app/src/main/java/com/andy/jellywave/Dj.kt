@@ -18,25 +18,43 @@ object Dj {
 
     /** Track key -> what the DJ says when that song starts. */
     val intros = ConcurrentHashMap<String, String>()
+    /** What the DJ says first, before the first set's line (kept short and the same, so the PC's copy is reused). */
+    @Volatile var opener: String? = null
     /** Track key -> set name, for the "now playing" label. */
     val labels = ConcurrentHashMap<String, String>()
 
     private val used = HashSet<String>()
     private var step = 0
+    /**
+     * The mixes for this DJ session, made once when it starts (and refreshed now and then in the background).
+     * Mixes.build() for a big library takes seconds and its cache changes with every song played, so asking it
+     * for every set made sets late and the app stutter.
+     */
+    @Volatile private var sessionMixes: List<Mix> = emptyList()
+    @Volatile private var mixesAt = 0L
+    /** The last song of the last set, so the next set can start close to how it sounds. */
+    @Volatile private var lastKey: String? = null
     private val plan = listOf("onrepeat", "picks", "daily", "mood", "genre", "rediscover", "fresh", "favorites", "picks", "daily", "decade", "mood", "genre", "rediscover")
     private val r = Random(System.currentTimeMillis())
 
     private fun name(): String = Settings.djName.ifBlank { Settings.userName }.trim()
 
-    /** Starts a fresh DJ session and returns the first songs. */
+    /** Starts a fresh DJ session and returns the first songs. Slow for a big library: call it off the main thread. */
+    @Synchronized
     fun begin(): List<Track> {
+        DjVoice.warmUp()
         used.clear()
         intros.clear()
         labels.clear()
         step = 0
-        DjVoice.warmUp()
+        lastKey = null
+        sessionMixes = Mixes.build()
+        mixesAt = System.currentTimeMillis()
+        opener = greeting(true).trim().ifEmpty { null }?.also { DjVoice.prepare(it) }
         val first = nextSet(first = true)
         val second = nextSet()
+        // Set before returning, so the player knows it's the DJ from the first song (snapshot state may be
+        // written from any thread).
         active = first.isNotEmpty()
         return first + second
     }
@@ -44,6 +62,7 @@ object Dj {
     fun stop() {
         if (!active) return
         active = false
+        opener = null
         intros.clear()
         labels.clear()
         setLabel = ""
@@ -53,9 +72,14 @@ object Dj {
         if (key != null) labels[key]?.let { setLabel = it }
     }
 
-    /** The next short set of 4–6 songs, never repeating a song in this session. */
+    /** The next short set of 4–6 songs, never repeating a song in this session. Call it off the main thread. */
+    @Synchronized
     fun nextSet(first: Boolean = false): List<Track> {
-        val mixes = Mixes.build()
+        if (System.currentTimeMillis() - mixesAt > 30 * 60_000L || sessionMixes.isEmpty()) {
+            sessionMixes = Mixes.build()
+            mixesAt = System.currentTimeMillis()
+        }
+        val mixes = sessionMixes
         val all = Library.visible()
         if (all.isEmpty()) return emptyList()
         repeat(plan.size) {
@@ -76,10 +100,21 @@ object Dj {
                     if (picked.size >= size) break
                 }
                 if (picked.size < 3) continue
-                // When tempos are known, play the set from slowest to fastest so songs flow into each other.
-                val ordered = if (picked.count { Analysis.get(it.key) != null } >= 3) picked.sortedBy { Analysis.get(it.key)?.bpm ?: 999 } else picked
+                // Order the set so songs flow into each other: by how they sound (starting close to the end of the last
+                // set) when the PC's sound map has them, else from slowest to fastest when tempos are known.
+                val m = Sound.map
+                val ordered = when {
+                    m != null && picked.count { m.rowOfKey(it.key) >= 0 } >= 3 -> {
+                        val keys = com.andy.jellywave.mix.Sonic.flow(m, picked.map { it.key }, lastKey)
+                        keys.mapNotNull { k -> picked.firstOrNull { it.key == k } }
+                    }
+                    picked.count { Analysis.get(it.key) != null } >= 3 -> picked.sortedBy { Analysis.get(it.key)?.bpm ?: 999 }
+                    else -> picked
+                }
                 ordered.forEach { used += it.key; labels[it.key] = mix.title }
-                val l = line(mix, ordered[0], first)
+                lastKey = ordered.last().key
+                // The greeting is said separately (see opener), so the first set's line doesn't repeat it.
+                val l = line(mix, ordered[0], false)
                 intros[ordered[0].key] = l
                 DjVoice.prepare(l)
                 return ordered
@@ -90,7 +125,7 @@ object Dj {
         val picked = pool.shuffled(r).take(5)
         picked.forEach { used += it.key; labels[it.key] = "Shuffle" }
         if (picked.isNotEmpty()) {
-            val l = "${greeting(first)}Here's a little bit of everything. Starting with ${picked[0].title} by ${picked[0].artist}."
+            val l = "Here's a little bit of everything. Starting with ${picked[0].title} by ${picked[0].artist}."
             intros[picked[0].key] = l
             DjVoice.prepare(l)
         }
@@ -100,6 +135,8 @@ object Dj {
     private fun greeting(first: Boolean): String {
         if (!first) return ""
         val n = name()
+        // A few fixed openers: each is made by the PC once and then kept on the phone, so the DJ starts talking
+        // right away.
         return listOf(
             "Hey${if (n.isNotEmpty()) " $n" else ""}, it's your DJ. ",
             "What's up${if (n.isNotEmpty()) " $n" else ""}, DJ here. ",

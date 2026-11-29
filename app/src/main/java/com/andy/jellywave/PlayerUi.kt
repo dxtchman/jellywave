@@ -1,5 +1,6 @@
 package com.andy.jellywave
 
+import kotlinx.coroutines.launch
 import android.content.ComponentName
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -191,10 +192,13 @@ object PlayerUi {
         }
     }
 
+    /** Starts the DJ. Its first sets are worked out off the main thread (a big library takes a moment). */
     fun startDj() {
-        val tracks = Dj.begin()
-        if (tracks.isEmpty()) return Library.toast("Add some music first, then the DJ can play it")
-        play(tracks, 0, shuffled = false, dj = true)
+        com.andy.jellywave.ui.UiState.scope.launch {
+            val tracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Dj.begin() }
+            if (tracks.isEmpty()) return@launch Library.toast("Add some music first, then the DJ can play it")
+            play(tracks, 0, shuffled = false, dj = true)
+        }
     }
 
     fun next() { controller?.seekToNext() }

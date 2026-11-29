@@ -114,6 +114,7 @@ class AppState(val platform: Platform, engine: AudioEngine) {
                 lastSync = cache.lastSync
             }
             loaded = true
+            sound.load()
             if (sync && active?.id == a.id) sync()
         }
     }
@@ -154,6 +155,7 @@ class AppState(val platform: Platform, engine: AudioEngine) {
                 favorites = favs
                 playlists = pls
                 lastSync = nowSec()
+                scope.launch { sound.refresh() }
                 val cache = LibraryCache(list, favs, pls, lastSync)
                 withContext(Dispatchers.Default) { files.write(cacheName(a), json.encodeToString(LibraryCache.serializer(), cache)) }
             } catch (e: Exception) {
@@ -244,6 +246,9 @@ class AppState(val platform: Platform, engine: AudioEngine) {
     // ---------- Player ----------
 
     val player = PlayerController(this, engine)
+
+    /** What songs sound like, from the PC (sonic radio, Sonic Adventure, sentence playlists). */
+    val sound = SoundStore(this)
 
     init {
         engine.setVolume(volume)

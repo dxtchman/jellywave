@@ -15,14 +15,17 @@ object DjVoice {
     /** Starts making a line ahead of time, so it plays right away when its song starts. */
     fun prepare(text: String) = PcVoice.prepare(text)
 
-    /** Speaks a line and calls done() when finished (always, even if the PC didn't answer). */
-    fun speak(text: String, done: () -> Unit) {
+    /**
+     * Speaks a line when the PC has made it and calls done() when finished (always, even if the PC didn't
+     * answer). The music only turns down ([onStart]) once the line is really about to play. Lines are usually
+     * made well ahead; when one isn't ready yet it can still come up to 40 seconds late, if [stillWanted].
+     */
+    fun speak(text: String, stillWanted: () -> Boolean = { true }, onStart: () -> Unit = {}, done: () -> Unit) {
         if (!PcVoice.usable()) {
             PcVoice.tellUnavailable()
             return done()
         }
-        // Wait a while for the PC (the music is quieter meanwhile), then carry on without the line.
-        PcVoice.speak(text, 12_000) { done() }
+        PcVoice.speak(text, 40_000, stillWanted, onStart) { done() }
     }
 
     /** Wakes the voice up on the PC when the DJ starts. */

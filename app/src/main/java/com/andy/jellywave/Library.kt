@@ -110,6 +110,7 @@ object Library {
         pinnedPlaylists = Settings.autoDlPlaylists.split('\n').filter { it.isNotEmpty() }.toSet()
         favArtists = p.getString("fav_artists", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         Podcasts.init()
+        Sound.init()
         reindex()
         // A big library's song lists take a while to parse, so read them off the main thread.
         // Anything that needs them waits with awaitLoaded() / whenLoaded().
@@ -377,6 +378,7 @@ object Library {
                 runCatching { flushPendingPlays() }
                 Scrobbler.flush()
                 runCatching { Analysis.fetchServer() }
+                Sound.refresh()
                 // If this phone synced the new ids before it could match them itself, the server's list of moved
                 // songs carries everything across instead.
                 runCatching { IdMigration.applyServerMap(Analysis.serverMoved, remote) }

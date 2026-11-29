@@ -195,7 +195,7 @@ fun PromptCard(nav: Nav) {
             Spacer(Modifier.width(8.dp))
             Text("Make a playlist", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
-        Text("Describe it in your own words. It's made from your library, on this device.", color = JW.dim, fontSize = 13.sp)
+        Text("Describe it in your own words: a mood, a scene, a sound. It's made from your library.", color = JW.dim, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text(examples[0]) }, singleLine = true,
@@ -216,8 +216,14 @@ fun PromptScreen(app: AppState, nav: Nav, text: String) {
         value = withContext(Dispatchers.Default) {
             val history = PlayHistory.all(app)
             val q = PromptMix.parse(text, tracks.flatMap { it.genreList }.toSet(), tracks.flatMap { listOf(it.artistOrAlbumArtist) + it.artist.split(", ") }.toSet())
-            val r = PromptMix.make(q, mixSongs(app, history), Clock.System.now().epochSeconds, seed)
-            (if (r.exact) q else q.copy(closest = true)) to r.keys.mapNotNull { app.track(it) }
+            // With the PC's sound map, the sentence is heard and songs are matched by how they sound.
+            val sound = app.sound.map?.let { m ->
+                val (main, excl) = PromptMix.captions(text, q)
+                val vecs = app.sound.text(main + excl)
+                PromptMix.SoundInput(m, vecs?.take(main.size)?.let { com.andy.jellywave.mix.SoundMap.average(it) }, vecs?.drop(main.size).orEmpty())
+            }
+            val r = PromptMix.make(q, mixSongs(app, history), Clock.System.now().epochSeconds, seed, sound)
+            q.copy(closest = !r.exact, heard = r.heard) to r.keys.mapNotNull { app.track(it) }
         }
     }.value
     val title = PromptMix.title(text)
