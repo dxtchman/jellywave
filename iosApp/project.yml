@@ -1,0 +1,33 @@
+# The iPhone app around the shared Kotlin code (core/). CI makes the Xcode project from this with XcodeGen:
+#   gradle :core:linkReleaseFrameworkIosArm64 && cd iosApp && xcodegen generate
+name: Jellywave
+options:
+  bundleIdPrefix: com.andy
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Jellywave:
+    type: application
+    platform: iOS
+    sources:
+      - Jellywave
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.andy.jellywave
+        PRODUCT_NAME: Jellywave
+        INFOPLIST_FILE: Jellywave/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        ENABLE_BITCODE: NO
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../core/build/bin/iosArm64/releaseFramework"
+        OTHER_LDFLAGS: "$(inherited) -framework JellywaveCore -lc++ -lsqlite3 -framework UIKit -framework Foundation -framework CoreGraphics -framework CoreText -framework QuartzCore -framework Metal -framework MetalKit -framework AVFoundation -framework AVFAudio -framework CoreMedia -framework MediaPlayer -framework Security -framework SystemConfiguration -framework Network"
+        # Unsigned: sign it with your own Apple ID when installing (see README).
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""

@@ -1,10 +1,23 @@
 # Jellywave
 
-Andy's personal Android music player: Poweramp-style playback and sound with Finamp-style Jellyfin support, for songs on the phone and on a Jellyfin server in one library.
+Andy's personal music player: Poweramp-style playback and sound with Finamp-style server support, for songs on the phone and on a Jellyfin, Emby or Plex server in one library. On Android, Windows, macOS, Linux and iPhone.
 
 ## Install
 
-Every push to `main` builds a new APK. Open the latest [release](../../releases/latest) on your phone and tap **Jellywave.apk**. New builds install over the old one and keep your settings and downloads.
+Every push to `main` builds a new release with every app. Open the latest [release](../../releases/latest) and pick yours:
+
+- **Android:** tap **Jellywave.apk** on the phone. New builds install over the old one and keep your settings and downloads.
+- **Windows:** `Jellywave-N-windows-setup.msi` (or `.exe`).
+- **macOS:** the `.dmg` for your Mac (`apple-silicon` for M1 and newer, `intel` for older). The app isn't signed by Apple, so the first time right-click it and choose **Open** (on macOS 15: System Settings › Privacy & Security › Open Anyway).
+- **Linux:** `.rpm` for Fedora/openSUSE (`sudo dnf install ./Jellywave-N-linux-x86_64.rpm`), `.deb` for Ubuntu/Debian/Mint, the `.AppImage` for any distro (`chmod +x` it and run it), or the `.flatpak` (`flatpak install --user Jellywave-N-linux-x86_64.flatpak`).
+- **iPhone / iPad:** `Jellywave-N-ios-unsigned.ipa`. Apple only lets signed apps install, so sign it with your Apple ID while installing, using [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io) on a computer. With a free Apple ID it has to be reinstalled every 7 days; with a paid developer account ($99/year) it lasts a year and can go through TestFlight.
+
+## How it's built
+
+- `app/` is the Android app (Kotlin, Jetpack Compose, Media3).
+- `core/` is shared by the desktop and iPhone apps (Kotlin Multiplatform + Compose Multiplatform): the Jellyfin, Emby and Plex clients, the library, lyrics, the queue, the equalizer and all the screens.
+- `desktop/` is the Windows/macOS/Linux app: FFmpeg decodes, gapless or crossfaded, with the 10-band EQ. `gradle :desktop:run` runs it; `Jellywave --check` tests that it can play on a computer.
+- `iosApp/` is the small iPhone app around `core/` (Apple's player, background audio, lock screen controls).
 
 ## Features
 
@@ -15,8 +28,9 @@ Every push to `main` builds a new APK. Open the latest [release](../../releases/
 - Smart lists: Favorites, Recently added, Recently played, Most played, Downloaded
 - Your own playlists (mixing phone and Jellyfin songs), plus your Jellyfin playlists
 
-**Jellyfin (Finamp-style)**
-- Sign in with server address, username and password
+**Servers: Jellyfin, Emby and Plex (Finamp-style)**
+- Pick your server type on first launch; add, switch and remove servers in Settings
+- Jellyfin: password or Quick Connect. Emby: password. Plex: a code at plex.tv/link
 - Stream in original quality or transcoded (separate quality for mobile data)
 - Download songs, albums, artists or playlists for offline listening, plus an offline mode
 - Favorites sync both ways, Instant mix, server lyrics
