@@ -99,19 +99,20 @@ class PlexClient(override val account: ServerAccount, private val client: Client
         return "$base/photo/:/transcode?width=$size&height=$size&minSize=1&upscale=1&url=${urlEnc(path)}&X-Plex-Token=$token"
     }
 
-    private fun transcode(t: Track, kbps: Int): String {
+    private fun transcode(t: Track, kbps: Int, startMs: Long = 0): String {
         val id = raw(t.id)
         val session = "jw-$id-$kbps"
         return "$base$TRANSCODE_START?path=${urlEnc("/library/metadata/$id")}" +
             "&mediaIndex=0&partIndex=0&protocol=http&directPlay=0&directStream=0&hasMDE=1" +
             "&musicBitrate=$kbps&maxAudioBitrate=$kbps&session=$session&X-Plex-Session-Identifier=$session" +
+            (if (startMs > 0) "&offset=${startMs / 1000}" else "") +
             "&X-Plex-Product=Jellywave&X-Plex-Platform=${urlEnc(client.platform)}&X-Plex-Client-Identifier=${urlEnc(client.deviceId)}&X-Plex-Token=$token"
     }
 
-    override fun streamUrl(t: Track, kbps: Int, profile: StreamProfile): String {
+    override fun streamUrl(t: Track, kbps: Int, profile: StreamProfile, startMs: Long): String {
         val direct = profile.direct
         return if (kbps <= 0 && t.uri.startsWith("/") && (direct == null || t.container in direct)) "$base${t.uri}?X-Plex-Token=$token"
-        else transcode(t, if (kbps <= 0) 320 else kbps)
+        else transcode(t, if (kbps <= 0) 320 else kbps, startMs)
     }
 
     override suspend fun prepareStream(url: String) {

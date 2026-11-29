@@ -73,11 +73,14 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         if (positionMs > 0 && positionMs % 15_000 < 200) saveQueue()
     }
 
-    private fun item(t: Track): EngineItem? {
+    private fun item(t: Track, startMs: Long = 0): EngineItem? {
         val s = app.server ?: return null
+        val plain = s.streamUrl(t, app.quality, app.platform.stream)
+        val offset = if (startMs > 0 && !s.seekable(plain)) startMs else 0
         return EngineItem(
             key = t.key,
-            url = s.streamUrl(t, app.quality, app.platform.stream),
+            url = if (offset > 0) s.streamUrl(t, app.quality, app.platform.stream, offset) else plain,
+            offsetMs = offset,
             durationMs = t.durationMs,
             gainDb = t.gainDb,
             title = t.title,
@@ -100,7 +103,7 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         index = i
         positionMs = startMs
         durationMs = t.durationMs
-        val it = item(t) ?: return
+        val it = item(t, startMs) ?: return
         app.scope.launch {
             app.server?.prepareStream(it.url)
             engine.play(it, startMs, autoPlay)
@@ -171,8 +174,22 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
     }
 
     fun seek(ms: Long) {
-        engine.seek(ms.coerceAtLeast(0))
-        positionMs = ms.coerceAtLeast(0)
+        val to = ms.coerceAtLeast(0)
+        val t = current ?: return
+        val s = app.server ?: return
+        positionMs = to
+        if (s.seekable(s.streamUrl(t, app.quality, app.platform.stream))) {
+            engine.seek(to)
+            return
+        }
+        // A live conversion: ask the server for a new one starting here.
+        val it = item(t, to) ?: return
+        val autoPlay = engine.isPlaying()
+        app.scope.launch {
+            s.prepareStream(it.url)
+            engine.play(it, to, autoPlay)
+            queueNext()
+        }
     }
 
     fun toggleShuffle() {
