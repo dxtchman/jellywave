@@ -143,7 +143,7 @@ fun SettingsScreen() {
         TopBar("Settings")
 
         Section("Servers")
-        val accounts = remember(Settings.serverAccount, Settings.server, Library.syncing) { Servers.all() }
+        val accounts = remember(Servers.version, Settings.serverAccount, Settings.server) { Servers.all() }
         var removing by remember { mutableStateOf<ServerAccount?>(null) }
         if (Server.signedIn) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {

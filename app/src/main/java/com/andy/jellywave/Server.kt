@@ -2,6 +2,8 @@ package com.andy.jellywave
 
 import android.content.Context
 import android.net.ConnectivityManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -225,6 +227,10 @@ object Servers {
     /** The account made from the sign-in older versions kept; its saved data keeps the old file and setting names. */
     const val LEGACY_ID = "jf0"
 
+    /** Goes up whenever the saved list changes, so screens showing it redraw. */
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
     fun all(): List<ServerAccount> = try {
         val arr = JSONArray(Settings.prefs.getString("servers", "[]"))
         (0 until arr.length()).map { ServerAccount.fromJson(arr.getJSONObject(it)) }
@@ -236,6 +242,7 @@ object Servers {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
         Settings.prefs.edit().putString("servers", arr.toString()).apply()
+        version++
     }
 
     /** The active account, or null when signed out. */
