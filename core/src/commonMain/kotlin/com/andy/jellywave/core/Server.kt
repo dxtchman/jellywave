@@ -60,8 +60,14 @@ interface MediaServer {
     suspend fun instantMix(id: String, library: List<Track>): List<Track>
 
     fun imageUrl(art: String, size: Int = 600): String?
-    /** Where to stream a song from. [kbps] 0 means the original file. */
-    fun streamUrl(t: Track, kbps: Int, profile: StreamProfile): String
+    /**
+     * Where to stream a song from. [kbps] 0 means the original file. [startMs] starts a converted stream part way
+     * in (a live conversion can't be seeked, so seeking asks the server for a new one).
+     */
+    fun streamUrl(t: Track, kbps: Int, profile: StreamProfile, startMs: Long = 0): String
+
+    /** False for live conversions, which can only be started at a point ([streamUrl] with startMs), not seeked. */
+    fun seekable(url: String): Boolean = !url.contains("/universal") && !url.contains("/transcode/")
     /** Called (off the main thread) right before [url] is fetched; Plex needs to be asked first. */
     suspend fun prepareStream(url: String) {}
 

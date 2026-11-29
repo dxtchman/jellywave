@@ -11,6 +11,8 @@ data class EngineItem(
     val artist: String,
     val album: String,
     val artUrl: String?,
+    /** The stream already starts this far in (a converted stream asked for from a point): don't seek it. */
+    val offsetMs: Long = 0,
 )
 
 /**

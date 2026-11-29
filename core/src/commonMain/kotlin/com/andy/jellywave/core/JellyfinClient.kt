@@ -100,7 +100,7 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
 
     private fun common() = "UserId=$uid&DeviceId=${urlEnc(client.deviceId)}&$keyParam=$token"
 
-    override fun streamUrl(t: Track, kbps: Int, profile: StreamProfile): String {
+    override fun streamUrl(t: Track, kbps: Int, profile: StreamProfile, startMs: Long): String {
         val id = raw(t.id)
         val direct = profile.direct
         if (kbps <= 0 && (direct == null || t.container in direct)) return "$base/Audio/$id/stream?static=true&${common()}"
@@ -110,7 +110,8 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
         val max = if (kbps <= 0) 320 else kbps
         val containers = (direct ?: setOf("opus", "ogg", "mp3", "aac")).joinToString(",")
         return "$base/Audio/$id/universal?${common()}&MaxStreamingBitrate=${max * 1000}&Container=$containers" +
-            "&TranscodingContainer=$codec&TranscodingProtocol=http&AudioCodec=$codec&AudioBitRate=${max * 1000}"
+            "&TranscodingContainer=$codec&TranscodingProtocol=http&AudioCodec=$codec&AudioBitRate=${max * 1000}" +
+            (if (startMs > 0) "&StartTimeTicks=${startMs * 10_000}" else "")
     }
 
     private fun session(id: String) = "jw-${client.deviceId.take(8)}-${raw(id)}"

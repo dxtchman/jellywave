@@ -30,3 +30,68 @@ dependencies {
     implementation("org.bytedeco:ffmpeg:6.1.1-1.5.10")
     implementation("org.bytedeco:ffmpeg:6.1.1-1.5.10:$ffmpegPlatform")
 }
+
+dependencies {
+    testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+}
+
+/** Developer check: decodes a file or URL with the bundled FFmpeg (gradle :desktop:ffmpegCheck -Pinput=...). */
+tasks.register<JavaExec>("ffmpegCheck") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.andy.jellywave.desktop.FfmpegCheckKt")
+    args(project.findProperty("input")?.toString() ?: "")
+}
+
+tasks.register<JavaExec>("engineCheck") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.andy.jellywave.desktop.EngineCheckKt")
+    args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
+}
+
+tasks.register<JavaExec>("shots") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.andy.jellywave.desktop.ShotsKt")
+    args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
+}
+
+/** The installers. CI sets JELLYWAVE_BUILD (its run number) so each build has a higher version. */
+compose.desktop {
+    application {
+        mainClass = "com.andy.jellywave.desktop.MainKt"
+        jvmArgs += listOf("-Xmx768m", "-Dfile.encoding=UTF-8")
+        buildTypes.release.proguard { isEnabled.set(false) }
+        nativeDistributions {
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
+            packageName = "Jellywave"
+            packageVersion = "1.0." + (System.getenv("JELLYWAVE_BUILD") ?: "0")
+            description = "Music player for Jellyfin, Emby and Plex"
+            vendor = "Jellywave"
+            copyright = "Jellywave contributors"
+            modules("java.desktop", "java.prefs", "java.naming", "java.sql", "java.management", "jdk.unsupported", "jdk.crypto.ec", "jdk.zipfs")
+            linux {
+                packageName = "jellywave"
+                iconFile.set(project.file("icons/jellywave.png"))
+                debMaintainer = "dxtchman@users.noreply.github.com"
+                menuGroup = "AudioVideo;Audio;Player"
+                appCategory = "sound"
+                rpmLicenseType = "Proprietary"
+            }
+            windows {
+                iconFile.set(project.file("icons/jellywave.ico"))
+                menuGroup = "Jellywave"
+                menu = true
+                shortcut = true
+                perUserInstall = true
+                dirChooser = true
+                // Never change: it's how Windows knows a new build is an update of the same app.
+                upgradeUuid = "6c3b6f43-2d0e-4c1a-9a55-6f8a1b8f4e21"
+            }
+            macOS {
+                bundleID = "com.andy.jellywave"
+                dockName = "Jellywave"
+                project.file("icons/jellywave.icns").takeIf { it.exists() }?.let { iconFile.set(it) }
+            }
+        }
+    }
+}
