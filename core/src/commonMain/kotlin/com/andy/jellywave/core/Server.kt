@@ -1,0 +1,107 @@
+package com.andy.jellywave.core
+
+import kotlinx.serialization.Serializable
+
+enum class ServerKind(val label: String, val keyPrefix: String) {
+    JELLYFIN("Jellyfin", "jf"),
+    EMBY("Emby", "emby"),
+    PLEX("Plex", "plex");
+
+    companion object {
+        fun of(name: String?): ServerKind = entries.firstOrNull { it.name == name } ?: JELLYFIN
+    }
+}
+
+/**
+ * One saved sign-in. [ns] keeps song ids of different servers apart: empty for Jellyfin (its ids are unique
+ * everywhere), a short id of the server for Emby and Plex. Same fields as the Android app's accounts.
+ */
+@Serializable
+data class ServerAccount(
+    val id: String,
+    val kind: ServerKind,
+    val url: String,
+    val userId: String,
+    val userName: String,
+    val token: String,
+    val serverName: String,
+    val ns: String = "",
+    val machineId: String = "",
+    /** Plex: every address the server answers at, newline-separated, best first. */
+    val alt: String = "",
+) {
+    val title: String get() = serverName.ifBlank { url.substringAfter("://").substringBefore('/') }
+}
+
+/** What this device can play directly; anything else the server converts. */
+data class StreamProfile(
+    /** File formats played as they are, or null for "anything" (desktop: FFmpeg plays everything). */
+    val direct: Set<String>?,
+    /** Whether converted streams can be Ogg Opus (smaller, gapless); otherwise MP3. */
+    val opus: Boolean,
+)
+
+/** This app on this device, as servers see it. */
+data class Client(val deviceId: String, val deviceName: String, val platform: String, val version: String = "0.2")
+
+/** Everything the shared app needs from a media server. Ids are [Track.id]s of this server's songs. */
+interface MediaServer {
+    val account: ServerAccount
+    val kind: ServerKind get() = account.kind
+
+    /** Every song; fills [favorites] with the ids of hearted songs. */
+    suspend fun fetchTracks(favorites: MutableSet<String>): List<Track>
+    suspend fun playlists(): List<RemotePlaylist>
+    suspend fun playlistTracks(id: String): List<Track>
+    suspend fun setFavorite(id: String, favorite: Boolean)
+    /** LRC (or plain) lyrics text, or null. */
+    suspend fun lyrics(id: String): String?
+    /** Songs like this one (or this album), best first. [library] helps servers without their own mixes. */
+    suspend fun instantMix(id: String, library: List<Track>): List<Track>
+
+    fun imageUrl(art: String, size: Int = 600): String?
+    /** Where to stream a song from. [kbps] 0 means the original file. */
+    fun streamUrl(t: Track, kbps: Int, profile: StreamProfile): String
+    /** Called (off the main thread) right before [url] is fetched; Plex needs to be asked first. */
+    suspend fun prepareStream(url: String) {}
+
+    suspend fun reportStart(id: String, durationMs: Long)
+    suspend fun reportProgress(id: String, posMs: Long, paused: Boolean, durationMs: Long)
+    suspend fun reportStop(id: String, posMs: Long, durationMs: Long)
+
+    suspend fun logout()
+
+    /** When the server can't be reached: tries its other addresses. Returns the account with the one that works. */
+    suspend fun reconnect(): ServerAccount? = null
+}
+
+fun serverFor(a: ServerAccount, client: Client): MediaServer = when (a.kind) {
+    ServerKind.JELLYFIN, ServerKind.EMBY -> JellyfinClient(a, client)
+    ServerKind.PLEX -> PlexClient(a, client)
+}
+
+/** "http(s)://..." from what was typed: https for domain names, http for home addresses (like the Android app). */
+object ServerAddress {
+    private val localSuffixes = listOf(".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
+    private val ipv4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
+    fun normalize(input: String): String {
+        val s = input.trim().trimEnd('/')
+        if (s.startsWith("http://", ignoreCase = true) || s.startsWith("https://", ignoreCase = true)) return s
+        return (if (isLocal(s)) "http://" else "https://") + s
+    }
+
+    fun isLocal(address: String): Boolean {
+        val hostPort = address.substringBefore('/')
+        if (hostPort.startsWith("[") || hostPort.count { it == ':' } > 1) return true
+        val host = hostPort.substringBefore(':').lowercase()
+        val port = hostPort.substringAfter(':', "")
+        if (port.isNotEmpty()) return port != "443" && port != "8920"
+        return host == "localhost" || !host.contains('.') || ipv4.matches(host) || localSuffixes.any { host.endsWith(it) }
+    }
+}
+
+internal fun wrapId(ns: String, raw: String) = if (ns.isEmpty() || raw.isEmpty()) raw else "$ns~$raw"
+internal fun rawId(id: String) = id.substringAfter('~')
+
+internal fun newAccountId(): String = "s" + (1..8).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")

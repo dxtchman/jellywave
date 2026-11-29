@@ -1,0 +1,52 @@
+plugins {
+    id("org.jetbrains.kotlin.multiplatform")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.compose")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+/**
+ * Everything the desktop and iPhone apps share: songs and servers (Jellyfin, Emby, Plex), the library, lyrics,
+ * the queue, the equalizer math and all the screens. Each app adds only its audio player and a window.
+ */
+kotlin {
+    jvmToolchain(17)
+    jvm("desktop")
+    listOf(iosArm64(), iosSimulatorArm64()).forEach {
+        it.binaries.framework {
+            baseName = "JellywaveCore"
+            isStatic = true
+        }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.material3)
+            implementation(compose.materialIconsExtended)
+            implementation(compose.ui)
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+            implementation("org.jetbrains.kotlinx:kotlinx-io-core:0.5.4")
+            implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
+            implementation("io.ktor:ktor-client-core:3.0.1")
+            implementation("com.russhwolf:multiplatform-settings:1.2.0")
+            implementation("io.coil-kt.coil3:coil-compose:3.0.0")
+            implementation("io.coil-kt.coil3:coil-network-ktor3:3.0.0")
+            implementation("com.squareup.okio:okio:3.9.1")
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        val desktopMain by getting {
+            dependencies {
+                implementation("io.ktor:ktor-client-okhttp:3.0.1")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
+            }
+        }
+        iosMain.dependencies {
+            implementation("io.ktor:ktor-client-darwin:3.0.1")
+        }
+    }
+}
