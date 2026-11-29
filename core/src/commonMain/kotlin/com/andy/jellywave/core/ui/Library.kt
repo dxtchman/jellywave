@@ -103,6 +103,8 @@ fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
                 if (favs.isNotEmpty()) Button(onClick = { app.player.play(favs, shuffled = true) }) { Text("Favorites") }
             }
         }
+        item { DaylistCard(app, nav) }
+        item { PromptCard(nav) }
         if (recent.isNotEmpty()) {
             item { SectionTitle("Recently added") }
             item {

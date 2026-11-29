@@ -63,6 +63,9 @@ sealed interface Screen {
     data class AlbumDetail(val key: String) : Screen
     data class ArtistDetail(val name: String) : Screen
     data class PlaylistDetail(val id: String, val name: String) : Screen
+    data object Daylist : Screen
+    /** A playlist made from a typed sentence. */
+    data class Prompt(val text: String) : Screen
 }
 
 /** A stack of screens, and whether the full-screen player is open. */
@@ -109,6 +112,8 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
     val app = remember { AppState(platform, engine) }
     val nav = remember { Nav() }
     LaunchedEffect(Unit) { onState(app, nav) }
+    // Remembers when songs are played, so the daylist learns what you like at each time of day.
+    LaunchedEffect(app) { PlayHistory.follow(app) }
     setSingletonImageLoaderFactory { ctx ->
         ImageLoader.Builder(ctx)
             .components { add(KtorNetworkFetcherFactory(httpClient = { Http.client })) }
@@ -194,5 +199,7 @@ private fun ScreenContent(app: AppState, nav: Nav, s: Screen, wide: Boolean) {
         is Screen.AlbumDetail -> AlbumScreen(app, nav, s.key)
         is Screen.ArtistDetail -> ArtistScreen(app, nav, s.name)
         is Screen.PlaylistDetail -> PlaylistScreen(app, nav, s.id, s.name)
+        Screen.Daylist -> DaylistScreen(app, nav)
+        is Screen.Prompt -> PromptScreen(app, nav, s.text)
     }
 }

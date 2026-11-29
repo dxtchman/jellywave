@@ -149,7 +149,7 @@ object Daylist {
      * past plays at the right hour), [daySeed] different every day (e.g. year * 1000 + day of year).
      */
     fun build(songs: List<MixSong>, history: List<MixPlay>, dayOfWeek: Int, hour: Int, utcOffsetSec: Int, daySeed: Int, size: Int = 50): Result? {
-        if (songs.size < 10) return null
+        if (songs.size < 3) return null
         val part = Part.of(hour)
         val byKey = songs.associateBy { it.key }
         // What you've played at this time of day before.
@@ -189,7 +189,7 @@ object Daylist {
         // The artists you play most at this hour may have a few more songs than the usual three.
         val caps = artistW.entries.sortedByDescending { it.value }.take(3).associate { it.key to 6 }
         val list = spreadArtists(scored.map { it.first }, 3, size, caps)
-        if (list.size < 8) return null
+        if (list.size < 3) return null
 
         val topGenre = list.flatMap { it.genres.map { g -> norm(g) } }.filter { it.isNotEmpty() }
             .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
@@ -229,10 +229,13 @@ object PromptMix {
         val songs: Int? = null,
         val minutes: Int? = null,
         val keywords: List<String> = emptyList(),
+        /** Set after [make] found nothing that really fits and picked the closest songs. */
+        val closest: Boolean = false,
     ) {
         /** What was understood, for showing under the playlist ("chill • 1990s • hip hop • about 60 min"). */
         val summary: String
             get() = buildList {
+                if (closest) add("nothing fit exactly, so these are the closest")
                 moods.forEach { add(Moods.all[it]?.label ?: it) }
                 genres.forEach { add(it) }
                 if (likeArtists.isNotEmpty()) add("like " + likeArtists.joinToString(", "))
@@ -378,8 +381,13 @@ object PromptMix {
         )
     }
 
+    /** The songs picked, and whether they really match (false: nothing did, so these are the closest). */
+    data class Result(val keys: List<String>, val exact: Boolean)
+
     /** The playlist for [q] from [songs], as song keys. [nowSec] is the current time; [seed] varies each make. */
-    fun build(q: Query, songs: List<MixSong>, nowSec: Long, seed: Int): List<String> {
+    fun build(q: Query, songs: List<MixSong>, nowSec: Long, seed: Int): List<String> = make(q, songs, nowSec, seed).keys
+
+    fun make(q: Query, songs: List<MixSong>, nowSec: Long, seed: Int): Result {
         val r = Random(seed)
         val newest = if (q.recentlyAdded) songs.sortedByDescending { it.addedAt }.take(300).map { it.key }.toSet() else emptySet()
         val onlyN = q.onlyArtists.map { norm(it) }.toSet()
@@ -429,7 +437,10 @@ object PromptMix {
             if (s.plays > 0) score += 0.3
             s to score
         }
-        val kept = if (soft) scored.filter { it.second >= 2.5 } else scored
+        val matched = if (soft) scored.filter { it.second >= 2.5 } else scored
+        // Nothing (or almost nothing) fits the moods and words: offer the closest songs instead of an empty page.
+        val exact = !soft || matched.size >= minOf(5, scored.size)
+        val kept = if (exact) matched else scored
         val ordered = kept.sortedByDescending { it.second }
         val target = q.songs ?: q.minutes?.let { (it / 3.5).toInt() + 3 } ?: 50
         val top = ordered.take((target * 2.5).toInt().coerceAtLeast(target + 10)).map { it.first }
@@ -444,7 +455,7 @@ object PromptMix {
             out += s
             ms += s.durationMs
         }
-        return out.map { it.key }
+        return Result(out.map { it.key }, exact)
     }
 
     /** A name for the playlist: the sentence, tidied. */

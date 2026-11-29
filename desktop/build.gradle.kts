@@ -95,3 +95,9 @@ compose.desktop {
         }
     }
 }
+
+tasks.register<JavaExec>("featureShots") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.andy.jellywave.desktop.FeatureShotsKt")
+    args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
+}

@@ -74,6 +74,13 @@ class SmartMixTest {
         assertTrue(parse("my most played").mostPlayed)
     }
 
+    @Test fun closestSongsWhenNothingFits() {
+        val r = PromptMix.make(parse("polka"), lib, 0, 1)
+        assertFalse(r.exact)
+        assertTrue(r.keys.isNotEmpty())
+        assertTrue(PromptMix.make(parse("90s hip hop"), lib, 0, 1).exact)
+    }
+
     @Test fun unknownWordsAreSearched() {
         val q = parse("album songs")
         assertTrue("album" in q.keywords)
@@ -101,6 +108,6 @@ class SmartMixTest {
         val r = Daylist.build(lib, plays, dayOfWeek = 3, hour = 15, utcOffsetSec = 0, daySeed = 2)!!
         assertTrue(r.keys.count { it.startsWith("Slayer") } >= 3)
         assertTrue(r.title.contains("metal"))
-        assertNull(Daylist.build(lib.take(5), emptyList(), 1, 9, 0, 1))
+        assertNull(Daylist.build(lib.take(2), emptyList(), 1, 9, 0, 1))
     }
 }

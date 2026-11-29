@@ -20,6 +20,8 @@ kotlin {
     }
 
     sourceSets {
+        // Daylist and playlists from a sentence, shared with the Android app.
+        commonMain { kotlin.srcDir("../shared/common") }
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)

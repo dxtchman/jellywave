@@ -71,6 +71,20 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
 
     override suspend fun playlistTracks(id: String) = tracks(get("/Playlists/${raw(id)}/Items?UserId=$uid&Fields=$fields"))
 
+    override suspend fun createPlaylist(name: String, ids: List<String>) {
+        if (emby) {
+            // Emby takes these as URL parameters, not a JSON body.
+            send("POST", "/Playlists?Name=${urlEnc(name)}&Ids=${ids.joinToString(",") { raw(it) }}&MediaType=Audio&UserId=$uid")
+        } else {
+            send("POST", "/Playlists", buildJsonObject {
+                put("Name", name)
+                put("Ids", JsonArray(ids.map { JsonPrimitive(raw(it)) }))
+                put("UserId", uid)
+                put("MediaType", "Audio")
+            })
+        }
+    }
+
     override suspend fun setFavorite(id: String, favorite: Boolean) =
         send(if (favorite) "POST" else "DELETE", "/Users/$uid/FavoriteItems/${raw(id)}")
 

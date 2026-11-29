@@ -47,14 +47,15 @@ object SmartMixes {
         return Mix("daylist", "daylist", "daylist • ${r.title}", r.subtitle, c1, c2, r.keys.mapNotNull { byKey[it] })
     }
 
-    /** A playlist from a sentence: what was understood, and the songs. */
+    /** A playlist from a sentence: what was understood (with "closest" when nothing really fit), and the songs. */
     fun prompt(text: String, seed: Int): Pair<PromptMix.Query, List<Track>> {
         val tracks = Library.visible()
         val genres = tracks.flatMap { genresOf(it) }.toSet()
         val artists = tracks.flatMap { listOf(it.artistOrAlbumArtist) + it.artist.split(", ") }.toSet()
         val q = PromptMix.parse(text, genres, artists)
-        val keys = PromptMix.build(q, songs(tracks, PlayLog.all()), System.currentTimeMillis() / 1000, seed)
+        val r = PromptMix.make(q, songs(tracks, PlayLog.all()), System.currentTimeMillis() / 1000, seed)
         val byKey = tracks.associateBy { it.key }
-        return q to keys.mapNotNull { byKey[it] }
+        val shown = if (r.exact) q else q.copy(closest = true)
+        return shown to r.keys.mapNotNull { byKey[it] }
     }
 }

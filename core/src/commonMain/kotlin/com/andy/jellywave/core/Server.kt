@@ -54,6 +54,8 @@ interface MediaServer {
     suspend fun playlists(): List<RemotePlaylist>
     suspend fun playlistTracks(id: String): List<Track>
     suspend fun setFavorite(id: String, favorite: Boolean)
+    /** Makes a playlist on the server with these songs. */
+    suspend fun createPlaylist(name: String, ids: List<String>)
     /** LRC (or plain) lyrics text, or null. */
     suspend fun lyrics(id: String): String?
     /** Songs like this one (or this album), best first. [library] helps servers without their own mixes. */

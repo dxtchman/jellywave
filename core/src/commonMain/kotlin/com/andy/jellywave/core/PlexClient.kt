@@ -69,6 +69,12 @@ class PlexClient(override val account: ServerAccount, private val client: Client
     override suspend fun playlistTracks(id: String): List<Track> =
         meta(get("/playlists/${raw(id)}/items")).filter { it.str("type", "track") == "track" }.map { parseTrack(it, ns) }
 
+    override suspend fun createPlaylist(name: String, ids: List<String>) {
+        if (ids.isEmpty()) throw ServerError("Plex playlists need at least one song")
+        val uri = urlEnc("server://${account.machineId}/com.plexapp.plugins.library/library/metadata/${ids.joinToString(",") { raw(it) }}")
+        send("POST", "/playlists?type=audio&smart=0&title=${urlEnc(name)}&uri=$uri")
+    }
+
     override suspend fun setFavorite(id: String, favorite: Boolean) =
         send("PUT", "/:/rate?key=${raw(id)}&identifier=com.plexapp.plugins.library&rating=${if (favorite) 10 else -1}")
 
