@@ -93,7 +93,7 @@ class PlaybackService : MediaLibraryService() {
             .setReadTimeoutMs(30_000)
         // The PC's AI karaoke stems sit behind the Jellyfin sign-in: only those requests get the sign-in header.
         val authed = androidx.media3.datasource.ResolvingDataSource.Factory(http) { spec ->
-            if (AiKaraoke.isStemsUrl(spec.uri.toString())) spec.withAdditionalHeaders(mapOf("Authorization" to Jellyfin.authHeader())) else spec
+            if (AiKaraoke.isStemsUrl(spec.uri.toString())) spec.withAdditionalHeaders(mapOf("Authorization" to Server.authHeader())) else spec
         }
         // Audio is small, so buffer far ahead (up to 10 minutes or 48 MB): a song keeps playing through a dead zone.
         val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -153,7 +153,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         saveQueue()
-        reportedId?.let { id -> val pos = lastPos; io.launch { Jellyfin.reportStop(id, pos) } }
+        reportedId?.let { id -> val pos = lastPos; io.launch { Server.api.reportStop(id, pos) } }
         main.removeCallbacksAndMessages(null)
         Engine.player = null
         Engine.reconfigure = null
@@ -178,7 +178,7 @@ class PlaybackService : MediaLibraryService() {
     private val tick = object : Runnable {
         override fun run() {
             lastPos = player.currentPosition
-            reportedId?.let { id -> val pos = lastPos; io.launch { Jellyfin.reportProgress(id, pos, false) } }
+            reportedId?.let { id -> val pos = lastPos; io.launch { Server.api.reportProgress(id, pos, false) } }
             countPlayIfHalfway()
             saveResume()
             main.postDelayed(this, 10_000)
@@ -195,7 +195,7 @@ class PlaybackService : MediaLibraryService() {
             if (privateSession()) return
             Library.notePlayed(key)
             val t = Library.get(key) ?: return
-            if (t.source == Source.JELLYFIN && !Jellyfin.online()) Library.addPendingPlay(t.id)
+            if (Server.owns(t) && !Server.online()) Library.addPendingPlay(t.id)
             PlayLog.add(t, minOf(dur, player.currentPosition.coerceAtLeast(dur / 2)))
             Scrobbler.scrobble(t, startedAt)
         }
@@ -226,12 +226,12 @@ class PlaybackService : MediaLibraryService() {
                 DiscordShare.songStarted(t)
             }
             val stopPos = if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) reportedDuration else lastPos
-            reportedId?.let { id -> io.launch { Jellyfin.reportStop(id, stopPos) } }
+            reportedId?.let { id -> io.launch { Server.api.reportStop(id, stopPos) } }
             val t = Library.get(mediaItem?.mediaId)
-            reportedId = t?.takeIf { it.source == Source.JELLYFIN }?.id
+            reportedId = t?.takeIf { Server.owns(it) }?.id
             reportedDuration = t?.durationMs ?: 0L
             lastPos = 0L
-            reportedId?.let { id -> io.launch { Jellyfin.reportStart(id) } }
+            reportedId?.let { id -> io.launch { Server.api.reportStart(id) } }
             applyGain(t)
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) saveQueue()
             djOnTransition(mediaItem?.mediaId)
@@ -278,7 +278,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             lastPos = player.currentPosition
-            reportedId?.let { id -> val pos = lastPos; io.launch { Jellyfin.reportProgress(id, pos, !isPlaying) } }
+            reportedId?.let { id -> val pos = lastPos; io.launch { Server.api.reportProgress(id, pos, !isPlaying) } }
             main.removeCallbacks(tick)
             if (isPlaying) {
                 errorsInARow = 0
@@ -317,7 +317,7 @@ class PlaybackService : MediaLibraryService() {
             Eq.setReplayGain(0f)
             return
         }
-        val albumG = if (Settings.rgMode == 1 && t.source == Source.JELLYFIN) Library.albumGain[t.albumKey.removePrefix("jf:album:")] else null
+        val albumG = if (Settings.rgMode == 1 && t.source == Source.JELLYFIN) Server.albumId(t.albumKey)?.let { Library.albumGain[it] } else null
         val g = albumG ?: t.gainDb
         if (g != null) {
             localGainPending = false

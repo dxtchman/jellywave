@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -60,7 +61,9 @@ import androidx.compose.ui.unit.sp
 import com.andy.jellywave.BuildConfigInfo
 import com.andy.jellywave.Downloads
 import com.andy.jellywave.Eq
-import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Server
+import com.andy.jellywave.ServerAccount
+import com.andy.jellywave.Servers
 import com.andy.jellywave.Library
 import com.andy.jellywave.Lyrics
 import com.andy.jellywave.PlayerUi
@@ -139,10 +142,12 @@ fun SettingsScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar("Settings")
 
-        Section("Jellyfin")
-        if (Jellyfin.signedIn) {
+        Section("Servers")
+        val accounts = remember(Settings.serverAccount, Settings.server, Library.syncing) { Servers.all() }
+        var removing by remember { mutableStateOf<ServerAccount?>(null) }
+        if (Server.signedIn) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Text("Signed in as ${Settings.userName}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("${Server.label} • signed in as ${Settings.userName}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(listOf(Settings.serverName, Settings.server).filter { it.isNotBlank() }.joinToString(" • "), color = JW.dim, fontSize = 13.sp)
                 Text(
                     when {
@@ -157,17 +162,32 @@ fun SettingsScreen() {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = { Library.sync(showToast = true) }, enabled = !Library.syncing && !Settings.offline) { Text("Sync now") }
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            Jellyfin.logout()
-                            Library.clearRemote()
-                        }
-                    }) { Text("Sign out") }
+                    OutlinedButton(onClick = { Servers.active()?.let { removing = it } ?: scope.launch { Servers.signOut() } }) { Text("Sign out") }
                 }
             }
             ClickRow("Your genres and artists", com.andy.jellywave.TasteProfile.describe()) { com.andy.jellywave.TasteProfile.edit() }
         } else {
-            LoginForm()
+            Text("Not signed in to a media server. Only songs on this phone and downloads are shown.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        }
+        accounts.filter { it.id != Settings.serverAccount || !Server.signedIn }.forEach { a ->
+            Row(Modifier.fillMaxWidth().clickable { Servers.switchTo(a) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Switch to ${a.title}", fontSize = 16.sp)
+                    Text("${a.kind.label} • ${a.userName}", color = JW.dim, fontSize = 13.sp)
+                }
+                TextButton(onClick = { removing = a }) { Text("Remove", color = JW.dim) }
+            }
+        }
+        ClickRow("Add a server", "Jellyfin, Emby or Plex") { Setup.add() }
+        ClickRow("Run setup again", "Start from the beginning: choose a server, sign in, then pick genres and artists") { Setup.start() }
+        removing?.let { a ->
+            AlertDialog(
+                onDismissRequest = { removing = null },
+                title = { Text("Sign out of ${a.title}?") },
+                text = { Text("Its songs leave your library. Downloads stay on the phone and come back if you sign in to this server again.") },
+                confirmButton = { TextButton(onClick = { removing = null; scope.launch { Servers.remove(a) } }) { Text("Sign out") } },
+                dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+            )
         }
         ChoiceRow("Streaming quality on Wi-Fi", qualities, Settings.quality) { Settings.quality = it }
         ChoiceRow("Streaming quality on mobile data", listOf(0 to "Same as Wi-Fi") + qualities.drop(1), Settings.mobileQuality) { Settings.mobileQuality = it }
@@ -237,7 +257,7 @@ fun SettingsScreen() {
             Text("Downloads are waiting for Wi-Fi.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         }
         Text(
-            "To keep a Jellyfin playlist downloaded, open it and tap the pin. Downloads keep going after you close the app.",
+            "To keep a server playlist downloaded, open it and tap the pin. Downloads keep going after you close the app.",
             color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp),
         )
         ClickRow(
@@ -327,7 +347,7 @@ fun SettingsScreen() {
         ClickRow("Rescan phone music", if (Library.scanning) "Scanning…" else "${Library.local.size} songs on this phone") {
             if (!Library.hasAudioPermission()) UiState.requestPermission() else Library.scanLocal()
         }
-        SwitchRow("Show source icons", "Cloud / downloaded icons next to Jellyfin songs.", Settings.showSourceBadges) { Settings.showSourceBadges = it }
+        SwitchRow("Show source icons", "Cloud / downloaded icons next to media server songs.", Settings.showSourceBadges) { Settings.showSourceBadges = it }
 
         Section("Lyrics")
         SwitchRow(
@@ -401,7 +421,7 @@ fun SettingsScreen() {
         val privateOn = com.andy.jellywave.privateSession()
         SwitchRow(
             "Private session",
-            if (privateOn) "On for the next few hours: nothing is added to stats, scrobbles, Jellyfin or Discord." else "Listen without it counting anywhere, for 6 hours.",
+            if (privateOn) "On for the next few hours: nothing is added to stats, scrobbles, your media server or Discord." else "Listen without it counting anywhere, for 6 hours.",
             privateOn,
         ) { Settings.privateUntil = if (it) System.currentTimeMillis() + 6 * 3600_000L else 0L }
         SwitchRow("Lyrics on the lock screen", "Shows the current lyric line in the notification and on the lock screen.", Settings.lockLyrics) { Settings.lockLyrics = it }
@@ -491,98 +511,6 @@ fun SettingsScreen() {
         Section("About")
         Text("Jellywave ${BuildConfigInfo.version(ctx)}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(40.dp))
-    }
-}
-
-@Composable
-private fun LoginForm() {
-    val scope = rememberCoroutineScope()
-    var server by remember { mutableStateOf(Settings.server) }
-    var user by remember { mutableStateOf(Settings.userName) }
-    var pass by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var qcSecret by remember { mutableStateOf<String?>(null) }
-    var qcCode by remember { mutableStateOf("") }
-    LaunchedEffect(qcSecret) {
-        val secret = qcSecret ?: return@LaunchedEffect
-        try {
-            var done = false
-            var tries = 0
-            while (!done && tries < 100) {
-                kotlinx.coroutines.delay(3000)
-                tries++
-                if (Jellyfin.quickConnectPoll(server, secret)) {
-                    val name = Jellyfin.quickConnectFinish(server, secret)
-                    Library.toast("Signed in as $name")
-                    Library.sync(showToast = true)
-                    done = true
-                }
-            }
-            if (!done) error = "Quick Connect timed out. Try again."
-        } catch (e: Exception) {
-            error = "Quick Connect failed: ${e.message}"
-        }
-        qcSecret = null
-    }
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Text("Connect your Jellyfin server to stream, download and sync favorites.", color = JW.dim, fontSize = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            server, { server = it }, label = { Text("Server address") }, placeholder = { Text("192.168.1.20:8096 or jelly.example.com") },
-            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(
-            pass, { pass = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), modifier = Modifier.fillMaxWidth(),
-        )
-        if (error != null) Text(error!!, color = Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-        if (qcSecret != null) {
-            Text(
-                "Quick Connect code: $qcCode",
-                fontSize = 22.sp, fontWeight = FontWeight.Bold, color = JW.accent, modifier = Modifier.padding(top = 10.dp),
-            )
-            Text(
-                "On a device that's already signed in to Jellyfin, open your user menu → Quick Connect and enter this code. Waiting…",
-                color = JW.dim, fontSize = 13.sp,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        TextButton(
-            onClick = {
-                error = null
-                scope.launch {
-                    try {
-                        val (secret, code) = Jellyfin.quickConnectStart(server)
-                        qcCode = code
-                        qcSecret = secret
-                    } catch (e: Exception) {
-                        error = "Quick Connect isn't available: ${e.message}"
-                    }
-                }
-            },
-            enabled = !busy && server.isNotBlank() && qcSecret == null,
-        ) { Text("Sign in with a Quick Connect code instead") }
-        Button(
-            onClick = {
-                busy = true
-                error = null
-                scope.launch {
-                    try {
-                        val name = Jellyfin.login(server, user.trim(), pass)
-                        Library.toast("Signed in as $name")
-                        Library.sync(showToast = true)
-                    } catch (e: Exception) {
-                        error = e.message ?: e.toString()
-                    }
-                    busy = false
-                }
-            },
-            enabled = !busy && server.isNotBlank() && user.isNotBlank(),
-        ) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = JW.bg) else Text("Sign in")
-        }
     }
 }
 

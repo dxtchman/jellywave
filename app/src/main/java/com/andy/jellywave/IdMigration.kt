@@ -45,6 +45,7 @@ object IdMigration {
      * over. Safe to call on every sync.
      */
     suspend fun run(before: List<Track>, after: List<Track>, serverFavorites: MutableSet<String>): Int {
+        val p = Server.kind.keyPrefix
         val nowIds = after.mapTo(HashSet()) { it.id }
         val limbo = readLimbo().filter { it.second > System.currentTimeMillis() - KEEP_MS }
         val gone = (before.filter { it.source == Source.JELLYFIN && it.id !in nowIds } +
@@ -58,7 +59,7 @@ object IdMigration {
         val since = limbo.associate { it.first.id to it.second }
         writeLimbo(gone.filter { it.id !in ids }.map { it to (since[it.id] ?: System.currentTimeMillis()) })
         if (ids.isEmpty()) return 0
-        val keys = ids.entries.associate { (o, n) -> "jf:$o" to "jf:$n" }
+        val keys = ids.entries.associate { (o, n) -> "$p:$o" to "$p:$n" }
         val wasFav = gone.filter { it.id in Library.jfFavorites } // before the ids below are swapped
 
         Library.remapKeys(keys, ids)
@@ -73,7 +74,7 @@ object IdMigration {
         for (o in wasFav) {
             val n = ids[o.id] ?: continue
             if (n !in serverFavorites) {
-                runCatching { Jellyfin.setFavorite(n, true) }.onSuccess { serverFavorites += n }
+                runCatching { Server.api.setFavorite(n, true) }.onSuccess { serverFavorites += n }
             }
         }
         return ids.size
@@ -84,13 +85,14 @@ object IdMigration {
      * phone already synced the new ids before it could match them itself. Applied once per list.
      */
     fun applyServerMap(moved: Map<String, String>, now: List<Track>): Int {
+        val p = Server.kind.keyPrefix
         if (moved.isEmpty()) return 0
         val stamp = moved.size.toString() + ":" + moved.entries.sumOf { (it.key + it.value).hashCode().toLong() }
         if (Settings.prefs.getString("id_moved_applied", "") == stamp) return 0
         val nowIds = now.mapTo(HashSet()) { it.id }
         val ids = moved.filter { (o, n) -> o !in nowIds && n in nowIds }
         if (ids.isNotEmpty()) {
-            val keys = ids.entries.associate { (o, n) -> "jf:$o" to "jf:$n" }
+            val keys = ids.entries.associate { (o, n) -> "$p:$o" to "$p:$n" }
             Library.remapKeys(keys, ids)
             Downloads.remap(ids)
             Lyrics.remap(keys)
@@ -124,9 +126,9 @@ object IdMigration {
         val q = p.getString("q_keys", "").orEmpty()
         if (q.isNotEmpty()) e.putString("q_keys", q.split('\n').joinToString("\n") { keys[it] ?: it })
         // Plays made offline, not sent to Jellyfin yet ("itemId|time").
-        val pending = p.getString("pending_plays", "").orEmpty()
+        val pending = p.getString(Servers.pk("pending_plays"), "").orEmpty()
         if (pending.isNotEmpty()) {
-            e.putString("pending_plays", pending.split('\n').joinToString("\n") { l -> ids[l.substringBefore('|')]?.let { it + "|" + l.substringAfter('|') } ?: l })
+            e.putString(Servers.pk("pending_plays"), pending.split('\n').joinToString("\n") { l -> ids[l.substringBefore('|')]?.let { it + "|" + l.substringAfter('|') } ?: l })
         }
         // Resume spots in long tracks.
         for ((o, n) in keys) {

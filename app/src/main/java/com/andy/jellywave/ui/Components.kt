@@ -82,7 +82,7 @@ import com.andy.jellywave.Album
 import com.andy.jellywave.ArtLookup
 import com.andy.jellywave.DiscordShare
 import com.andy.jellywave.Downloads
-import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Server
 import com.andy.jellywave.Library
 import com.andy.jellywave.Mixes
 import com.andy.jellywave.PlayerUi
@@ -197,7 +197,7 @@ fun SourceBadge(t: Track) {
     when {
         p != null -> CircularProgressIndicator(progress = { p }, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
         Downloads.done.contains(t.id) -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = JW.accent, modifier = Modifier.size(15.dp))
-        else -> Icon(Icons.Rounded.Cloud, "Jellyfin", tint = JW.faint, modifier = Modifier.size(15.dp))
+        else -> Icon(Icons.Rounded.Cloud, Server.label, tint = JW.faint, modifier = Modifier.size(15.dp))
     }
 }
 
@@ -292,7 +292,7 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
     val nav = LocalNav.current
     val t = tracks.firstOrNull() ?: return
     val single = tracks.size == 1
-    val jfTracks = tracks.filter { it.source == Source.JELLYFIN }
+    val jfTracks = tracks.filter { Server.owns(it) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         MenuItem("Play next", Icons.Rounded.SkipNext) { onDismiss(); PlayerUi.playNext(tracks) }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { onDismiss(); PlayerUi.addToQueue(tracks) }
@@ -311,7 +311,7 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
                 val mix = Mixes.radio(t)
                 if (mix.size < 4) Library.toast("Not enough similar songs yet") else PlayerUi.play(mix)
             }
-            if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
+            if (Server.owns(t) && Server.signedIn && !Settings.offline) {
                 MenuItem("Instant mix", Icons.Rounded.AutoAwesome) { onDismiss(); instantMix(t.id) }
             }
             if (t.source == Source.LOCAL) {
@@ -325,7 +325,7 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
             val allDone = jfTracks.all { Downloads.done.contains(it.id) }
             if (allDone) {
                 MenuItem("Remove download", Icons.Rounded.Delete) { onDismiss(); Downloads.delete(jfTracks.map { it.id }) }
-            } else if (Jellyfin.signedIn && !Settings.offline) {
+            } else if (Server.signedIn && !Settings.offline) {
                 MenuItem("Download", Icons.Rounded.Download) { onDismiss(); Downloads.enqueue(jfTracks) }
             }
         }
@@ -341,8 +341,8 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
 fun instantMix(itemId: String) {
     UiState.scope.launch {
         try {
-            val ts = Jellyfin.instantMix(itemId)
-            if (ts.isEmpty()) return@launch Library.toast("Jellyfin had no mix for this")
+            val ts = Server.api.instantMix(itemId)
+            if (ts.isEmpty()) return@launch Library.toast("${Server.label} had no mix for this")
             Library.remember(ts)
             PlayerUi.play(ts)
         } catch (e: Exception) {
@@ -368,13 +368,13 @@ fun PlayShuffleRow(tracks: List<Track>, extra: @Composable () -> Unit = {}) {
 /** Download button for a set of Jellyfin songs (album, playlist...). */
 @Composable
 fun DownloadAllButton(tracks: List<Track>) {
-    val jf = tracks.filter { it.source == Source.JELLYFIN }
+    val jf = tracks.filter { Server.owns(it) }
     if (jf.isEmpty()) return
     val done = jf.count { Downloads.done.contains(it.id) }
     val busy = jf.any { Downloads.progress.containsKey(it.id) }
     IconButton(onClick = {
         if (done == jf.size) Downloads.delete(jf.map { it.id })
-        else if (Jellyfin.signedIn && !Settings.offline) Downloads.enqueue(jf)
+        else if (Server.signedIn && !Settings.offline) Downloads.enqueue(jf)
     }) {
         when {
             busy -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -452,23 +452,23 @@ fun AddToPlaylistDialog() {
                         }
                     }
                 }
-                val jfIds = tracks.filter { it.source == Source.JELLYFIN }.map { it.id }
-                if (jfIds.isNotEmpty() && Jellyfin.signedIn && !Settings.offline) {
+                val jfIds = tracks.filter { Server.owns(it) }.map { it.id }
+                if (jfIds.isNotEmpty() && Server.signedIn && !Settings.offline) {
                     HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                    Text("On your Jellyfin server", color = JW.dim, fontSize = 12.sp)
+                    Text("On your ${Server.label} server", color = JW.dim, fontSize = 12.sp)
                     TextButton(onClick = {
                         val n = name.ifBlank { "New playlist" }
                         UiState.addToPlaylist = null
                         UiState.scope.launch {
                             try {
-                                Jellyfin.createPlaylist(n, jfIds)
-                                Library.toast("Created $n on Jellyfin")
+                                Server.api.createPlaylist(n, jfIds)
+                                Library.toast("Created $n on ${Server.label}")
                                 Library.refreshPlaylists()
                             } catch (e: Exception) {
                                 Library.toast("Couldn't create the playlist: ${e.message}")
                             }
                         }
-                    }) { Text("Create \"${name.ifBlank { "New playlist" }}\" on Jellyfin") }
+                    }) { Text("Create \"${name.ifBlank { "New playlist" }}\" on ${Server.label}") }
                     LazyColumn(Modifier.heightIn(max = 160.dp)) {
                         items(Library.remotePlaylists, key = { "jf" + it.id }) { p ->
                             Text(
@@ -478,8 +478,8 @@ fun AddToPlaylistDialog() {
                                     UiState.addToPlaylist = null
                                     UiState.scope.launch {
                                         try {
-                                            Jellyfin.addToPlaylist(p.id, jfIds)
-                                            Library.toast("Added to ${p.name} on Jellyfin")
+                                            Server.api.addToPlaylist(p.id, jfIds)
+                                            Library.toast("Added to ${p.name} on ${Server.label}")
                                             Library.refreshPlaylists()
                                         } catch (e: Exception) {
                                             Library.toast("Couldn't add to ${p.name}: ${e.message}")

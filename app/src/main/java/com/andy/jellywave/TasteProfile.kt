@@ -36,6 +36,8 @@ object TasteProfile {
 
     private var loadedFor: String? = null
     private var checking = false
+    /** Set by "Run setup again": ask again once the (new) server's songs are in. */
+    var askNext = false
     private var syncedForPicker = false
 
     private fun localKey(uid: String) = "taste_$uid"
@@ -51,7 +53,7 @@ object TasteProfile {
 
     /** Loads the signed-in user's picks from the phone (nothing when signed out). Not called during composition. */
     private fun loadLocal() {
-        val uid = if (Jellyfin.signedIn) Settings.userId else ""
+        val uid = if (Server.signedIn) Settings.userId else ""
         if (loadedFor == uid) return
         loadedFor = uid
         use(if (uid.isEmpty()) null else Settings.prefs.getString(localKey(uid), null))
@@ -63,22 +65,27 @@ object TasteProfile {
      */
     fun check() {
         loadLocal()
-        if (!Jellyfin.signedIn || asking || checking) return
+        if (!Server.signedIn || asking || checking) return
+        if (askNext && Library.remote.isNotEmpty()) {
+            askNext = false
+            asking = true
+            return
+        }
         val uid = Settings.userId
         if (Settings.prefs.contains(localKey(uid))) return
         if (Library.remote.isEmpty()) return
         // Songs saved by older versions have one genre each and no artist popularity yet: sync once first so the
         // picker has both (the sync calls this again when it's done).
-        if (!syncedForPicker && Jellyfin.online() && (Analysis.artistFans.isEmpty() || Library.remote.none { it.genres.isNotEmpty() })) {
+        if (!syncedForPicker && Server.online() && (Analysis.artistFans.isEmpty() || Library.remote.none { it.genres.isNotEmpty() })) {
             syncedForPicker = true
             if (!Library.syncing) Library.sync()
             return
         }
         checking = true
         scope.launch {
-            val saved = runCatching { Jellyfin.getServerPref(SERVER_KEY) }
+            val saved = runCatching { Server.api.getServerPref(SERVER_KEY) }
             checking = false
-            if (uid != Settings.userId || !Jellyfin.signedIn) return@launch
+            if (uid != Settings.userId || !Server.signedIn) return@launch
             val json = saved.getOrNull()
             if (json != null && runCatching { JSONObject(json) }.isSuccess) {
                 Settings.prefs.edit().putString(localKey(uid), json).apply()
@@ -92,14 +99,14 @@ object TasteProfile {
 
     /** Opens the picker again (from Settings) to change the picks. */
     fun edit() {
-        if (Jellyfin.signedIn) asking = true
+        if (Server.signedIn) asking = true
     }
 
     /** Closes the picker. Skipping the first time counts as done, with nothing picked. */
     fun close(genres: List<String>?, artists: List<String>?) {
         asking = false
         val uid = Settings.userId
-        if (!Jellyfin.signedIn) return
+        if (!Server.signedIn) return
         if (genres == null || artists == null) {
             if (Settings.prefs.contains(localKey(uid))) return
             save(uid, emptyList(), emptyList(), skipped = true)
@@ -118,7 +125,7 @@ object TasteProfile {
         Settings.prefs.edit().putString(localKey(uid), json).apply()
         loadedFor = uid
         use(json)
-        scope.launch { runCatching { Jellyfin.setServerPref(SERVER_KEY, json) } }
+        scope.launch { runCatching { Server.api.setServerPref(SERVER_KEY, json) } }
     }
 
     /** "Hip-Hop & Rap, House • 6 artists", for Settings. */

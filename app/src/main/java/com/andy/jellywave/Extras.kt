@@ -75,7 +75,7 @@ object ArtLookup {
 
     private fun search(term: String, entity: String, album: String?): String? {
         val req = Request.Builder().url("https://itunes.apple.com/search?term=${Uri.encode(term.trim())}&entity=$entity&limit=8").build()
-        val body = Jellyfin.http.newCall(req).execute().use { it.body?.string() } ?: return null
+        val body = Server.http.newCall(req).execute().use { it.body?.string() } ?: return null
         val results = JSONObject(body).optJSONArray("results") ?: return null
         val list = (0 until results.length()).map { results.getJSONObject(it) }
         val best = if (album != null) list.firstOrNull { norm(it.str("collectionName")).let { n -> n.isNotEmpty() && (n.contains(norm(album)) || norm(album).contains(n)) } } else list.firstOrNull()
@@ -138,7 +138,7 @@ object Files {
             sb.append(
                 when (t.source) {
                     Source.LOCAL -> t.path
-                    Source.JELLYFIN -> "${Settings.server.trimEnd('/')}/Audio/${t.id}/stream?static=true"
+                    Source.JELLYFIN -> if (Server.kind == ServerKind.JELLYFIN) "${Settings.server.trimEnd('/')}/Audio/${t.id}/stream?static=true" else t.key
                     Source.PODCAST -> t.uri
                 },
             ).append('\n')

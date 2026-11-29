@@ -34,12 +34,15 @@ data class RemoteDevice(
 )
 
 object Remote {
+    private fun base() = JellyfinApi.apiBase(Server.kind, Settings.server)
+    private fun Request.Builder.signed() = apply { Server.api.authHeaders().forEach { (k, v) -> header(k, v) } }
+
     suspend fun devices(): List<RemoteDevice> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
-            .url("${Settings.server.trimEnd('/')}/Sessions?ControllableByUserId=${Settings.userId}&ActiveWithinSeconds=960")
-            .header("Authorization", Jellyfin.authHeader())
+            .url("${base()}/Sessions?ControllableByUserId=${Settings.userId}&ActiveWithinSeconds=960")
+            .signed()
             .build()
-        val body = Jellyfin.http.newCall(req).execute().use { r ->
+        val body = Server.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             r.body?.string() ?: "[]"
         }
@@ -60,11 +63,11 @@ object Remote {
 
     private suspend fun post(path: String) = withContext(Dispatchers.IO) {
         val req = Request.Builder()
-            .url(Settings.server.trimEnd('/') + path)
-            .header("Authorization", Jellyfin.authHeader())
+            .url(base() + path)
+            .signed()
             .post("".toRequestBody(null))
             .build()
-        Jellyfin.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("HTTP ${r.code}") }
+        Server.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("HTTP ${r.code}") }
     }
 
     /** command: PlayPause, NextTrack, PreviousTrack, Stop */
@@ -72,7 +75,7 @@ object Remote {
 
     /** Plays these Jellyfin songs on the other device. */
     suspend fun playOn(sessionId: String, itemIds: List<String>, startIndex: Int) =
-        post("/Sessions/$sessionId/Playing?playCommand=PlayNow&itemIds=${itemIds.take(300).joinToString(",")}&startIndex=$startIndex")
+        post("/Sessions/$sessionId/Playing?playCommand=PlayNow&itemIds=${itemIds.take(300).joinToString(",") { it.substringAfter('~') }}&startIndex=$startIndex")
 }
 
 // ---------------- Scrobbling: ListenBrainz and Last.fm ----------------
@@ -151,7 +154,7 @@ object Scrobbler {
         val req = Request.Builder().url("https://api.listenbrainz.org/1/submit-listens")
             .header("Authorization", "Token ${Settings.lbToken.trim()}")
             .post(body.toString().toRequestBody(json)).build()
-        Jellyfin.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("ListenBrainz HTTP ${r.code}") }
+        Server.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("ListenBrainz HTTP ${r.code}") }
     }
 
     private fun sign(params: Map<String, String>): String =
@@ -166,7 +169,7 @@ object Scrobbler {
         params.forEach { (k, v) -> form.add(k, v) }
         form.add("format", "json")
         val req = Request.Builder().url(LASTFM).post(form.build()).build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             val o = JSONObject(r.body?.string() ?: "{}")
             if (!r.isSuccessful || o.has("error")) throw IOException("Last.fm: " + o.str("message", "HTTP ${r.code}"))
             return o
@@ -180,7 +183,7 @@ object Scrobbler {
         val form = FormBody.Builder()
         params.forEach { (k, v) -> form.add(k, v) }
         form.add("format", "json")
-        val o = Jellyfin.http.newCall(Request.Builder().url(LASTFM).post(form.build()).build()).execute().use { r -> JSONObject(r.body?.string() ?: "{}") }
+        val o = Server.http.newCall(Request.Builder().url(LASTFM).post(form.build()).build()).execute().use { r -> JSONObject(r.body?.string() ?: "{}") }
         if (o.has("error")) throw IOException(o.str("message", "Last.fm sign-in failed"))
         val key = o.getJSONObject("session").str("key")
         withContext(Dispatchers.Main) {
@@ -219,7 +222,7 @@ object DiscordShare {
         lastKey = t.key
         scope.launch {
             try {
-                val art = t.art?.takeIf { it.startsWith("jfimg:") }?.let { Jellyfin.imageUrl(it, 300) }
+                val art = t.art?.takeIf { Server.isServerArt(it) }?.let { Server.imageUrl(it, 300) }
                 val embed = JSONObject()
                     .put("author", JSONObject().put("name", "${Settings.djName.ifBlank { Settings.userName.ifBlank { "Andy" } }} is listening to"))
                     .put("title", t.title)
@@ -229,7 +232,7 @@ object DiscordShare {
                 if (art != null && !Settings.server.contains("192.168.") && !Settings.server.contains("://10.")) embed.put("thumbnail", JSONObject().put("url", art))
                 val body = JSONObject().put("username", "Jellywave").put("embeds", JSONArray().put(embed))
                 val req = Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType())).build()
-                Jellyfin.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("HTTP ${r.code}") }
+                Server.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("HTTP ${r.code}") }
                 if (manual) withContext(Dispatchers.Main) { Library.toast("Shared to Discord") }
             } catch (e: Exception) {
                 if (manual) withContext(Dispatchers.Main) { Library.toast("Discord post failed: ${e.message}") }

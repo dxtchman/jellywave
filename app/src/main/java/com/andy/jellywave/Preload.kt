@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
 
 /** The cache key for a stream address: the address without the sign-in token, so signing in again keeps the cache. */
 object StreamKey {
-    private val private = setOf("apikey", "api_key", "deviceid", "userid")
+    private val private = setOf("apikey", "api_key", "deviceid", "userid", "x-plex-token", "x-plex-client-identifier")
 
     fun of(url: String): String {
         val q = url.indexOf('?')
@@ -38,7 +38,7 @@ object StreamKey {
     }
 
     /** Converted streams (anything but the original file) can't safely be resumed from the middle. */
-    fun isConverted(url: String) = !url.contains("static=true")
+    fun isConverted(url: String) = !url.contains("static=true") && !url.contains("/library/parts/")
 }
 
 /**
@@ -156,7 +156,7 @@ object Preload {
     fun update(ctx: Context, player: Player) {
         val count = Settings.preloadCount
         val allowed = count > 0 && !Settings.offline && !Engine.casting &&
-            (Settings.preloadOnMobile || !Jellyfin.onMeteredNetwork())
+            (Settings.preloadOnMobile || !Server.onMeteredNetwork())
         val cur = player.currentMediaItemIndex
         playingKey = player.currentMediaItem?.localConfiguration?.uri?.toString()?.let(StreamKey::of)
         val next = ArrayList<Target>()
@@ -218,7 +218,7 @@ object Preload {
                 continue
             }
             idleRounds = 0
-            if (!Jellyfin.online()) {
+            if (!Server.online()) {
                 synchronized(lock) { lock.wait(15_000) }
                 continue
             }

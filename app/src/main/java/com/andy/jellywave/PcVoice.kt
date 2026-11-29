@@ -83,11 +83,11 @@ object PcVoice {
     private val cache = object : LinkedHashMap<String, Future<Wav.Pcm>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Future<Wav.Pcm>>?) = size > 12
     }
-    private val http by lazy { Jellyfin.http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build() }
+    private val http by lazy { Server.http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build() }
     private val json = "application/json".toMediaType()
 
     /** On, signed in, online, and the PC answered recently. */
-    fun usable() = Jellyfin.signedIn && !Settings.offline && System.currentTimeMillis() > downUntil
+    fun usable() = Server.signedIn && Server.hasCompanion && !Settings.offline && System.currentTimeMillis() > downUntil
 
     /** A short note that the DJ is quiet and why, at most every 10 minutes. */
     fun tellUnavailable() {
@@ -95,7 +95,7 @@ object PcVoice {
         if (now - toldAt < 10 * 60_000) return
         toldAt = now
         val why = when {
-            !Jellyfin.signedIn -> "sign in to Jellyfin"
+            !Server.signedIn -> "sign in to Jellyfin"
             Settings.offline -> "you're in offline mode"
             lastError.isNotEmpty() -> lastError
             else -> "your PC didn't answer in time"
@@ -106,7 +106,7 @@ object PcVoice {
     private fun url(path: String) = Settings.server.trimEnd('/') + "/jellywave/voice/" + path
 
     private fun call(path: String, body: JSONObject? = null): ByteArray {
-        val req = Request.Builder().url(url(path)).header("Authorization", Jellyfin.authHeader())
+        val req = Request.Builder().url(url(path)).header("Authorization", Server.authHeader())
             .apply { if (body != null) post(body.toString().toRequestBody(json)) }
             .build()
         http.newCall(req).execute().use { r ->

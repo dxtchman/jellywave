@@ -95,10 +95,10 @@ object Lyrics {
         // 0. Word-timed lyrics from your PC, saved earlier: the best there is.
         val saved = File(dir(), hash(t.key) + ".lrc")
         if (saved.exists()) saved.readText().takeIf { hasWordTimes(it) }?.let { return it }
-        // 1. Jellyfin
-        if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
+        // 1. The media server
+        if (Server.owns(t) && Server.signedIn && !Settings.offline) {
             try {
-                Jellyfin.lyrics(t.id)?.let { if (isTimed(it)) return it else plain = it }
+                Server.api.lyrics(t.id)?.let { if (isTimed(it)) return it else plain = it }
             } catch (e: Exception) {
             }
         }
@@ -134,7 +134,7 @@ object Lyrics {
 
     private fun httpGet(url: String): String? {
         val req = Request.Builder().url(url).header("User-Agent", "Jellywave (https://github.com/dxtchman/jellywave)").build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             if (r.code == 404) return null
             if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
             return r.body?.string()

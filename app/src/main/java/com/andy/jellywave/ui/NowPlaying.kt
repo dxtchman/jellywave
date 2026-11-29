@@ -304,7 +304,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Text(
                         when {
                             com.andy.jellywave.Dj.active -> "DJ • " + com.andy.jellywave.Dj.setLabel.uppercase()
-                            t.source == Source.JELLYFIN -> if (com.andy.jellywave.Downloads.has(t.id)) "JELLYFIN • DOWNLOADED" else "JELLYFIN • STREAMING"
+                            t.source == Source.JELLYFIN -> (if (com.andy.jellywave.Server.owns(t)) com.andy.jellywave.Server.label.uppercase() else "SERVER") + if (com.andy.jellywave.Downloads.has(t.id)) " • DOWNLOADED" else " • STREAMING"
                             else -> "ON THIS PHONE"
                         },
                         fontSize = 11.sp, letterSpacing = 1.5.sp, color = JW.dim,

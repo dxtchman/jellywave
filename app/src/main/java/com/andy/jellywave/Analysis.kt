@@ -245,15 +245,15 @@ object Analysis {
     }
 
     private fun downloadServer() {
-        if (!Jellyfin.online()) return
+        if (!Server.online() || !Server.hasCompanion) return
         val prefs = Settings.prefs
         val etag = if (serverFile().exists()) prefs.getString("analysis_server_etag", "").orEmpty() else ""
         val req = Request.Builder()
             .url(Settings.server.trimEnd('/') + "/jellywave/analysis.json")
-            .header("Authorization", Jellyfin.authHeader())
+            .header("Authorization", Server.authHeader())
             .apply { if (etag.isNotEmpty()) header("If-None-Match", etag) }
             .build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             if (r.code == 304 || !r.isSuccessful) return
             val text = r.body?.string() ?: return
             val parsed = parseServer(text)
@@ -281,7 +281,7 @@ object Analysis {
     fun source(t: Track): String? = when (t.source) {
         Source.LOCAL -> t.uri.ifEmpty { null }
         Source.JELLYFIN -> Downloads.file(t.id)?.path
-            ?: if (Settings.analyzeStreams && Jellyfin.online() && !Jellyfin.onMeteredNetwork()) Jellyfin.originalUrl(t.id) else null
+            ?: if (Settings.analyzeStreams && Server.owns(t) && Server.online() && !Server.onMeteredNetwork()) Server.api.originalUrl(t) else null
         Source.PODCAST -> null
     }
 
@@ -412,14 +412,14 @@ object Waveforms {
 
     /** This song's bars from the server's waves file, or null if the server has none for it. */
     private fun fetch(t: Track): ByteArray? {
-        if (!Jellyfin.online()) return null
+        if (!Server.online()) return null
         val (url, range) = Analysis.serverWaveRange(t.key) ?: return null
         val req = Request.Builder()
             .url(url)
-            .header("Authorization", Jellyfin.authHeader())
+            .header("Authorization", Server.authHeader())
             .header("Range", "bytes=${range.first}-${range.last}")
             .build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             // Anything but the exact piece (a server that ignores Range sends the whole file) is skipped.
             if (r.code != 206) return null
             val b = r.body?.bytes() ?: return null

@@ -51,7 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy.jellywave.Downloads
-import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Server
 import com.andy.jellywave.Library
 import com.andy.jellywave.PlayerUi
 import com.andy.jellywave.Settings
@@ -88,7 +88,7 @@ private fun runSwipe(id: String, t: Track) {
             Library.toast(if (Library.isFavorite(t)) "Added to favorites" else "Removed from favorites")
         }
         "playlist" -> UiState.addToPlaylist = listOf(t)
-        "download" -> if (t.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) Downloads.enqueue(listOf(t)) else Library.toast("Only Jellyfin songs can be downloaded")
+        "download" -> if (Server.owns(t) && Server.signedIn && !Settings.offline) Downloads.enqueue(listOf(t)) else Library.toast("Only songs from your media server can be downloaded")
     }
 }
 
@@ -280,7 +280,7 @@ fun SelectionBar() {
                     UiState.clearSelection()
                 }
             }
-            if (sel.any { it.source == Source.JELLYFIN } && Jellyfin.signedIn && !Settings.offline) {
+            if (sel.any { Server.owns(it) } && Server.signedIn && !Settings.offline) {
                 item { SelAction(Icons.Rounded.Download, "Download") { Downloads.enqueue(sel); UiState.clearSelection() } }
             }
             if (playlist != null) {

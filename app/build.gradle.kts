@@ -90,4 +90,6 @@ dependencies {
     implementation("net.jthink:jaudiotagger:3.0.1")
 
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for unit tests (Android's copy is only stubs off the phone).
+    testImplementation("org.json:json:20240303")
 }

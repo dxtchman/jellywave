@@ -101,21 +101,13 @@ object Library {
         Settings.init(app)
         Downloads.init(app)
         val p = Settings.prefs
-        jfFavorites = p.getString("jf_favs", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        readAccountPrefs()
         localFavorites = p.getString("local_favs", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
-        lastSync = p.getLong("last_sync", 0L)
         userPlaylists = readPlaylists(p.getString("user_playlists", "[]")!!)
-        remotePlaylists = readRemotePlaylists(p.getString("jf_playlists", "[]")!!)
         playCounts = readCounts(p.getString("play_counts", "{}")!!)
         recentPlays = p.getString("recent_plays", "")!!.split('\n').filter { it.isNotEmpty() }
         favAlbums = p.getString("fav_albums", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         pinnedPlaylists = Settings.autoDlPlaylists.split('\n').filter { it.isNotEmpty() }.toSet()
-        albumGain = try {
-            val o = JSONObject(p.getString("album_gain", "{}")!!)
-            o.keys().asSequence().associateWith { o.getDouble(it).toFloat() }
-        } catch (e: Exception) {
-            emptyMap()
-        }
         favArtists = p.getString("fav_artists", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         Podcasts.init()
         reindex()
@@ -124,7 +116,7 @@ object Library {
         scope.launch {
             val (l, r, b) = withContext(Dispatchers.IO) {
                 Analysis.init()
-                Triple(readCache("local_tracks.json"), readCache("jf_tracks.json"), readCache("jf_books.json"))
+                Triple(readCache("local_tracks.json"), readCache(Servers.pk("jf_tracks.json")), readCache(Servers.pk("jf_books.json")))
             }
             local = l
             remote = r
@@ -135,6 +127,60 @@ object Library {
             loadedSignal.complete(Unit)
             Widget.refresh(app)
         }
+    }
+
+    /** Reads the active server's favorites, playlists, leveling and last sync time. */
+    private fun readAccountPrefs() {
+        val p = Settings.prefs
+        jfFavorites = p.getString(Servers.pk("jf_favs"), "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        lastSync = p.getLong(Servers.pk("last_sync"), 0L)
+        remotePlaylists = readRemotePlaylists(p.getString(Servers.pk("jf_playlists"), "[]")!!)
+        albumGain = try {
+            val o = JSONObject(p.getString(Servers.pk("album_gain"), "{}")!!)
+            o.keys().asSequence().associateWith { o.getDouble(it).toFloat() }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** Takes the active server's songs out of memory (they stay saved) before switching servers. */
+    fun unloadRemote() {
+        remote = emptyList()
+        remotePlaylists = emptyList()
+        jfFavorites = emptySet()
+        audiobooks = emptyList()
+        albumGain = emptyMap()
+        syncError = null
+        favAlbums = favAlbums.filter { !Server.isServerKey(it) }.toSet()
+        extra.clear()
+        extra.putAll(Podcasts.episodes.values.flatten().associateBy { it.key })
+        reindex()
+        Analysis.clearServer()
+    }
+
+    /** Shows the newly active server's saved songs right away, then syncs it. */
+    fun loadRemote(sync: Boolean) {
+        readAccountPrefs()
+        scope.launch {
+            awaitLoaded()
+            val (r, b) = withContext(Dispatchers.IO) { readCache(Servers.pk("jf_tracks.json")) to readCache(Servers.pk("jf_books.json")) }
+            remote = r
+            audiobooks = b
+            extra.putAll(b.associateBy { it.key })
+            reindex()
+            Widget.refresh(app)
+            TasteProfile.check()
+            if (sync) sync(showToast = true)
+        }
+    }
+
+    /** Deletes what's saved for a server account that isn't the active one. */
+    fun deleteAccountData(accountId: String) {
+        File(app.filesDir, Servers.pk("jf_tracks.json", accountId)).delete()
+        File(app.filesDir, Servers.pk("jf_books.json", accountId)).delete()
+        val e = Settings.prefs.edit()
+        listOf("jf_favs", "jf_playlists", "album_gain", "last_sync", "pending_plays").forEach { e.remove(Servers.pk(it, accountId)) }
+        e.apply()
     }
 
     private fun reindex() {
@@ -198,7 +244,7 @@ object Library {
     /** Turns a stored art reference into something Coil can load. */
     fun artModel(art: String?, size: Int = 600): Any? = when {
         art == null -> null
-        art.startsWith("jfimg:") -> Jellyfin.imageUrl(art, size)
+        Server.isServerArt(art) -> Server.imageUrl(art, size)
         art.startsWith("content://") -> AudioArt(Uri.parse(art))
         else -> art
     }
@@ -208,7 +254,7 @@ object Library {
     fun metadata(t: Track): MediaMetadata {
         val artUri = when (t.source) {
             Source.LOCAL -> (ArtLookup.urlFor(t) ?: t.notifArt)?.let { Uri.parse(it) }
-            Source.JELLYFIN -> (t.art?.let { Jellyfin.imageUrl(it, 800) } ?: ArtLookup.urlFor(t))?.let { Uri.parse(it) }
+            Source.JELLYFIN -> (t.art?.let { Server.imageUrl(it, 800) } ?: ArtLookup.urlFor(t))?.let { Uri.parse(it) }
             Source.PODCAST -> t.art?.let { Uri.parse(it) }
         }
         return MediaMetadata.Builder()
@@ -236,8 +282,8 @@ object Library {
                 val f = Downloads.file(t.id)
                 when {
                     f != null -> Uri.fromFile(f).toString()
-                    Settings.offline || !Jellyfin.signedIn -> return null
-                    else -> Jellyfin.streamUrl(t.id)
+                    Settings.offline || !Server.signedIn || !Server.owns(t) -> return null
+                    else -> Server.api.streamUrl(t)
                 }
             }
         }
@@ -269,50 +315,64 @@ object Library {
     }
 
     fun sync(showToast: Boolean = false) {
-        if (!Jellyfin.signedIn || syncing || Settings.offline) return
+        if (!Server.signedIn || syncing || Settings.offline) return
         syncing = true
         syncError = null
+        var switched = false
         scope.launch {
             try {
                 awaitLoaded()
                 val favs = HashSet<String>()
-                val tracks = Jellyfin.fetchTracks(favs)
-                val pls = runCatching { Jellyfin.playlists() }.getOrDefault(remotePlaylists)
+                val account = Settings.serverAccount
+                val tracks = try {
+                    Server.api.fetchTracks(favs)
+                } catch (e: java.io.IOException) {
+                    // A Plex server reached at a home address from outside (or the other way round): try its others.
+                    if (!Server.api.reconnect()) throw e
+                    favs.clear()
+                    Server.api.fetchTracks(favs)
+                }
+                // Switched to another server while this one was loading: drop what came back.
+                if (account != Settings.serverAccount) {
+                    switched = true
+                    return@launch
+                }
+                val pls = runCatching { Server.api.playlists() }.getOrDefault(remotePlaylists)
                 // Songs whose files moved come back with new ids: carry everything kept by the old ids across.
                 val moved = runCatching { IdMigration.run(remote, tracks, favs) }.getOrDefault(0)
-                if (moved > 0) toast("Jellyfin moved $moved songs: your playlists, downloads and history came along")
+                if (moved > 0) toast("${Server.label} moved $moved songs: your playlists, downloads and history came along")
                 remote = tracks
                 jfFavorites = favs
                 remotePlaylists = pls
                 lastSync = System.currentTimeMillis()
                 reindex()
                 Settings.prefs.edit()
-                    .putString("jf_favs", favs.joinToString("\n"))
-                    .putLong("last_sync", lastSync)
-                    .putString("jf_playlists", writeRemotePlaylists(pls))
+                    .putString(Servers.pk("jf_favs"), favs.joinToString("\n"))
+                    .putLong(Servers.pk("last_sync"), lastSync)
+                    .putString(Servers.pk("jf_playlists"), writeRemotePlaylists(pls))
                     .apply()
-                withContext(Dispatchers.IO) { writeCache("jf_tracks.json", tracks) }
+                withContext(Dispatchers.IO) { writeCache(Servers.pk("jf_tracks.json"), tracks) }
                 runCatching {
                     val gains = HashMap<String, Float>()
                     val favA = HashSet<String>()
-                    Jellyfin.fetchAlbums(gains, favA)
+                    Server.api.fetchAlbums(gains, favA)
                     albumGain = gains
-                    favAlbums = favAlbums.filter { !it.startsWith("jf:") }.toSet() + favA.map { "jf:album:$it" }
+                    favAlbums = favAlbums.filter { !Server.isServerKey(it) }.toSet() + favA.map { Server.albumKey(it) }
                     val o = JSONObject()
                     gains.forEach { (k, v) -> o.put(k, v.toDouble()) }
-                    Settings.prefs.edit().putString("album_gain", o.toString()).putString("fav_albums", favAlbums.joinToString("\n")).apply()
+                    Settings.prefs.edit().putString(Servers.pk("album_gain"), o.toString()).putString("fav_albums", favAlbums.joinToString("\n")).apply()
                 }
                 runCatching {
-                    val names = Jellyfin.favoriteArtists()
+                    val names = Server.api.favoriteArtists()
                     val locals = favArtists.filter { n -> remote.none { it.artistOrAlbumArtist.lowercase() == n } }
                     favArtists = locals.toSet() + names.map { it.lowercase() }
                     Settings.prefs.edit().putString("fav_artists", favArtists.joinToString("\n")).apply()
                 }
                 runCatching {
-                    val books = Jellyfin.audiobooks()
+                    val books = Server.api.audiobooks()
                     audiobooks = books
                     remember(books)
-                    withContext(Dispatchers.IO) { writeCache("jf_books.json", books) }
+                    withContext(Dispatchers.IO) { writeCache(Servers.pk("jf_books.json"), books) }
                 }
                 runCatching { flushPendingPlays() }
                 Scrobbler.flush()
@@ -323,12 +383,14 @@ object Library {
                 Analysis.start()
                 runCatching { autoDownload() }
                 TasteProfile.check()
-                if (showToast) toast("Synced ${tracks.size} songs from Jellyfin")
+                if (showToast) toast("Synced ${tracks.size} songs from ${Server.label}")
             } catch (e: Exception) {
                 syncError = e.message ?: e.toString()
                 if (showToast) toast("Sync failed: $syncError")
             } finally {
                 syncing = false
+                // The sync that was running belonged to the server switched away from: sync the new one now.
+                if (switched) sync(showToast)
             }
         }
     }
@@ -340,16 +402,17 @@ object Library {
         audiobooks = emptyList()
         albumGain = emptyMap()
         // Jellyfin album and artist favorites belong to that server; phone ones stay.
-        favAlbums = favAlbums.filter { !it.startsWith("jf:") }.toSet()
+        favAlbums = favAlbums.filter { !Server.isServerKey(it) }.toSet()
         extra.clear()
         extra.putAll(Podcasts.episodes.values.flatten().associateBy { it.key })
         reindex()
-        File(app.filesDir, "jf_tracks.json").delete()
-        File(app.filesDir, "jf_books.json").delete()
+        File(app.filesDir, Servers.pk("jf_tracks.json")).delete()
+        File(app.filesDir, Servers.pk("jf_books.json")).delete()
         Analysis.clearServer()
         TasteProfile.check()
         Settings.prefs.edit()
-            .remove("jf_favs").remove("jf_playlists").remove("album_gain")
+            .remove(Servers.pk("jf_favs")).remove(Servers.pk("jf_playlists")).remove(Servers.pk("album_gain"))
+            .remove(Servers.pk("last_sync")).remove(Servers.pk("pending_plays"))
             .putString("fav_albums", favAlbums.joinToString("\n"))
             .apply()
     }
@@ -380,13 +443,14 @@ object Library {
     fun toggleFavorite(t: Track) {
         val fav = !isFavorite(t)
         if (t.source == Source.JELLYFIN) {
+            if (!Server.owns(t)) return toast("That song is on another server. Switch to it in Settings to change its favorite.")
             jfFavorites = if (fav) jfFavorites + t.id else jfFavorites - t.id
-            Settings.prefs.edit().putString("jf_favs", jfFavorites.joinToString("\n")).apply()
+            Settings.prefs.edit().putString(Servers.pk("jf_favs"), jfFavorites.joinToString("\n")).apply()
             scope.launch {
                 try {
-                    Jellyfin.setFavorite(t.id, fav)
+                    Server.api.setFavorite(t.id, fav)
                 } catch (e: Exception) {
-                    toast("Couldn't update favorite on Jellyfin: ${e.message}")
+                    toast("Couldn't update favorite on ${Server.label}: ${e.message}")
                 }
             }
         } else {
@@ -406,12 +470,12 @@ object Library {
         val fav = n !in favArtists
         favArtists = if (fav) favArtists + n else favArtists - n
         Settings.prefs.edit().putString("fav_artists", favArtists.joinToString("\n")).apply()
-        if (Jellyfin.signedIn && remote.any { it.artistOrAlbumArtist.lowercase() == n }) {
+        if (Server.signedIn && remote.any { it.artistOrAlbumArtist.lowercase() == n }) {
             scope.launch {
                 try {
-                    Jellyfin.setFavoriteArtist(name.trim(), fav)
+                    Server.api.setFavoriteArtist(name.trim(), fav)
                 } catch (e: Exception) {
-                    toast("Couldn't update favorite on Jellyfin: ${e.message}")
+                    toast("Couldn't update favorite on ${Server.label}: ${e.message}")
                 }
             }
         }
@@ -421,13 +485,13 @@ object Library {
         val fav = key !in favAlbums
         favAlbums = if (fav) favAlbums + key else favAlbums - key
         Settings.prefs.edit().putString("fav_albums", favAlbums.joinToString("\n")).apply()
-        val id = key.removePrefix("jf:album:")
-        if (key.startsWith("jf:album:") && !id.contains('|') && Jellyfin.signedIn) {
+        val id = Server.albumId(key)
+        if (id != null && Server.signedIn) {
             scope.launch {
                 try {
-                    Jellyfin.setFavorite(id, fav)
+                    Server.api.setFavorite(id, fav)
                 } catch (e: Exception) {
-                    toast("Couldn't update favorite on Jellyfin: ${e.message}")
+                    toast("Couldn't update favorite on ${Server.label}: ${e.message}")
                 }
             }
         }
@@ -457,9 +521,9 @@ object Library {
     fun refreshPlaylists() {
         scope.launch {
             runCatching {
-                val pls = Jellyfin.playlists()
+                val pls = Server.api.playlists()
                 remotePlaylists = pls
-                Settings.prefs.edit().putString("jf_playlists", writeRemotePlaylists(pls)).apply()
+                Settings.prefs.edit().putString(Servers.pk("jf_playlists"), writeRemotePlaylists(pls)).apply()
             }
         }
     }
@@ -467,14 +531,14 @@ object Library {
     /** Downloads favorites and pinned playlists, if those options are on. */
     private suspend fun autoDownload() {
         if (!Settings.autoDlFavorites && pinnedPlaylists.isEmpty()) return
-        if (Settings.offline || (Settings.autoDlWifiOnly && Jellyfin.onMeteredNetwork())) return
+        if (Settings.offline || (Settings.autoDlWifiOnly && Server.onMeteredNetwork())) return
         val want = LinkedHashMap<String, Track>()
         if (Settings.autoDlFavorites) {
             remote.forEach { if (it.id in jfFavorites || it.albumKey in favAlbums || it.artistOrAlbumArtist.lowercase() in favArtists) want[it.key] = it }
         }
         for (pid in pinnedPlaylists) {
             runCatching {
-                val ts = Jellyfin.playlistTracks(pid)
+                val ts = Server.api.playlistTracks(pid)
                 remember(ts)
                 cachePlaylist(pid, ts)
                 ts.forEach { want[it.key] = it }
@@ -487,22 +551,22 @@ object Library {
 
     fun addPendingPlay(itemId: String) {
         val p = Settings.prefs
-        val cur = p.getString("pending_plays", "")!!
-        p.edit().putString("pending_plays", (cur + "\n" + itemId + "|" + System.currentTimeMillis() / 1000).trim()).apply()
+        val cur = p.getString(Servers.pk("pending_plays"), "")!!
+        p.edit().putString(Servers.pk("pending_plays"), (cur + "\n" + itemId + "|" + System.currentTimeMillis() / 1000).trim()).apply()
     }
 
     private suspend fun flushPendingPlays() {
-        val lines = Settings.prefs.getString("pending_plays", "")!!.split('\n').filter { it.contains('|') }
+        val lines = Settings.prefs.getString(Servers.pk("pending_plays"), "")!!.split('\n').filter { it.contains('|') }
         if (lines.isEmpty()) return
         val left = ArrayList<String>()
         for (l in lines) {
             try {
-                Jellyfin.markPlayed(l.substringBefore('|'), l.substringAfter('|').toLong())
+                Server.api.markPlayed(l.substringBefore('|'), l.substringAfter('|').toLong())
             } catch (e: Exception) {
                 left += l
             }
         }
-        Settings.prefs.edit().putString("pending_plays", left.joinToString("\n")).apply()
+        Settings.prefs.edit().putString(Servers.pk("pending_plays"), left.joinToString("\n")).apply()
     }
 
     /** Songs got new ids on the server (see [IdMigration]): moves playlists, play counts, history and favorites. */
@@ -519,7 +583,7 @@ object Library {
         Settings.prefs.edit()
             .putString("play_counts", o.toString())
             .putString("recent_plays", recentPlays.joinToString("\n"))
-            .putString("jf_favs", jfFavorites.joinToString("\n"))
+            .putString(Servers.pk("jf_favs"), jfFavorites.joinToString("\n"))
             .apply()
     }
 

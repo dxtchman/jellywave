@@ -51,15 +51,23 @@ object Settings {
         if (::prefs.isInitialized) return
         prefs = ctx.getSharedPreferences("jellywave", Context.MODE_PRIVATE)
         if (deviceId.isEmpty()) deviceId = UUID.randomUUID().toString()
+        Servers.migrate()
     }
 
-    // Jellyfin
+    // Media server (the active one; see Servers for all saved ones)
     var server by Pref("server", "")
     var userName by Pref("user_name", "")
     var userId by Pref("user_id", "")
     var token by Pref("token", "")
     var deviceId by Pref("device_id", "")
     var serverName by Pref("server_name", "")
+    /** The active server's kind (a [ServerKind] name), account id in [Servers], id namespace, and Plex machine id. */
+    var serverKind by Pref("server_kind", "JELLYFIN")
+    var serverAccount by Pref("server_account", "")
+    var serverNs by Pref("server_ns", "")
+    var plexMachine by Pref("plex_machine", "")
+    /** The first-run setup (server type and sign-in) has been shown or skipped. */
+    var setupDone by Pref("setup_done", false)
     /** 0 = original quality, otherwise the transcode bitrate in kbps. */
     var quality by Pref("quality", 0)
     /** Separate quality for mobile data. 0 = same as Wi-Fi. */

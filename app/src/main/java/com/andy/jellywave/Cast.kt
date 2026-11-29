@@ -209,7 +209,7 @@ object CastItems {
     fun item(key: String): MediaItem? {
         val t = Library.get(key) ?: return null
         val (url, mime) = when (t.source) {
-            Source.JELLYFIN -> if (!Downloads.has(t.id) && Jellyfin.signedIn) Jellyfin.castUrl(t.id) to MimeTypes.AUDIO_MPEG
+            Source.JELLYFIN -> if (!Downloads.has(t.id) && Server.signedIn && Server.owns(t)) Server.api.castUrl(t) to MimeTypes.AUDIO_MPEG
                 else (LocalServer.urlFor(t) ?: return null) to LocalServer.mimeFor(t, Downloads.file(t.id)?.extension)
             Source.LOCAL -> (LocalServer.urlFor(t) ?: return null) to LocalServer.mimeFor(t)
             Source.PODCAST -> t.uri to MimeTypes.AUDIO_MPEG

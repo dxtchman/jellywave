@@ -87,14 +87,14 @@ object ArtistInfo {
         var mbid: String? = null
         var jfId: String? = null
 
-        if (Jellyfin.signedIn) {
-            runCatching { Jellyfin.artistItem(name) }.getOrNull()?.let { a ->
-                jfId = a.str("Id").ifEmpty { null }
-                mbid = a.optJSONObject("ProviderIds")?.str("MusicBrainzArtist")?.ifEmpty { null }
-                val overview = clean(a.str("Overview"))
+        if (Server.signedIn) {
+            runCatching { Server.api.artistItem(name) }.getOrNull()?.let { a ->
+                jfId = a.id.ifEmpty { null }
+                mbid = a.musicBrainzId
+                val overview = clean(a.overview)
                 if (overview.length > 40) {
                     bio = overview
-                    source = "Jellyfin"
+                    source = Server.label
                 }
             }
         }
@@ -119,7 +119,7 @@ object ArtistInfo {
             similar = runCatching { deezerRelated(d.optLong("id")) }.getOrDefault(emptyList())
         }
         if (similar.isEmpty() && jfId != null) {
-            similar = runCatching { Jellyfin.similarArtists(jfId!!).map { SimilarArtist(it, 0, null) } }.getOrDefault(emptyList())
+            similar = runCatching { Server.api.similarArtists(jfId!!).map { SimilarArtist(it, 0, null) } }.getOrDefault(emptyList())
         }
         return ArtistAbout(bio, source, link, fans, picture, similar)
     }
@@ -180,7 +180,7 @@ object ArtistInfo {
 
     private fun get(url: String): String? {
         val req = Request.Builder().url(url).header("User-Agent", UA).build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             if (r.code == 404) return null
             if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
             return r.body?.string()

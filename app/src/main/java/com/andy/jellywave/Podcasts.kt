@@ -50,7 +50,7 @@ object Podcasts {
 
     suspend fun search(q: String): List<Podcast> = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("https://itunes.apple.com/search?media=podcast&limit=30&term=${Uri.encode(q)}").build()
-        val body = Jellyfin.http.newCall(req).execute().use { it.body?.string() } ?: "{}"
+        val body = Server.http.newCall(req).execute().use { it.body?.string() } ?: "{}"
         val r = JSONObject(body).optJSONArray("results") ?: JSONArray()
         (0 until r.length()).map { r.getJSONObject(it) }.filter { it.str("feedUrl").isNotEmpty() }
             .map { Podcast(it.str("feedUrl"), it.str("collectionName"), it.str("artistName"), it.str("artworkUrl600").ifEmpty { it.str("artworkUrl100") }.ifEmpty { null }) }
@@ -104,7 +104,7 @@ object Podcasts {
 
     private suspend fun fetch(feed: String): List<Track> = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(feed).header("User-Agent", "Jellywave").build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)

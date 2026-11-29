@@ -156,7 +156,7 @@ object AutoEq {
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url).header("User-Agent", "Jellywave").build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
             return r.body?.string() ?: throw IllegalStateException("empty response")
         }

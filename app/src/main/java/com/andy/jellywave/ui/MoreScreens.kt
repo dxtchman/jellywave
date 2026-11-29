@@ -71,7 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy.jellywave.CastDevices
-import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Server
 import com.andy.jellywave.Library
 import com.andy.jellywave.PlayLog
 import com.andy.jellywave.PlayerUi
@@ -102,7 +102,7 @@ fun DevicesScreen() {
         onDispose { CastDevices.stopScan() }
     }
     LaunchedEffect(tick) {
-        if (!Jellyfin.signedIn || com.andy.jellywave.Settings.offline) return@LaunchedEffect
+        if (!Server.signedIn || !Server.api.hasRemoteDevices || com.andy.jellywave.Settings.offline) return@LaunchedEffect
         while (true) {
             try {
                 remote = Remote.devices()
@@ -137,12 +137,12 @@ fun DevicesScreen() {
             ListRow(d.name, d.description.ifBlank { "Chromecast" }, icon = Icons.Rounded.Cast, onClick = { CastDevices.select(d.id) })
         }
         item {
-            SectionTitle("Control other Jellyfin apps")
+            SectionTitle("Control other ${Server.label} apps")
             when {
-                !Jellyfin.signedIn -> Text("Sign in to Jellyfin to see your TV, PC and other devices here.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                !Server.signedIn || !Server.api.hasRemoteDevices -> Text("Sign in to Jellyfin or Emby to see your TV, PC and other devices here.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 error != null -> Text("Couldn't load devices: $error", color = Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 remote == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                remote!!.isEmpty() -> Text("No other Jellyfin apps are open right now.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                remote!!.isEmpty() -> Text("No other ${Server.label} apps are open right now.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
         items(remote ?: emptyList(), key = { "r" + it.id }) { d ->
@@ -162,10 +162,10 @@ fun DevicesScreen() {
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = {
                         val keys = PlayerUi.keys
-                        val ids = keys.mapNotNull { Library.get(it) }.filter { it.source == Source.JELLYFIN }.map { it.id }
-                        if (ids.isEmpty()) Library.toast("Your queue has no Jellyfin songs to send")
+                        val ids = keys.mapNotNull { Library.get(it) }.filter { Server.owns(it) }.map { it.id }
+                        if (ids.isEmpty()) Library.toast("Your queue has no ${Server.label} songs to send")
                         else send {
-                            val curId = Library.get(PlayerUi.currentKey)?.takeIf { it.source == Source.JELLYFIN }?.id
+                            val curId = Library.get(PlayerUi.currentKey)?.takeIf { Server.owns(it) }?.id
                             Remote.playOn(d.id, ids, ids.indexOf(curId).coerceAtLeast(0))
                             PlayerUi.controller?.pause()
                             Library.toast("Playing on ${d.name}")
@@ -178,7 +178,7 @@ fun DevicesScreen() {
         }
         item {
             Text(
-                "Songs from Jellyfin cast directly. Songs on your phone are sent over your Wi-Fi while casting.",
+                "Songs from your media server cast directly. Songs on your phone are sent over your Wi-Fi while casting.",
                 color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(16.dp),
             )
         }
@@ -346,7 +346,7 @@ fun ShowsTab() {
             SectionTitle("Audiobooks")
             if (bookAlbums.isEmpty()) {
                 Text(
-                    if (Jellyfin.signedIn) "Audiobooks in your Jellyfin library show up here after a sync." else "Connect Jellyfin to see your audiobooks.",
+                    if (Server.signedIn) "Audiobooks in your ${Server.label} library show up here after a sync." else "Connect Jellyfin or Emby to see your audiobooks.",
                     color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }

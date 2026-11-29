@@ -107,7 +107,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy.jellywave.Downloads
-import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Server
 import com.andy.jellywave.Letters
 import com.andy.jellywave.Library
 import com.andy.jellywave.PlayerUi
@@ -141,12 +141,12 @@ fun HomeScreen() {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Jellywave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
-            if (Jellyfin.signedIn) {
+            if (Server.signedIn) {
                 if (Library.syncing) {
                     CircularProgressIndicator(Modifier.size(20.dp).padding(2.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(14.dp))
                 } else {
-                    IconButton(onClick = { Library.sync(showToast = true) }) { Icon(Icons.Rounded.Refresh, "Sync Jellyfin") }
+                    IconButton(onClick = { Library.sync(showToast = true) }) { Icon(Icons.Rounded.Refresh, "Sync ${Server.label}") }
                 }
             }
             IconButton(onClick = { nav.push(Route.DevicesR) }) {
@@ -209,9 +209,9 @@ fun HomeScreen() {
 
 @Composable
 private fun SourceChips() {
-    val showJf = Jellyfin.signedIn || Library.remote.isNotEmpty()
+    val showJf = Server.signedIn || Library.remote.isNotEmpty()
     if (!showJf) return
-    val options = listOf("All", "Phone", "Jellyfin", "Downloaded")
+    val options = listOf("All", "Phone", Server.label, "Downloaded")
     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(options) { i, label ->
             FilterChip(
@@ -230,18 +230,18 @@ private fun LibraryEmpty() {
     when {
         Library.scanning || Library.syncing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         Settings.sourceFilter == 3 || (Settings.offline && Settings.sourceFilter == 2) ->
-            EmptyState("No downloads yet", "Use ⋮ → Download on any Jellyfin song, album or playlist to keep it on your phone.")
-        !Library.hasAudioPermission() && !Jellyfin.signedIn -> EmptyState(
+            EmptyState("No downloads yet", "Use ⋮ → Download on any ${Server.label} song, album or playlist to keep it on your phone.")
+        !Library.hasAudioPermission() && !Server.signedIn -> EmptyState(
             "Welcome to Jellywave",
-            "Allow access to the music on your phone, or connect your Jellyfin server.",
+            "Allow access to the music on your phone, or connect your Jellyfin, Emby or Plex server.",
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { UiState.requestPermission() }) { Text("Allow music access") }
-                TextButton(onClick = { nav.push(Route.SettingsR) }) { Text("Connect Jellyfin") }
+                TextButton(onClick = { Setup.add() }) { Text("Connect a server") }
             }
         }
         else -> EmptyState("No songs here", "Nothing matches this filter yet.") {
-            if (!Jellyfin.signedIn) TextButton(onClick = { nav.push(Route.SettingsR) }) { Text("Connect Jellyfin") }
+            if (!Server.signedIn) TextButton(onClick = { Setup.add() }) { Text("Connect a server") }
         }
     }
 }
@@ -398,7 +398,7 @@ private fun PlaylistsTab() {
             ListRow("Recently added", null, icon = Icons.Rounded.NewReleases, onClick = { nav.push(Route.SmartR("recent")) })
             ListRow("Recently played", null, icon = Icons.Rounded.History, onClick = { nav.push(Route.SmartR("played")) })
             ListRow("Most played", null, icon = Icons.Rounded.TrendingUp, onClick = { nav.push(Route.SmartR("most")) })
-            if (Jellyfin.signedIn || Downloads.done.isNotEmpty()) {
+            if (Server.signedIn || Downloads.done.isNotEmpty()) {
                 ListRow("Downloaded", "${Downloads.done.size} songs", icon = Icons.Rounded.DownloadDone, onClick = { nav.push(Route.SmartR("downloaded")) })
             }
         }
@@ -415,7 +415,7 @@ private fun PlaylistsTab() {
             ListRow(p.name, "${p.keys.size} songs", art = p.keys.firstNotNullOfOrNull { Library.get(it)?.art }, onClick = { nav.push(Route.UserPlaylistR(p.id)) })
         }
         if (Library.remotePlaylists.isNotEmpty()) {
-            item { SectionTitle("Jellyfin playlists") }
+            item { SectionTitle("${Server.label} playlists") }
             items(Library.remotePlaylists, key = { "jf" + it.id }) { p ->
                 ListRow(p.name, "${p.count} songs", art = p.art, onClick = { nav.push(Route.RemotePlaylistR(p.id, p.name)) })
             }
@@ -520,8 +520,8 @@ fun AlbumScreen(key: String) {
                 )
             }
             PlayShuffleRow(tracks) {
-                if (album.source == Source.JELLYFIN && Jellyfin.signedIn && !Settings.offline) {
-                    IconButton(onClick = { instantMix(album.key.removePrefix("jf:album:")) }) { Icon(Icons.Rounded.AutoAwesome, "Instant mix") }
+                if (album.tracks.any { Server.owns(it) } && Server.signedIn && !Settings.offline) {
+                    IconButton(onClick = { Server.albumId(album.key)?.let { instantMix(it) } }) { Icon(Icons.Rounded.AutoAwesome, "Instant mix") }
                 }
                 DownloadAllButton(tracks)
             }
@@ -557,8 +557,8 @@ fun ArtistScreen(name: String) {
                 }
             }
             PlayShuffleRow(songs) {
-                val jfId = tracks.firstOrNull { it.source == Source.JELLYFIN }?.id
-                if (jfId != null && Jellyfin.signedIn && !Settings.offline) {
+                val jfId = tracks.firstOrNull { Server.owns(it) }?.id
+                if (jfId != null && Server.signedIn && !Settings.offline) {
                     IconButton(onClick = { instantMix(jfId) }) { Icon(Icons.Rounded.AutoAwesome, "Instant mix") }
                 }
                 DownloadAllButton(songs)
@@ -799,7 +799,7 @@ fun RemotePlaylistScreen(id: String, name: String) {
     LaunchedEffect(id) {
         try {
             if (Settings.offline) throw Exception("offline")
-            val es = Jellyfin.playlistEntries(id)
+            val es = Server.api.playlistEntries(id)
             Library.remember(es.map { it.first })
             Library.cachePlaylist(id, es.map { it.first })
             entries = es
@@ -818,7 +818,7 @@ fun RemotePlaylistScreen(id: String, name: String) {
         if (e != null && e.second.isNotEmpty()) {
             scope.launch {
                 try {
-                    Jellyfin.removeFromPlaylist(id, listOf(e.second))
+                    Server.api.removeFromPlaylist(id, listOf(e.second))
                     entries = entries - e
                     Library.refreshPlaylists()
                 } catch (ex: Exception) {

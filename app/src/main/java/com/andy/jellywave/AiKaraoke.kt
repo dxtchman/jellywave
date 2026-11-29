@@ -58,7 +58,7 @@ object AiKaraoke {
     private var stemsJob: Job? = null
     private var stemsFor: String? = null
 
-    fun usable() = Jellyfin.signedIn && !Settings.offline && System.currentTimeMillis() > downUntil
+    fun usable() = Server.signedIn && Server.hasCompanion && !Settings.offline && System.currentTimeMillis() > downUntil
 
     private fun base() = Settings.server.trimEnd('/') + "/jellywave/voice/karaoke/"
 
@@ -81,9 +81,9 @@ object AiKaraoke {
 
     private suspend fun post(path: String, body: JSONObject): Reply? = withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder().url(base() + path).header("Authorization", Jellyfin.authHeader())
+            val req = Request.Builder().url(base() + path).header("Authorization", Server.authHeader())
                 .post(body.toString().toRequestBody(json)).build()
-            Jellyfin.http.newCall(req).execute().use { r ->
+            Server.http.newCall(req).execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 // 502/504: the PC is off or the tunnel is down. Leave it alone for a few minutes.
                 if (r.code == 502 || r.code == 503 || r.code == 504) { downUntil = System.currentTimeMillis() + 5 * 60_000; return@use null }
@@ -97,15 +97,15 @@ object AiKaraoke {
 
     /** Sends a phone-only song to the PC. Only on Wi-Fi; false when it can't be sent. */
     private suspend fun upload(t: Track): Boolean = withContext(Dispatchers.IO) {
-        if (uploadsBlocked || Jellyfin.onMeteredNetwork() || t.path.isEmpty()) return@withContext false
+        if (uploadsBlocked || Server.onMeteredNetwork() || t.path.isEmpty()) return@withContext false
         val f = File(t.path)
         if (!f.canRead() || f.length() > 190L * 1024 * 1024) return@withContext false
         try {
             val ext = f.extension.lowercase().filter { it.isLetterOrDigit() }.take(8).ifEmpty { "audio" }
             val req = Request.Builder().url(base() + "upload?id=${uploadId(t)}&ext=$ext")
-                .header("Authorization", Jellyfin.authHeader())
+                .header("Authorization", Server.authHeader())
                 .post(f.asRequestBody("application/octet-stream".toMediaType())).build()
-            Jellyfin.http.newCall(req).execute().use { r ->
+            Server.http.newCall(req).execute().use { r ->
                 if (r.code == 413 || r.code == 404) uploadsBlocked = true // the web server doesn't take uploads (yet)
                 r.isSuccessful
             }

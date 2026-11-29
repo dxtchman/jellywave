@@ -65,7 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy.jellywave.Analysis
-import com.andy.jellywave.Jellyfin
+import com.andy.jellywave.Server
 import com.andy.jellywave.Library
 import com.andy.jellywave.Taste
 import com.andy.jellywave.TasteProfile
@@ -86,7 +86,7 @@ fun TastePicker() {
     }
     val choices = remember(artists) { artists?.let { Taste.genreChoices(it) } }
     var images by remember { mutableStateOf(emptyMap<String, String>()) }
-    LaunchedEffect(Unit) { images = runCatching { Jellyfin.artistImages() }.getOrDefault(emptyMap()) }
+    LaunchedEffect(Unit) { images = runCatching { Server.api.artistImages() }.getOrDefault(emptyMap()) }
 
     val editing = TasteProfile.genres.isNotEmpty() || TasteProfile.artists.isNotEmpty()
     var step by remember { mutableStateOf(0) }

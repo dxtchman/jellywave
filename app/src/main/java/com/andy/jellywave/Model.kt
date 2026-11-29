@@ -6,7 +6,8 @@ enum class Source { LOCAL, JELLYFIN, PODCAST }
 
 /**
  * One song, from either the phone or Jellyfin.
- * key is "local:<MediaStore id>" or "jf:<Jellyfin item id>".
+ * key is "local:<MediaStore id>", or "<jf|emby|plex>:<server item id>" for media server songs (Source.JELLYFIN,
+ * which stands for any media server). Emby and Plex ids carry a server prefix: "<ns>~<id>".
  */
 data class Track(
     val key: String,
@@ -22,7 +23,7 @@ data class Track(
     val year: Int,
     /** Local: content:// uri of the file. Jellyfin: unused (stream url is built at play time). */
     val uri: String,
-    /** Local: content:// uri of the file (thumbnail is read from it). Jellyfin: "jfimg:<itemId>:<tag>". */
+    /** Local: content:// uri of the file (thumbnail is read from it). Jellyfin/Emby: "jfimg:<itemId>:<tag>". Plex: "plximg:<path>". */
     val art: String?,
     /** Local: MediaStore album art uri, used for the notification. */
     val notifArt: String?,

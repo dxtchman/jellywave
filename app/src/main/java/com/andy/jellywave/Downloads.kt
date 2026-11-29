@@ -139,7 +139,7 @@ object Downloads {
     val pendingCount: Int get() = pending.size
 
     fun enqueue(tracks: List<Track>, quiet: Boolean = false) {
-        val todo = tracks.filter { it.source == Source.JELLYFIN && !has(it.id) && pending.add(it.id) }
+        val todo = tracks.filter { Server.owns(it) && !has(it.id) && pending.add(it.id) }
         if (todo.isEmpty()) return
         total.addAndGet(todo.size)
         progress = progress + todo.associate { it.id to 0f }
@@ -161,7 +161,7 @@ object Downloads {
 
     /** Holds downloads back while "Wi-Fi only" is on and the phone is on mobile data. */
     private suspend fun waitForWifi() {
-        while (Settings.downloadWifiOnly && Jellyfin.onMeteredNetwork()) {
+        while (Settings.downloadWifiOnly && Server.onMeteredNetwork()) {
             withContext(Dispatchers.Main) { waitingForWifi = true }
             delay(10_000)
         }
@@ -174,7 +174,7 @@ object Downloads {
             waitForWifi()
             // With no connection, every attempt would fail; skip it now. Pinned playlists and
             // favorites are queued again on the next sync.
-            if (!Jellyfin.online()) throw PermanentFailure("no connection")
+            if (!Server.online()) throw PermanentFailure("no connection")
             if (has(id)) return
             var attempt = 0
             while (true) {
@@ -183,7 +183,7 @@ object Downloads {
                     break
                 } catch (e: IOException) {
                     attempt++
-                    if (attempt >= RETRIES || !Jellyfin.online()) throw e
+                    if (attempt >= RETRIES || !Server.online()) throw e
                     delay(RETRY_DELAY_MS * attempt)
                     waitForWifi()
                 }
@@ -210,7 +210,7 @@ object Downloads {
     private suspend fun fetch(t: Track) {
         val id = t.id
         val q = Settings.downloadQuality
-        val ext = if (q > 0) Jellyfin.TRANSCODE_EXT else t.container.ifBlank { "audio" }
+        val ext = if (q > 0) Server.api.transcodeExt else t.container.ifBlank { "audio" }
         val dir = target().dir.apply { mkdirs() }
         // Keep some room free so the phone doesn't fill up completely.
         val expected = if (q > 0) t.durationMs / 1000 * q * 125 else t.durationMs / 1000 * 140_000
@@ -220,10 +220,10 @@ object Downloads {
         var have = if (q == 0 && part.exists()) part.length() else 0L
         if (have == 0L) part.delete()
         val req = Request.Builder()
-            .url(if (q > 0) Jellyfin.transcodeDownloadUrl(id, q) else Jellyfin.downloadUrl(id))
+            .url(if (q > 0) Server.api.transcodeDownloadUrl(t, q) else Server.api.downloadUrl(t))
             .apply { if (have > 0) header("Range", "bytes=$have-") }
             .build()
-        Jellyfin.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).execute().use { r ->
             if (r.code == 416 && have > 0) {
                 // The saved part is already the whole file.
                 return@use

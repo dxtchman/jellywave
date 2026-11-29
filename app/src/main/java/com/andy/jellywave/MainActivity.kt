@@ -102,8 +102,9 @@ fun App() {
     }
     LaunchedEffect(Unit) {
         UiState.requestPermission = { launcher.launch(perms) }
+        com.andy.jellywave.ui.Setup.checkFirstRun()
         if (!Library.hasAudioPermission()) launcher.launch(perms) else Library.scanLocal()
-        if (Jellyfin.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L && !Settings.offline) Library.sync()
+        if (Server.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L && !Settings.offline) Library.sync()
         else Library.whenLoaded { TasteProfile.check() }
     }
 
@@ -171,6 +172,7 @@ fun App() {
             AddToPlaylistDialog()
             com.andy.jellywave.ui.TagEditorDialog()
             com.andy.jellywave.ui.TastePicker()
+            com.andy.jellywave.ui.ServerSetup()
         }
     }
 }

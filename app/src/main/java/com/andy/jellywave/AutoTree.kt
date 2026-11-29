@@ -44,7 +44,7 @@ object AutoTree {
 
     private fun artUri(art: String?): Uri? = when {
         art == null -> null
-        art.startsWith("jfimg:") -> Jellyfin.imageUrl(art, 300)?.let { Uri.parse(it) }
+        Server.isServerArt(art) -> Server.imageUrl(art, 300)?.let { Uri.parse(it) }
         else -> null
     }
 
@@ -86,7 +86,7 @@ object AutoTree {
             id.startsWith("mix:") -> Mixes.byId(id.removePrefix("mix:"))?.tracks ?: emptyList()
             id.startsWith("upl:") -> Library.userPlaylists.firstOrNull { it.id == id.removePrefix("upl:") }?.keys?.mapNotNull { Library.get(it) } ?: emptyList()
             id.startsWith("jfpl:") -> try {
-                Jellyfin.playlistTracks(id.removePrefix("jfpl:")).also { Library.remember(it) }
+                Server.api.playlistTracks(id.removePrefix("jfpl:")).also { Library.remember(it) }
             } catch (e: Exception) {
                 emptyList()
             }
