@@ -490,6 +490,7 @@ fun SettingsScreen() {
         val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) runCatching { com.andy.jellywave.Files.restore(ctx, uri) }.onSuccess { Library.toast("Restored $it settings. Close and reopen Jellywave.") }.onFailure { Library.toast("Restore failed: ${it.message}") }
         }
+        ClickRow("Import listening history", "Plays, liked songs and playlists from Spotify, YouTube Music, Apple Music, Deezer, Last.fm and more") { nav.push(Route.ImportR) }
         ClickRow("Import a playlist (.m3u)", "Matches its songs to your library and makes a playlist") { importer.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "*/*")) }
         ClickRow("Back up everything", "Settings, playlists, favorites, EQ presets and listening history") { backupLauncher.launch("jellywave-backup.json") }
         ClickRow("Restore from backup", null) { restoreLauncher.launch(arrayOf("application/json", "*/*")) }

@@ -600,6 +600,33 @@ object Library {
             .apply()
     }
 
+    /**
+     * Hearts many songs at once (liked songs imported from another app). Returns the server ids that still need
+     * telling the server, which the caller does one at a time.
+     */
+    fun addFavorites(keys: List<String>): List<String> {
+        val tracks = keys.mapNotNull { get(it) }.filter { !isFavorite(it) }
+        val server = tracks.filter { it.source == Source.JELLYFIN && Server.owns(it) }.map { it.id }
+        val local = tracks.filter { it.source != Source.JELLYFIN }.map { it.key }
+        jfFavorites = jfFavorites + server
+        localFavorites = localFavorites + local
+        Settings.prefs.edit()
+            .putString(Servers.pk("jf_favs"), jfFavorites.joinToString("\n"))
+            .putString("local_favs", localFavorites.joinToString("\n"))
+            .apply()
+        return server
+    }
+
+    /** Adds plays imported from other services to play counts (they help mixes; recent plays stay as they are). */
+    fun addPlayCounts(add: Map<String, Int>) {
+        val m = playCounts.toMutableMap()
+        add.forEach { (k, n) -> m[k] = (m[k] ?: 0) + n }
+        playCounts = m
+        val o = JSONObject()
+        playCounts.forEach { (k, v) -> o.put(k, v) }
+        Settings.prefs.edit().putString("play_counts", o.toString()).apply()
+    }
+
     private fun readCounts(s: String): Map<String, Int> = try {
         val o = JSONObject(s)
         o.keys().asSequence().associateWith { o.getInt(it) }

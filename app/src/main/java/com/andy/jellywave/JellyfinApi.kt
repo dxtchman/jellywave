@@ -219,6 +219,32 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         send("POST", prefsPath(), o)
     }
 
+    /**
+     * Jellyfin and Emby keep how often and when you last played each song, not every play: each play is counted
+     * at the last-played date.
+     */
+    override suspend fun playHistory(): List<com.andy.jellywave.mix.Listen> = withContext(Dispatchers.IO) {
+        val out = ArrayList<com.andy.jellywave.mix.Listen>()
+        var start = 0
+        while (true) {
+            val o = getObj("/Users/${uid()}/Items?IncludeItemTypes=Audio&Recursive=true&Filters=IsPlayed&EnableUserData=true&Fields=$fields&StartIndex=$start&Limit=1000")
+            val items = o.optJSONArray("Items") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val j = items.getJSONObject(i)
+                val ud = j.optJSONObject("UserData") ?: continue
+                val count = ud.optInt("PlayCount", 0).coerceIn(0, 500)
+                val at = runCatching { Instant.parse(ud.str("LastPlayedDate")).epochSecond }.recoverCatching { Instant.parse(ud.str("LastPlayedDate").take(19) + "Z").epochSecond }.getOrNull() ?: continue
+                val t = parseTrack(j, kind, ns)
+                repeat(count) { k ->
+                    out += com.andy.jellywave.mix.Listen(at - k * 60L, t.durationMs, t.artistOrAlbumArtist, t.title, t.album, t.genre, t.key, kind.keyPrefix.let { if (it == "jf") "jellyfin" else it })
+                }
+            }
+            start += items.length()
+            if (items.length() == 0 || start >= o.optInt("TotalRecordCount", 0)) break
+        }
+        out
+    }
+
     override suspend fun audiobooks(): List<Track> = withContext(Dispatchers.IO) {
         tracks(getObj("/Users/${uid()}/Items?IncludeItemTypes=AudioBook&Recursive=true&Fields=$fields&SortBy=SortName&Limit=3000"))
             .map { it.copy(genre = "Audiobook") }

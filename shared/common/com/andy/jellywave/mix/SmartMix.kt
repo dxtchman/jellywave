@@ -38,11 +38,25 @@ data class MixSong(
 /** One play from the listening history. [at] is in seconds since 1970. */
 data class MixPlay(val key: String, val at: Long)
 
-/** Lowercase, hyphens and punctuation as spaces, single spaces. */
-fun norm(s: String): String = s.lowercase()
-    .replace('’', '\'').replace('-', ' ').replace('_', ' ').replace('/', ' ')
-    .replace(Regex("[^\\p{L}\\p{N}&' ]"), " ")
-    .replace(Regex("\\s+"), " ").trim()
+/**
+ * Lowercase, with punctuation as spaces and single spaces: letters, digits, "&" and "'" stay. A plain loop
+ * rather than a regex, because Kotlin/Native (iPhone) doesn't accept Unicode classes like \p{L}.
+ */
+fun norm(s: String): String {
+    val sb = StringBuilder(s.length)
+    var space = true
+    for (ch in s.lowercase()) {
+        val c = if (ch == '’') '\'' else ch
+        if (c.isLetterOrDigit() || c == '&' || c == '\'') {
+            sb.append(c)
+            space = false
+        } else if (!space) {
+            sb.append(' ')
+            space = true
+        }
+    }
+    return sb.toString().trimEnd()
+}
 
 private fun containsWords(text: String, phrase: String): Boolean {
     if (phrase.isEmpty()) return false
@@ -286,11 +300,12 @@ object PromptMix {
 
         // Things to leave out: "no metal", "without drake", "except country", "not too fast" is ignored.
         val exclude = ArrayList<String>()
-        Regex(" (?:no|without|except|minus|not|but no|nothing) ([\\p{L}\\p{N}&' ]+?)(?= and | or | but | with | from | for |$)").findAll(t).forEach { m ->
+        // (The text is already normalized, so ".+?" only ever sees letters, digits, "&", "'" and spaces.)
+        Regex(" (?:no|without|except|minus|not|but no|nothing) (.+?)(?= and | or | but | with | from | for |$)").findAll(t).forEach { m ->
             val w = m.groupValues[1].trim().removeSuffix(" songs").removeSuffix(" music").trim()
             if (w.isNotEmpty() && w !in setOf("too fast", "too slow", "too loud", "too", "repeats", "repeat")) exclude += w
         }
-        t = t.replace(Regex(" (?:no|without|except|minus|not|but no|nothing) [\\p{L}\\p{N}&' ]+?(?= and | or | but | with | from | for |$)"), " ")
+        t = t.replace(Regex(" (?:no|without|except|minus|not|but no|nothing) .+?(?= and | or | but | with | from | for |$)"), " ")
 
         // Length.
         var minutes: Int? = null

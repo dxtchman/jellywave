@@ -113,6 +113,8 @@ sealed interface Route {
     data object VoiceR : Route
     data object DevicesR : Route
     data object StatsR : Route
+    /** Importing listening history, liked songs and playlists from other apps. */
+    data object ImportR : Route
     data class PodcastR(val feed: String) : Route
     data object PodcastSearchR : Route
 }

@@ -125,6 +125,9 @@ interface MediaServer {
     fun downloadUrl(t: Track): String
     fun transcodeDownloadUrl(t: Track, kbps: Int): String
 
+    /** Your play history on the server, for Stats and Wrapped: every play (Plex) or play counts (Jellyfin, Emby). */
+    suspend fun playHistory(): List<com.andy.jellywave.mix.Listen>
+
     /** Headers that sign a request in, for requests built elsewhere. */
     fun authHeaders(): Map<String, String>
 

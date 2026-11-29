@@ -162,6 +162,23 @@ class PlexApi(private val ns: String) : MediaServer {
 
     override suspend fun audiobooks(): List<Track> = emptyList()
 
+    /** Every play the server remembers (Plex keeps a full history for the server's owner). */
+    override suspend fun playHistory(): List<com.andy.jellywave.mix.Listen> = withContext(Dispatchers.IO) {
+        val out = ArrayList<com.andy.jellywave.mix.Listen>()
+        var start = 0
+        while (true) {
+            val req = Request.Builder().url(base() + "/status/sessions/history/all?sort=viewedAt:desc&X-Plex-Container-Start=$start&X-Plex-Container-Size=1000")
+                .apply { authHeaders().forEach { (k, v) -> header(k, v) } }.build()
+            val text = Server.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("Plex returned HTTP ${r.code}"); r.body?.string().orEmpty() }
+            val page = com.andy.jellywave.mix.Importers.plexHistory(text)
+            val size = JSONObject(text).optJSONObject("MediaContainer")?.optJSONArray("Metadata")?.length() ?: 0
+            out += page
+            start += size
+            if (size < 1000) break
+        }
+        out
+    }
+
     override suspend fun instantMix(itemId: String): List<Track> = withContext(Dispatchers.IO) {
         // Plex's sonically similar songs (needs Plex Pass sonic analysis). Without it: songs of the same genres.
         val sonic = runCatching {

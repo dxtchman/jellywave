@@ -109,6 +109,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.zIndex
@@ -679,6 +681,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier) {
     val l = lines
@@ -712,6 +715,9 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
             val current by remember(l) { derivedStateOf { if (synced) l.indexOfLast { it.timeMs <= now.value + Lyrics.LEAD_MS } else -1 } }
             val sing = Karaoke.on
             val state = rememberLazyListState()
+            // Picking lines to share: long-press a line to start, tap more, then share a card or the text.
+            val picked = remember(l) { androidx.compose.runtime.mutableStateListOf<Int>() }
+            val picking = picked.isNotEmpty()
             LaunchedEffect(current) {
                 if (current >= 0) {
                     // While you scrub the seek bar the lyrics jump along with your finger; otherwise they glide.
@@ -723,11 +729,20 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                 itemsIndexed(l) { i, line ->
                     val active = i == current
                     val size = if (!synced) 18.sp else if (sing) 28.sp else 24.sp
+                    val isPicked = i in picked
                     val rowMod = Modifier.fillMaxWidth()
-                        .clickable(enabled = synced) { PlayerUi.seekTo(line.timeMs) }
-                        .padding(vertical = if (synced) 8.dp else 3.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isPicked) JW.accent.copy(alpha = 0.28f) else Color.Transparent)
+                        .combinedClickable(
+                            onClick = {
+                                if (picking) { if (isPicked) picked.remove(i) else if (picked.size < 8 && line.text.isNotBlank()) picked.add(i) }
+                                else if (synced) PlayerUi.seekTo(line.timeMs)
+                            },
+                            onLongClick = { if (line.text.isNotBlank()) { if (isPicked) picked.remove(i) else if (picked.size < 8) picked.add(i) } },
+                        )
+                        .padding(vertical = if (synced) 8.dp else 3.dp, horizontal = if (isPicked) 6.dp else 0.dp)
                     // Word by word: always in sing mode, and in normal lyrics when the file times each word.
-                    if (synced && active && !scrubbing && (sing || line.cues.isNotEmpty()) && line.text.isNotBlank()) {
+                    if (synced && active && !scrubbing && !picking && (sing || line.cues.isNotEmpty()) && line.text.isNotBlank()) {
                         KaraokeLine(line, l.getOrNull(i + 1)?.timeMs, now, size, rowMod)
                     } else {
                         Text(
@@ -736,7 +751,7 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                             lineHeight = if (!synced) 26.sp else size * 1.3f,
                             fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium,
                             color = when {
-                                !synced -> JW.text
+                                !synced || isPicked -> JW.text
                                 active -> if (scrubbing) JW.accent else JW.text
                                 i < current -> JW.text.copy(alpha = 0.35f)
                                 else -> JW.text.copy(alpha = if (sing) 0.42f else 0.5f)
@@ -746,8 +761,32 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                     }
                 }
             }
-            SingControls()
+            if (picking) ShareLyricsBar(t, picked.sorted().map { l[it].text }) { picked.clear() } else SingControls()
         }
+    }
+}
+
+/** Shown while lyric lines are picked: share them as a card or as text. */
+@Composable
+private fun ShareLyricsBar(t: Track, lines: List<String>, onDone: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val text = lines.joinToString("\n") + "\n\n— ${t.title}, ${t.artist}"
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${lines.size} line${if (lines.size == 1) "" else "s"}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp).weight(1f))
+        TextButton(onClick = onDone) { Text("Cancel", color = JW.dim) }
+        TextButton(onClick = { com.andy.jellywave.ShareCard.shareText(ctx, text); onDone() }) { Text("Text") }
+        androidx.compose.material3.Button(onClick = {
+            busy = true
+            scope.launch {
+                val cover = runCatching { com.andy.jellywave.ShareCard.cover(ctx, t) }.getOrNull()
+                val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.andy.jellywave.ShareCard.lyrics(lines, t.title, t.artist, cover) }
+                com.andy.jellywave.ShareCard.share(ctx, bmp, text)
+                busy = false
+                onDone()
+            }
+        }, enabled = !busy, modifier = Modifier.padding(end = 8.dp)) { Text("Share card") }
     }
 }
 

@@ -39,6 +39,11 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -187,14 +192,29 @@ fun DevicesScreen() {
 
 // ---------------- Stats and Wrapped ----------------
 
+private val sourceNames = mapOf(
+    "jellywave" to "Jellywave", "spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer",
+    "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "import" to "imported files",
+)
+
+private fun hourName(h: Int) = when { h == 0 -> "12 AM"; h < 12 -> "$h AM"; h == 12 -> "12 PM"; else -> "${h - 12} PM" }
+
+private fun dayName(epochDay: Long): String =
+    java.text.SimpleDateFormat("EEEE, MMM d, yyyy", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(epochDay * 86400_000L))
+
 @Composable
 fun StatsScreen() {
+    val nav = LocalNav.current
     var period by remember { mutableIntStateOf(1) }
     var wrapped by remember { mutableStateOf(false) }
-    val stats = remember(period, Library.playCounts) { PlayLog.stats(period) }
-    val periods = listOf("7 days", "30 days", "This year", "All time")
+    val periods = listOf("7 days", "30 days", "This year", "Last year", "All time")
+    val stats by produceState<com.andy.jellywave.mix.ListenStats.Stats?>(null, period, Library.playCounts) {
+        value = withContext(Dispatchers.Default) { com.andy.jellywave.History.stats(period) }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        TopBar("Your stats")
+        TopBar("Your stats") {
+            IconButton(onClick = { nav.push(Route.ImportR) }) { Icon(Icons.Rounded.FileDownload, "Import history from other apps") }
+        }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(periods) { i, p ->
                 FilterChip(
@@ -203,40 +223,62 @@ fun StatsScreen() {
                 )
             }
         }
+        val st = stats
+        if (st == null) {
+            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            return@Column
+        }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatTile("Minutes", "%,d".format(stats.minutes), Modifier.weight(1f))
-            StatTile("Plays", "%,d".format(stats.plays), Modifier.weight(1f))
-            StatTile("Artists", "${stats.artistCount}", Modifier.weight(1f))
+            StatTile("Minutes", "%,d".format(st.minutes), Modifier.weight(1f))
+            StatTile("Plays", "%,d".format(st.plays), Modifier.weight(1f))
+            StatTile("Artists", "%,d".format(st.artistCount), Modifier.weight(1f))
         }
-        Button(onClick = { wrapped = true }, enabled = stats.plays > 0, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-            Text("Play your ${if (period == 2) "year" else periods[period].lowercase()} Wrapped")
+        Button(onClick = { wrapped = true }, enabled = st.plays > 0, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+            Text("Play your ${when (period) { 2 -> "year"; 3 -> "last year"; 4 -> "all-time"; else -> periods[period].lowercase() }} Wrapped")
         }
-        if (stats.plays == 0) {
-            EmptyState("Nothing yet", "Stats start counting from this version. A song counts once you've heard half of it.")
+        if (com.andy.jellywave.History.imported().isEmpty()) {
+            ListRow("Bring your history", "Import plays, playlists and liked songs from Spotify, YouTube Music, Apple Music, Deezer, Last.fm and more", icon = Icons.Rounded.FileDownload, onClick = { nav.push(Route.ImportR) })
+        }
+        if (st.plays == 0) {
+            EmptyState("Nothing yet", "A song counts once you've heard half of it. Import your history from other apps to fill this in.")
         } else {
+            Text("You're ${st.personality.name.lowercase().removePrefix("the ").let { "a" + (if (it.first() in "aeiou") "n " else " ") + it }}: ${st.personality.line}.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             SectionTitle("Top songs")
-            stats.topSongs.take(5).forEachIndexed { i, (t, n) ->
-                ListRow("${i + 1}. ${t.title}", "${t.artist} • $n plays", art = t.art, onClick = { PlayerUi.play(listOf(t)) })
+            st.topSongs.take(5).forEachIndexed { i, r ->
+                val t = r.key?.let { Library.get(it) }
+                ListRow("${i + 1}. ${r.name}", "${r.sub} • ${r.plays} plays", art = t?.art, onClick = { if (t != null) PlayerUi.play(listOf(t)) })
             }
             SectionTitle("Top artists")
-            stats.topArtists.take(5).forEachIndexed { i, (a, n) -> RankRow(i, a, "$n plays") }
-            SectionTitle("Top albums")
-            stats.topAlbums.take(5).forEachIndexed { i, (a, n) -> RankRow(i, a, "$n plays") }
-            if (stats.topGenres.isNotEmpty()) {
+            st.topArtists.take(5).forEachIndexed { i, r -> RankRow(i, r.name, "${r.plays} plays") }
+            if (st.topAlbums.isNotEmpty()) {
+                SectionTitle("Top albums")
+                st.topAlbums.take(5).forEachIndexed { i, r -> RankRow(i, r.name, "${r.plays} plays") }
+            }
+            if (st.topGenres.isNotEmpty()) {
                 SectionTitle("Top genres")
-                stats.topGenres.take(5).forEachIndexed { i, (a, n) -> RankRow(i, a, "$n plays") }
+                st.topGenres.take(5).forEachIndexed { i, r -> RankRow(i, r.name, "${r.plays} plays") }
             }
             SectionTitle("When you listen")
-            HourChart(stats.byHour, Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 16.dp))
+            HourChart(st.byHour, Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 16.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 listOf("12a", "6a", "12p", "6p", "12a").forEachIndexed { i, l ->
                     Text(l, color = JW.faint, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = if (i == 4) TextAlign.End else TextAlign.Start)
                 }
             }
+            Text(
+                "Most at ${hourName(st.peakHour)} • longest streak ${st.longestStreak} day${if (st.longestStreak == 1) "" else "s"}" +
+                    (if (st.busiestDay >= 0) " • biggest day ${dayName(st.busiestDay)} (${st.busiestDayMinutes} min)" else ""),
+                color = JW.dim, fontSize = 12.sp, modifier = Modifier.padding(16.dp),
+            )
+            if (st.sources.size > 1 || st.sources.keys.any { it != "jellywave" }) {
+                SectionTitle("Where your history comes from")
+                st.sources.entries.sortedByDescending { it.value }.forEachIndexed { i, (k, n) -> RankRow(i, sourceNames[k] ?: k, "%,d plays".format(n)) }
+            }
             Spacer(Modifier.height(40.dp))
         }
     }
-    if (wrapped) Wrapped(stats, periods[period]) { wrapped = false }
+    val st = stats
+    if (wrapped && st != null) Wrapped(st, periods[period]) { wrapped = false }
 }
 
 @Composable
@@ -270,26 +312,32 @@ private fun HourChart(hours: IntArray, modifier: Modifier) {
     }
 }
 
-/** Full-screen story cards summarizing your listening, like Spotify Wrapped. Tap to go to the next card. */
+/** One Wrapped story card. */
+private data class WrapCard(val top: String, val big: String, val bottom: String, val c1: Long, val c2: Long)
+
+private fun wrapCards(st: com.andy.jellywave.mix.ListenStats.Stats, period: String): List<WrapCard> = buildList {
+    add(WrapCard("Your $period", "Wrapped", "Tap to start", 0xFF8E2DE2, 0xFF4A00E0))
+    val others = st.sources.filterKeys { it != "jellywave" }.entries.sortedByDescending { it.value }
+    add(WrapCard("You listened for", "%,d minutes".format(st.minutes),
+        "That's ${"%.1f".format(Locale.US, st.minutes / 60.0)} hours of music" + if (others.isNotEmpty()) ", including ${others.joinToString(", ") { sourceNames[it.key] ?: it.key }}" else "",
+        0xFFFF416C, 0xFFFF4B2B))
+    st.topArtists.firstOrNull()?.let { add(WrapCard("Your top artist", it.name, "${it.plays} plays • ${it.minutes} minutes", 0xFF11998E, 0xFF38EF7D)) }
+    if (st.topArtists.size >= 3) add(WrapCard("Your top artists", st.topArtists.take(5).mapIndexed { i, r -> "${i + 1}. ${r.name}" }.joinToString("\n"), "", 0xFF0F2027, 0xFF2C5364))
+    st.topSongs.firstOrNull()?.let { add(WrapCard("Your top song", it.name, "by ${it.sub} • ${it.plays} plays", 0xFFF7971E, 0xFFFFD200)) }
+    st.topGenres.firstOrNull()?.let { add(WrapCard("Your top genre", it.name, "${it.plays} plays", 0xFF3A7BD5, 0xFF00D2FF)) }
+    add(WrapCard("Your music hour", hourName(st.peakHour), "That's when you pressed play the most", 0xFF141E30, 0xFF243B55))
+    if (st.longestStreak >= 2) add(WrapCard("Your longest streak", "${st.longestStreak} days", "of music in a row", 0xFFDA22FF, 0xFF9733EE))
+    if (st.busiestDay >= 0) add(WrapCard("Your biggest day", dayName(st.busiestDay), "${st.busiestDayMinutes} minutes of music", 0xFF141E30, 0xFF6A3093))
+    add(WrapCard("You played", "${"%,d".format(st.artistCount)} artists", if (st.newArtists > 0) "${st.newArtists} of them were new to you" else "${"%,d".format(st.songCount)} different songs", 0xFFED213A, 0xFF93291E))
+    add(WrapCard("Your listening personality", st.personality.name, st.personality.line, 0xFFB24592, 0xFFF15F79))
+    add(WrapCard("Your top 5", st.topSongs.take(5).mapIndexed { i, r -> "${i + 1}. ${r.name}" }.joinToString("\n"), "Thanks for listening", 0xFFB66CF0, 0xFF00A4DC))
+}
+
+/** Full-screen story cards summarizing your listening, like Spotify Wrapped. Tap for the next card; share any card. */
 @Composable
-private fun Wrapped(stats: PlayLog.Stats, period: String, onClose: () -> Unit) {
-    data class Card(val top: String, val big: String, val bottom: String, val c1: Long, val c2: Long)
-    val cards = buildList {
-        add(Card("Your $period", "Wrapped", "Tap to start", 0xFF8E2DE2, 0xFF4A00E0))
-        add(Card("You listened for", "%,d minutes".format(stats.minutes), "That's ${"%.1f".format(Locale.US, stats.minutes / 60.0)} hours of music", 0xFFFF416C, 0xFFFF4B2B))
-        stats.topArtists.firstOrNull()?.let { add(Card("Your top artist", it.first, "${it.second} plays", 0xFF11998E, 0xFF38EF7D)) }
-        stats.topSongs.firstOrNull()?.let { add(Card("Your top song", it.first.title, "by ${it.first.artist} • ${it.second} plays", 0xFFF7971E, 0xFFFFD200)) }
-        stats.topGenres.firstOrNull()?.let { add(Card("Your top genre", it.first, "${it.second} plays", 0xFF3A7BD5, 0xFF00D2FF)) }
-        add(Card("You played", "${stats.artistCount} artists", if (stats.newArtists > 0) "${stats.newArtists} of them were new to you" else "", 0xFFED213A, 0xFF93291E))
-        stats.busiestDay?.let { add(Card("Your biggest day", it, "You couldn't stop listening", 0xFF141E30, 0xFF6A3093)) }
-        add(
-            Card(
-                "Your top 5",
-                stats.topSongs.take(5).mapIndexed { i, p -> "${i + 1}. ${p.first.title}" }.joinToString("\n"),
-                "Thanks for listening", 0xFFB66CF0, 0xFF00A4DC,
-            ),
-        )
-    }
+private fun Wrapped(stats: com.andy.jellywave.mix.ListenStats.Stats, period: String, onClose: () -> Unit) {
+    val cards = remember(stats, period) { wrapCards(stats, period) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var i by remember { mutableIntStateOf(0) }
     val c = cards[i.coerceIn(0, cards.size - 1)]
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -300,7 +348,13 @@ private fun Wrapped(stats: PlayLog.Stats, period: String, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 cards.indices.forEach { k -> Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = if (k <= i) 0.95f else 0.3f))) }
             }
-            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 16.dp)) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 16.dp)) {
+                if (i > 0) IconButton(onClick = {
+                    val bmp = com.andy.jellywave.ShareCard.story(c.top, c.big, c.bottom, c.c1.toInt(), c.c2.toInt())
+                    com.andy.jellywave.ShareCard.share(ctx, bmp, "${c.top}: ${c.big.replace("\n", ", ")} — my Jellywave Wrapped")
+                }) { Icon(Icons.Rounded.Share, "Share this card", tint = Color.White) }
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
+            }
             Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(c.top, color = Color.White.copy(alpha = 0.85f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
