@@ -21,6 +21,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
+import com.andy.jellywave.core.ui.toPng
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.dp
 import java.util.prefs.Preferences
 
 private class SilentEngine : AudioEngine {
@@ -55,6 +61,15 @@ fun main(args: Array<String>) {
         putBoolean("setup_done", true)
     }
     val dir = File(System.getProperty("java.io.tmpdir"), "jw-feature-shots").apply { deleteRecursively(); mkdirs() }
+    // Some imported history: a year of Spotify evenings, some YouTube Music, and songs not in the library.
+    val songs = runBlocking { JellyfinClient(acct, Client("feature-shots", "shots", "Linux")).fetchTracks(HashSet()) }.sortedBy { it.title }
+    val base = System.currentTimeMillis() / 1000 - 29 * 86400L
+    val imported = (0 until 300).map { i ->
+        val t = songs[i % songs.size]
+        val src = if (i % 4 == 0) "youtube" else "spotify"
+        com.andy.jellywave.mix.Listen(base + i * 8_000L, t.durationMs, t.artist, t.title, t.album, t.genre, t.key, src)
+    } + (0 until 40).map { i -> com.andy.jellywave.mix.Listen(base + i * 60_000L, 200_000, "Other Artist", "Song They Don't Own", source = "spotify") }
+    File(dir, "imported_listens.tsv").writeText(com.andy.jellywave.mix.ListenFile.write(imported))
     val platform = object : Platform {
         override val name = "Linux"
         override val deviceName = "shots"
@@ -79,6 +94,42 @@ fun main(args: Array<String>) {
     shot("home")
     nav!!.go(Screen.Daylist); shot("daylist")
     nav!!.go(Screen.Prompt("chill songs from 2001, no metal")); shot("prompt")
+    nav!!.root(Screen.Stats); shot("stats")
+    nav!!.go(Screen.Import); shot("import")
+    // The cards, at their real size, and the capture used for sharing (layer -> PNG).
+    val a = app!!
+    val t = a.tracks.first()
+    fun card(name: String, w: Int, h: Int, content: @androidx.compose.runtime.Composable () -> Unit) {
+        val s = ImageComposeScene(w, h, Density(1f)) { com.andy.jellywave.core.ui.JellywaveTheme { content() } }
+        repeat(60) { s.render(System.nanoTime()); Thread.sleep(30) }
+        File(out, "$name.png").writeBytes(s.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        println("wrote $name.png")
+        s.close()
+    }
+    card("card-lyrics", 1080, 1350) {
+        androidx.compose.foundation.layout.BoxWithConstraints { com.andy.jellywave.core.ui.LyricCard(a, t.art, t.title, t.artist, listOf("First line", "Second line of the song"), maxWidth) }
+    }
+    card("card-wrapped", 1080, 1920) {
+        androidx.compose.foundation.layout.BoxWithConstraints {
+            com.andy.jellywave.core.ui.StoryCard("Your top artist", "Test Band", "220 plays • 900 minutes", androidx.compose.ui.graphics.Color(0xFF11998E), androidx.compose.ui.graphics.Color(0xFF38EF7D), maxWidth)
+        }
+    }
+    var captured: ByteArray? = null
+    val cap = ImageComposeScene(400, 300, Density(1f)) {
+        val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.size(400.dp, 300.dp).drawWithContent { layer.record { this@drawWithContent.drawContent() }; drawLayer(layer) }
+                .background(androidx.compose.ui.graphics.Color.Magenta),
+        )
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(300)
+            captured = layer.toImageBitmap().toPng()
+        }
+    }
+    repeat(40) { cap.render(System.nanoTime()); Thread.sleep(30) }
+    println("capture: ${captured?.size ?: 0} bytes PNG")
+    captured?.let { File(out, "capture.png").writeBytes(it) }
+    cap.close()
     scene.close()
     kotlin.system.exitProcess(0)
 }

@@ -178,6 +178,19 @@ class AppState(val platform: Platform, engine: AudioEngine) {
         }
     }
 
+    /** Hearts many songs at once (liked songs imported from another app); tells the server one at a time. */
+    suspend fun markFavorites(ids: List<String>, progress: (Int) -> Unit): Int {
+        val s = server ?: return 0
+        val todo = ids.filter { it !in favorites }
+        favorites = favorites + todo
+        var fails = 0
+        todo.forEachIndexed { i, id ->
+            runCatching { s.setFavorite(id, true) }.onFailure { fails++ }
+            progress(i + 1)
+        }
+        return fails
+    }
+
     suspend fun playlistTracks(p: RemotePlaylist): List<Track> {
         val list = server?.playlistTracks(p.id).orEmpty()
         remember(list)

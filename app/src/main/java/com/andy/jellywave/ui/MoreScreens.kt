@@ -242,7 +242,7 @@ fun StatsScreen() {
         if (st.plays == 0) {
             EmptyState("Nothing yet", "A song counts once you've heard half of it. Import your history from other apps to fill this in.")
         } else {
-            Text("You're ${st.personality.name.lowercase().removePrefix("the ").let { "a" + (if (it.first() in "aeiou") "n " else " ") + it }}: ${st.personality.line}.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            Text("Listening personality: ${st.personality.name}. ${st.personality.line}.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             SectionTitle("Top songs")
             st.topSongs.take(5).forEachIndexed { i, r ->
                 val t = r.key?.let { Library.get(it) }

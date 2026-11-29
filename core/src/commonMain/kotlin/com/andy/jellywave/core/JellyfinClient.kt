@@ -157,6 +157,27 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
         }
     }
 
+    /** Jellyfin and Emby keep how often and when you last played each song: each play counts at that date. */
+    override suspend fun playHistory(): List<com.andy.jellywave.mix.Listen> {
+        val out = ArrayList<com.andy.jellywave.mix.Listen>()
+        var start = 0
+        while (true) {
+            val o = get("/Users/$uid/Items?IncludeItemTypes=Audio&Recursive=true&Filters=IsPlayed&EnableUserData=true&Fields=$fields&StartIndex=$start&Limit=1000")
+            val items = o.arr("Items").objs()
+            for (j in items) {
+                val ud = j.obj("UserData") ?: continue
+                val at = parseDate(ud.str("LastPlayedDate")).takeIf { it > 0 } ?: continue
+                val t = parseTrack(j, account.kind, ns)
+                repeat(ud.int("PlayCount").coerceIn(0, 500)) { k ->
+                    out += com.andy.jellywave.mix.Listen(at - k * 60L, t.durationMs, t.artistOrAlbumArtist, t.title, t.album, t.genre, t.key, if (emby) "emby" else "jellyfin")
+                }
+            }
+            start += items.size
+            if (items.isEmpty() || start >= o.int("TotalRecordCount")) break
+        }
+        return out
+    }
+
     override suspend fun logout() {
         runCatching { send("POST", "/Sessions/Logout") }
     }

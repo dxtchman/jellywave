@@ -137,6 +137,22 @@ class PlexClient(override val account: ServerAccount, private val client: Client
 
     override suspend fun logout() {}
 
+    /** Every play the server remembers (Plex keeps a full history for the server's owner, Plexamp's included). */
+    override suspend fun playHistory(): List<com.andy.jellywave.mix.Listen> {
+        val out = ArrayList<com.andy.jellywave.mix.Listen>()
+        var start = 0
+        while (true) {
+            val r = Http.get("$base/status/sessions/history/all?sort=viewedAt:desc&X-Plex-Container-Start=$start&X-Plex-Container-Size=1000", headers())
+            if (!r.ok) throw ServerError("Plex returned HTTP ${r.code}", r.code)
+            val size = parseObj(r.body).obj("MediaContainer")?.arr("Metadata")?.size ?: 0
+            // Matched to library songs later, by artist and title, like any other import.
+            out += com.andy.jellywave.mix.Importers.plexHistory(r.body)
+            start += size
+            if (size < 1000) break
+        }
+        return out
+    }
+
     override suspend fun reconnect(): ServerAccount? {
         val urls = account.alt.split('\n').filter { it.isNotBlank() && it != account.url }
         val ok = firstReachable(urls, token, client) ?: return null

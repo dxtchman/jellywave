@@ -20,7 +20,19 @@ interface Platform {
     /** True on phones: one column, bottom bar. */
     val isPhone: Boolean
     fun openUrl(url: String)
+
+    /** Lets you pick files (to import history from other apps). Empty when cancelled. */
+    suspend fun pickFiles(): List<PickedFile> = emptyList()
+
+    /** The files inside a .zip or .xlsx, or null where this app can't unzip (iPhone: unzip it in Files first). */
+    fun unzip(bytes: ByteArray): List<PickedFile>? = null
+
+    /** Shares a picture (phone: the share sheet) or saves and copies it (desktop). Returns a message to show, or null. */
+    fun shareImage(png: ByteArray, name: String, text: String): String? = null
 }
+
+/** A picked file, or one found inside a .zip. */
+class PickedFile(val name: String, val bytes: ByteArray)
 
 /** Reading and writing whole files in [Platform.dataDir]. */
 class DataFiles(private val dir: String) {

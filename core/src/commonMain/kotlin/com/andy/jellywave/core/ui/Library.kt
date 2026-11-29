@@ -91,6 +91,7 @@ fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             TopBar("Jellywave", nav) {
+                IconButton(onClick = { nav.go(Screen.Stats) }) { Icon(JwIcons.BarChart, "Your stats and Wrapped") }
                 if (app.syncing) CircularProgressIndicator(Modifier.padding(12.dp).width(20.dp), strokeWidth = 2.dp)
                 else IconButton(onClick = { app.sync() }) { Icon(Icons.Rounded.Refresh, "Sync") }
             }

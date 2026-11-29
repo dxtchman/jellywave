@@ -2,6 +2,13 @@ package com.andy.jellywave.core.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,33 +202,58 @@ private fun Panel(app: AppState, nav: Nav, panel: String) {
     if (panel == "queue") QueuePanel(app, nav) else LyricsPanel(app)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LyricsPanel(app: AppState) {
     val p = app.player
     val lines = p.lyrics
+    // Picking lines to share: long-press a line (click and hold on a computer), tap more, then share a card.
+    val picked = remember(lines) { mutableStateListOf<Int>() }
+    var sharing by remember { mutableStateOf(false) }
+    fun toggle(i: Int) { if (i in picked) picked.remove(i) else if (picked.size < 8 && lines?.getOrNull(i)?.text?.isNotBlank() == true) picked.add(i) }
     when {
         lines == null -> Text(if (p.lyricsLoading) "Looking for lyrics…" else "", color = JW.dim, modifier = Modifier.padding(24.dp))
         lines.isEmpty() -> Text("No lyrics for this song.", color = JW.dim, modifier = Modifier.padding(24.dp))
-        lines.first().timeMs < 0 -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-            itemsIndexed(lines) { _, l -> Text(l.text, fontSize = 20.sp, color = JW.text, modifier = Modifier.padding(vertical = 6.dp)) }
-        }
-        else -> {
+        else -> Column(Modifier.fillMaxSize()) {
+            val synced = lines.first().timeMs >= 0
             val state = rememberLazyListState()
             // Reading the playhead only to pick the line: the list redraws when the line changes, not every frame.
-            val cur by remember(lines) { derivedStateOf { Lyrics.current(lines, p.positionMs) } }
-            LaunchedEffect(cur) { if (cur >= 0) state.animateScrollToItem((cur - 2).coerceAtLeast(0)) }
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp), state = state) {
-                item { Spacer(Modifier.height(40.dp)) }
+            val cur by remember(lines) { derivedStateOf { if (synced) Lyrics.current(lines, p.positionMs) else -1 } }
+            LaunchedEffect(cur) { if (cur >= 0 && picked.isEmpty()) state.animateScrollToItem((cur - 2).coerceAtLeast(0)) }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), state = state) {
+                item { Spacer(Modifier.height(if (synced) 40.dp else 8.dp)) }
                 itemsIndexed(lines) { i, l ->
-                    val a by animateFloatAsState(if (i == cur) 1f else if (i < cur) 0.35f else 0.55f)
+                    val a by animateFloatAsState(if (!synced || i == cur || i in picked) 1f else if (i < cur) 0.35f else 0.55f)
                     Text(
                         l.text.ifBlank { "♪" },
-                        fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Start,
+                        fontSize = if (synced) 24.sp else 20.sp, fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Start,
                         color = JW.text.copy(alpha = a),
-                        modifier = Modifier.fillMaxWidth().clickable { p.seek(l.timeMs) }.padding(vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(if (i in picked) JW.accent.copy(alpha = 0.28f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .combinedClickable(
+                                onClick = { if (picked.isNotEmpty()) toggle(i) else if (synced) p.seek(l.timeMs) },
+                                onLongClick = { toggle(i) },
+                            )
+                            .padding(vertical = if (synced) 8.dp else 4.dp, horizontal = 6.dp),
                     )
                 }
-                item { Spacer(Modifier.height(200.dp)) }
+                item { Spacer(Modifier.height(if (synced) 200.dp else 40.dp)) }
+            }
+            if (picked.isEmpty()) {
+                Text("Long-press lines to share them", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            } else {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${picked.size} line${if (picked.size == 1) "" else "s"}", color = JW.dim, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { picked.clear() }) { Text("Cancel", color = JW.dim) }
+                    Button(onClick = { sharing = true }) { Text("Share card") }
+                }
+            }
+            val t = p.current
+            if (sharing && t != null) {
+                val chosen = picked.sorted().map { lines[it].text }
+                ShareCardDialog(app, 1080, 1350, "${t.artist} - ${t.title} lyrics", chosen.joinToString("\n") + "\n\n— ${t.title}, ${t.artist}", { sharing = false; picked.clear() }) { w ->
+                    LyricCard(app, t.art, t.title, t.artist, chosen, w)
+                }
             }
         }
     }

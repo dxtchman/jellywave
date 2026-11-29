@@ -79,6 +79,9 @@ interface MediaServer {
 
     suspend fun logout()
 
+    /** Your plays on the server, for Stats and Wrapped: every play (Plex) or play counts (Jellyfin, Emby). */
+    suspend fun playHistory(): List<com.andy.jellywave.mix.Listen> = emptyList()
+
     /** When the server can't be reached: tries its other addresses. Returns the account with the one that works. */
     suspend fun reconnect(): ServerAccount? = null
 }

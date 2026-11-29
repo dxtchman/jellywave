@@ -1,6 +1,14 @@
 package com.andy.jellywave.desktop
 
+import com.andy.jellywave.core.PickedFile
 import com.andy.jellywave.core.Platform
+import java.awt.FileDialog
+import java.awt.Frame
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
+import java.util.zip.ZipInputStream
+import javax.imageio.ImageIO
 import com.andy.jellywave.core.StreamProfile
 import com.russhwolf.settings.PreferencesSettings
 import com.russhwolf.settings.Settings
@@ -39,6 +47,39 @@ class DesktopPlatform : Platform {
     /** FFmpeg plays everything, and Opus is the best converted format. */
     override val stream = StreamProfile(direct = null, opus = true)
     override val isPhone = false
+
+    override suspend fun pickFiles(): List<PickedFile> {
+        val dialog = FileDialog(null as Frame?, "Choose files to import", FileDialog.LOAD).apply { isMultipleMode = true }
+        dialog.isVisible = true
+        return dialog.files.orEmpty().filter { it.isFile }.map { PickedFile(it.name, it.readBytes()) }
+    }
+
+    override fun unzip(bytes: ByteArray): List<PickedFile> {
+        val out = ArrayList<PickedFile>()
+        ZipInputStream(bytes.inputStream()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (!e.isDirectory) out += PickedFile(e.name, z.readBytes())
+            }
+        }
+        return out
+    }
+
+    /** Saves the picture to Pictures/Jellywave and puts it on the clipboard, ready to paste anywhere. */
+    override fun shareImage(png: ByteArray, name: String, text: String): String {
+        val dir = File(System.getProperty("user.home"), "Pictures/Jellywave").apply { mkdirs() }
+        val f = File(dir, name.replace(Regex("[^A-Za-z0-9 ._-]"), "").ifBlank { "jellywave" } + ".png")
+        f.writeBytes(png)
+        val copied = runCatching {
+            val img = ImageIO.read(png.inputStream())
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(object : Transferable {
+                override fun getTransferDataFlavors() = arrayOf(DataFlavor.imageFlavor)
+                override fun isDataFlavorSupported(flavor: DataFlavor) = flavor == DataFlavor.imageFlavor
+                override fun getTransferData(flavor: DataFlavor): Any = img
+            }, null)
+        }.isSuccess
+        return "Saved to ${f.absolutePath}" + if (copied) " and copied" else ""
+    }
 
     override fun openUrl(url: String) {
         runCatching {

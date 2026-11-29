@@ -83,6 +83,10 @@ fun SettingsScreen(app: AppState, nav: Nav) {
         }
         ClickRow("Add a server", "Jellyfin, Emby or Plex") { nav.go(Screen.AddServer) }
 
+        SectionTitle("Your music")
+        ClickRow("Your stats and Wrapped", "Top songs, artists and when you listen") { nav.go(Screen.Stats) }
+        ClickRow("Import listening history", "Plays, liked songs and playlists from Spotify, YouTube Music, Apple Music, Deezer, Last.fm and more") { nav.go(Screen.Import) }
+
         SectionTitle("Playback")
         ChoiceRow("Streaming quality", qualities, app.quality) { app.changeQuality(it) }
         if (app.player.engine.supportsCrossfade) {

@@ -64,6 +64,8 @@ sealed interface Screen {
     data class ArtistDetail(val name: String) : Screen
     data class PlaylistDetail(val id: String, val name: String) : Screen
     data object Daylist : Screen
+    data object Stats : Screen
+    data object Import : Screen
     /** A playlist made from a typed sentence. */
     data class Prompt(val text: String) : Screen
 }
@@ -200,6 +202,8 @@ private fun ScreenContent(app: AppState, nav: Nav, s: Screen, wide: Boolean) {
         is Screen.ArtistDetail -> ArtistScreen(app, nav, s.name)
         is Screen.PlaylistDetail -> PlaylistScreen(app, nav, s.id, s.name)
         Screen.Daylist -> DaylistScreen(app, nav)
+        Screen.Stats -> StatsScreen(app, nav)
+        Screen.Import -> ImportScreen(app, nav)
         is Screen.Prompt -> PromptScreen(app, nav, s.text)
     }
 }
