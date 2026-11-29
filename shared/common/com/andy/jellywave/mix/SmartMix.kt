@@ -72,6 +72,42 @@ private fun containsWords(text: String, phrase: String): Boolean {
 }
 
 /**
+ * One name for every copy of a song: the artist and the title without brackets, " - ..." parts, "Part II" vs
+ * "Pt. 2" differences or feature credits, so the album version, the live version and the compilation copy count as
+ * one song ("Another Brick in the Wall, Pt. 2" = "Another Brick in the Wall (Part II)").
+ */
+fun songIdentity(artist: String, title: String): String {
+    var t = title
+    while (true) {
+        val s = t.indexOfAny(charArrayOf('(', '['))
+        if (s < 0) break
+        val e = t.indexOfAny(charArrayOf(')', ']'), s)
+        // "(Part II)" is part of the name; "(live)", "(2011 remaster)", "(feat. ...)" aren't.
+        val inside = if (e < 0) "" else norm(t.substring(s + 1, e))
+        val keep = if (inside.startsWith("part ") || inside.startsWith("pt ")) " $inside " else " "
+        t = if (e < 0) t.substring(0, s) else t.substring(0, s) + keep + t.substring(e + 1)
+    }
+    t = t.substringBefore(" - ").substringBefore(" feat").substringBefore(" ft.")
+    var n = " " + norm(t) + " "
+    n = n.replace(" part ", " pt ").replace(" pt ii ", " pt 2 ").replace(" pt iii ", " pt 3 ").replace(" pt i ", " pt 1 ")
+        .replace(" ii ", " 2 ").replace(" iii ", " 3 ")
+    return norm(artist.split(", ", " & ", " feat").first()) + "|" + n.trim()
+}
+
+val MixSong.identity: String get() = songIdentity(mainArtist, title)
+
+private val talkWords = listOf("skit", "track by track", "commentary", "voice memo", "interview", "acappella", "a cappella", "acapella", "spoken word", "speech")
+
+/** Tracks that are talking, not music (skits, "track by track" commentary, interviews, a cappellas). */
+val MixSong.isTalk: Boolean get() = norm(title).let { t -> talkWords.any { containsWords(t, it) } }
+
+/** Drops later copies of the same song (see [songIdentity]). */
+fun distinctSongs(list: List<MixSong>, also: Set<String> = emptySet()): List<MixSong> {
+    val seen = HashSet<String>(also)
+    return list.filter { seen.add(it.identity) }
+}
+
+/**
  * Keeps any one artist from taking over: at most [perArtist] songs each ([caps] can allow some artists more).
  * If that leaves fewer than [limit] songs (a small library), the rest are filled in, in order.
  */
@@ -274,6 +310,7 @@ object PromptMix {
     private val moodWords: List<Pair<String, String>> = listOf(
         "late night" to "night", "night drive" to "night", "midnight" to "night", "after hours" to "night",
         "wind down" to "sleep", "bedtime" to "sleep", "sleep" to "sleep", "sleepy" to "sleep", "falling asleep" to "sleep",
+        "fall asleep" to "sleep", "asleep" to "sleep", "sleeping" to "sleep", "lullaby" to "sleep",
         "chill" to "chill", "chilled" to "chill", "relax" to "chill", "relaxing" to "chill", "calm" to "chill", "mellow" to "chill",
         "laid back" to "chill", "lazy" to "chill", "cozy" to "chill", "easy" to "chill", "sunday morning" to "chill",
         "focus" to "focus", "study" to "focus", "studying" to "focus", "concentrate" to "focus", "reading" to "focus",
@@ -416,7 +453,7 @@ object PromptMix {
     )
     private val filler = Regex(
         " (make|give|play|create|build|want|need|find|get|put|me|us|a|an|the|some|playlist|mix|songs?|tracks?|music|" +
-            "please|of|with|that|which|i|i'm|im|for my|my) ",
+            "please|of|with|that|which|i|i'm|im|for my|my|something|anything|stuff|to|but|kind of|sort of|vibes?|while) ",
     )
 
     /**
@@ -439,10 +476,23 @@ object PromptMix {
      * better than bare words), and one caption per "no ..." part. Empty when there's nothing to describe.
      */
     fun captions(text: String, q: Query): Pair<List<String>, List<String>> {
-        val d = describe(text)
-        val main = if (d.isEmpty()) emptyList() else listOf("Music that is $d.", "A $d song.")
+        // Artist names say nothing about the sound to the PC: "like Avicii" is handled from Avicii's own songs.
+        var d = " " + describe(text) + " "
+        for (a in q.likeArtists + q.onlyArtists) d = d.replace(" ${norm(a)} ", " ")
+        d = d.replace(Regex(" (like|similar to|sounds like|in the style of|style of|by|from|only|just)(?= )"), "")
+        d = d.replace(Regex(" +"), " ").trim()
+        // Descriptions come as looks ("dark and dreamy": "music that is ...") or as uses ("fall asleep", "the gym":
+        // "music for ..."); the second wording only reads right for uses.
+        val use = activities.any { containsWords(d, it) }
+        val main = if (d.isEmpty()) emptyList() else listOfNotNull("Music that is $d.", if (use) "Music for $d." else null, "A $d song.")
         return main to q.exclude.map { "A $it song." }
     }
+
+    private val activities = listOf(
+        "study", "studying", "sleep", "asleep", "sleeping", "drive", "driving", "road trip", "run", "running", "gym", "workout", "working out",
+        "work", "working", "cry", "crying", "dance", "dancing", "party", "reading", "relax", "relaxing", "cooking", "cleaning", "gaming",
+        "coding", "focus", "meditation", "yoga", "walk", "walking", "shower", "wake up", "waking up", "chilling", "hanging out",
+    )
 
     /** Library genre words and moods that the sound map's descriptions cover. */
     private val tagOfWord = mapOf(
@@ -451,6 +501,11 @@ object PromptMix {
         "edm" to "edm", "electronic" to "edm", "dance" to "party", "dubstep" to "dubstep", "trance" to "trance",
         "drum and bass" to "dnb", "dnb" to "dnb", "lo fi" to "lofi", "lofi" to "lofi", "r&b" to "rnb", "rnb" to "rnb",
         "emo" to "emo", "acoustic" to "acoustic", "instrumental" to "instrumental", "live" to "live",
+    )
+    private val modifiers = listOf(
+        "heavier" to "aggressive", "harder" to "aggressive", "more intense" to "energetic", "louder" to "energetic", "darker" to "dark",
+        "softer" to "chill", "lighter" to "chill", "calmer" to "chill", "chiller" to "chill", "mellower" to "chill",
+        "faster" to "fast", "slower" to "slow", "happier" to "happy", "sadder" to "sad", "dreamier" to "dreamy", "more acoustic" to "acoustic",
     )
     private val tagsOfMood = mapOf(
         "chill" to listOf("chill"), "hype" to listOf("energetic", "aggressive"), "party" to listOf("party"),
@@ -466,9 +521,15 @@ object PromptMix {
         val r = Random(seed)
         val map = sound?.map
         // How well each song fits, by sound, in standard deviations (see SoundMap.zScores).
-        val textZ = sound?.text?.let { map!!.zScores(it) }
+        // The sentence, with the full descriptions of any moods it names blended in ("sad" alone is a vague caption;
+        // "a sad, melancholic song with emotional vocals" is not).
+        val moodTags = if (map == null) emptyList() else q.moods.flatMap { tagsOfMood[it].orEmpty() }.distinct().mapNotNull { map.tags[it] }
+        val textZ = sound?.text?.let { t -> map!!.zScores(if (moodTags.isEmpty()) t else SoundMap.average(listOf(t) + moodTags, listOf(1f) + moodTags.map { 1f })!!) }
         val moodZ = if (map == null) emptyList() else q.moods.flatMap { tagsOfMood[it].orEmpty() }.distinct().mapNotNull { map.tagScores(it) }
         val genreZ = if (map == null) emptyList() else q.genres.mapNotNull { tagOfWord[it] }.distinct().mapNotNull { map.tagScores(it) }
+        // "heavier", "softer", "faster"...: a nudge toward a description.
+        val nudges = if (map == null) emptyList() else modifiers.filter { (w, _) -> containsWords(norm(q.text), w) }.map { it.second }.distinct()
+            .mapNotNull { map.tagScores(it) }
         val excludeZ = if (map == null) emptyList() else
             sound!!.excludes.map { map.zScores(it) } + q.exclude.mapNotNull { tagOfWord[it] }.distinct().mapNotNull { map.tagScores(it) }
         val newest = if (q.recentlyAdded) songs.sortedByDescending { it.addedAt }.take(300).map { it.key }.toSet() else emptySet()
@@ -489,8 +550,10 @@ object PromptMix {
             return q.exclude.any { e -> hay.contains(" $e ") || (e.endsWith("s") && hay.contains(" ${e.dropLast(1)} ")) }
         }
 
+        // Skits and commentary tracks aren't songs, unless they were asked for.
+        val wantTalk = talkWords.any { containsWords(norm(q.text), it) }
         val pool = songs.filter { s ->
-            !excluded(s) &&
+            !excluded(s) && (wantTalk || !s.isTalk) &&
                 (onlyN.isEmpty() || norm(s.mainArtist) in onlyN || onlyN.any { containsWords(norm(s.artist), it) }) &&
                 (q.years == null || s.year in q.years) &&
                 (!q.favorites || s.favorite) &&
@@ -514,6 +577,7 @@ object PromptMix {
                 for (z in moodZ) score += z[row].coerceIn(-3f, 3f) * mw
                 for (z in genreZ) score += z[row].coerceIn(-3f, 3f) * mw
                 likeZ?.let { score += it[row].coerceIn(-3f, 4f) * 2.2 }
+                for (z in nudges) score += z[row].coerceIn(-3f, 3f) * 1.2
             }
             val tagWeight = if (row >= 0) 0.4 else 1.0
             for (m in q.moods) Moods.all[m]?.let { score += Moods.fit(s, it) * 1.6 * tagWeight }
@@ -551,10 +615,11 @@ object PromptMix {
         val mixed = when {
             q.mostPlayed -> top
             // By sound: the best fits first, lightly shuffled so "make again" gives a different playlist.
-            textZ != null -> top.withIndex().sortedBy { it.index + r.nextDouble() * top.size * 0.35 }.map { it.value }
+            // (Each song's nudge is picked once: a random number inside a sort comparison breaks the sort.)
+            textZ != null -> top.mapIndexed { i, s -> s to i + r.nextDouble() * top.size * 0.35 }.sortedBy { it.second }.map { it.first }
             else -> top.shuffled(r)
         }
-        val spread = spreadArtists(mixed, if (onlyN.isNotEmpty()) Int.MAX_VALUE else 3, Int.MAX_VALUE, likeN.associateWith { 8 })
+        val spread = spreadArtists(distinctSongs(mixed), if (onlyN.isNotEmpty()) Int.MAX_VALUE else 3, Int.MAX_VALUE, likeN.associateWith { 8 })
         val out = ArrayList<MixSong>()
         var ms = 0L
         for (s in spread) {

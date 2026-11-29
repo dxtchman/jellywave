@@ -101,3 +101,9 @@ tasks.register<JavaExec>("featureShots") {
     mainClass.set("com.andy.jellywave.desktop.FeatureShotsKt")
     args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
 }
+
+tasks.register<JavaExec>("promptCheck") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.andy.jellywave.desktop.PromptCheckKt")
+    args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
+}

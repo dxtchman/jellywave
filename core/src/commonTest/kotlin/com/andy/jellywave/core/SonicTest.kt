@@ -4,6 +4,7 @@ import com.andy.jellywave.mix.MixSong
 import com.andy.jellywave.mix.PromptMix
 import com.andy.jellywave.mix.Sonic
 import com.andy.jellywave.mix.SoundMap
+import com.andy.jellywave.mix.songIdentity
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
@@ -121,6 +122,7 @@ class SonicTest {
         assertEquals("", PromptMix.describe("my favorites"))
         val (main, excl) = PromptMix.captions("upbeat songs, no metal", PromptMix.parse("upbeat songs, no metal", emptyList(), emptyList()))
         assertEquals(listOf("Music that is upbeat.", "A upbeat song."), main)
+        assertEquals(3, PromptMix.captions("songs for the gym", PromptMix.parse("songs for the gym", emptyList(), emptyList())).first.size)
         assertEquals(listOf("A metal song."), excl)
     }
 
@@ -138,5 +140,20 @@ class SonicTest {
         assertEquals("Composer, Lyricist", r.groups[0].second.single().role)
         assertEquals("Guitar", r.groups[2].second.single().role)
         assertNotNull(r.link)
+    }
+
+    @Test fun copiesOfASongCountOnce() {
+        assertEquals(songIdentity("Pink Floyd", "Another Brick in the Wall, Pt. 2"), songIdentity("Pink Floyd", "Another Brick in the Wall, Part II"))
+        assertEquals(songIdentity("Rise Against", "But Tonight We Dance"), songIdentity("Rise Against", "But Tonight We Dance (live)"))
+        assertEquals(songIdentity("Avicii", "Levels"), songIdentity("Avicii", "Levels - Radio Edit"))
+        assertTrue(songIdentity("Avicii", "Levels") != songIdentity("Avicii", "Wake Me Up"))
+    }
+
+    @Test fun captionsLeaveOutArtistNames() {
+        val q = PromptMix.parse("songs like Avicii but heavier", emptyList(), listOf("Avicii"))
+        assertEquals(listOf("Avicii"), q.likeArtists)
+        assertEquals("Music that is heavier.", PromptMix.captions("songs like Avicii but heavier", q).first.first())
+        assertEquals("fall asleep", PromptMix.describe("something to fall asleep to"))
+        assertEquals(listOf("sleep"), PromptMix.parse("something to fall asleep to", emptyList(), emptyList()).moods)
     }
 }

@@ -142,10 +142,12 @@ object Sonic {
         val weights = seedRows.indices.map { 1f + it.toFloat() / seedRows.size }
         val center = SoundMap.average(seedRows.map { map.vector(it) }, weights) ?: return emptyList()
         val skip = avoid + seeds
+        val seedIds = songs.filter { it.key in seeds }.map { it.identity }.toSet()
         val r = Random(seed)
-        val cands = songs.mapNotNull { s ->
+        // Other copies of the seeds (live versions, the compilation copy) don't count as "songs like it".
+        val cands = distinctSongs(songs.filter { it.key !in skip && it.identity !in seedIds && !it.isTalk }).mapNotNull { s ->
             val row = map.rowOfKey(s.key)
-            if (row < 0 || s.key in skip) null else Triple(s, row, map.dot(row, center) + r.nextFloat() * 0.015f)
+            if (row < 0) null else Triple(s, row, map.dot(row, center) + r.nextFloat() * 0.015f)
         }.sortedByDescending { it.third }.take(size * 5)
         val picked = pickVaried(map, cands, size)
         val artist = picked.associate { it.first.key to norm(it.first.mainArtist) }
@@ -211,7 +213,10 @@ object Sonic {
         val b = map.vector(rb)
         val gap = 1f - map.sim(ra, rb)
         val n = steps ?: (gap * 40).roundToInt().coerceIn(6, 24)
-        val pool = songs.mapNotNull { s -> map.rowOfKey(s.key).takeIf { it >= 0 && s.key != from && s.key != to && s.key !in avoid }?.let { s to it } }
+        // No other copies of the first and last song on the way, and no song twice.
+        val ends = songs.filter { it.key == from || it.key == to }.map { it.identity }.toSet()
+        val pool = distinctSongs(songs.filter { it.key != from && it.key != to && it.key !in avoid && it.identity !in ends && !it.isTalk })
+            .mapNotNull { s -> map.rowOfKey(s.key).takeIf { it >= 0 }?.let { s to it } }
         val used = HashSet<String>()
         val out = arrayListOf(from)
         var prevRow = ra
