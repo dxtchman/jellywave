@@ -193,11 +193,50 @@ object PlayerUi {
     }
 
     /** Starts the DJ. Its first sets are worked out off the main thread (a big library takes a moment). */
-    fun startDj() {
+    fun startDj(request: String? = null) {
         com.andy.jellywave.ui.UiState.scope.launch {
-            val tracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Dj.begin() }
+            Dj.working = true
+            val tracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Dj.begin(request) }.getOrDefault(emptyList()) }
+            Dj.working = false
             if (tracks.isEmpty()) return@launch Library.toast("Add some music first, then the DJ can play it")
             play(tracks, 0, shuffled = false, dj = true)
+        }
+    }
+
+    /** "Switch it up" (like Spotify's DJ button): drops the rest of this set and jumps to a different kind of set. */
+    fun djSwitch() = djReplace { Dj.switchUp(controller?.currentMediaItem?.mediaId) }
+
+    /** Asks the DJ for something ("something chill from the 90s"): a set built from that sentence, right away. */
+    fun djRequest(text: String) {
+        if (text.isBlank()) return
+        if (!Dj.active) return startDj(text)
+        djReplace { Dj.request(text) }
+    }
+
+    /**
+     * Swaps what's queued after this song for a set made by [make] (off the main thread), waits a few seconds
+     * for the PC to make the DJ's line so it's said right as the new set starts, then skips to it.
+     */
+    private fun djReplace(make: () -> List<Track>) {
+        val c = controller ?: return
+        if (Dj.working) return
+        Dj.working = true
+        com.andy.jellywave.ui.UiState.scope.launch {
+            val set = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching(make).getOrDefault(emptyList()) }
+            if (set.isEmpty()) {
+                Dj.working = false
+                return@launch Library.toast("The DJ couldn't find songs for that. Try saying it another way.")
+            }
+            val line = Dj.intros[set[0].key]
+            val waitUntil = System.currentTimeMillis() + 15_000
+            while (line != null && Settings.djVoice && PcVoice.usable() && !PcVoice.ready(line) && System.currentTimeMillis() < waitUntil) {
+                kotlinx.coroutines.delay(250)
+            }
+            val at = c.currentMediaItemIndex + 1
+            if (at < c.mediaItemCount) c.removeMediaItems(at, c.mediaItemCount)
+            c.addMediaItems(set.map { item(it) })
+            c.seekToNext()
+            Dj.working = false
         }
     }
 

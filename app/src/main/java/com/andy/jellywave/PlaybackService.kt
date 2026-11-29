@@ -240,6 +240,9 @@ class PlaybackService : MediaLibraryService() {
             djOnTransition(mediaItem?.mediaId)
             Widget.refresh(this@PlaybackService)
             Preload.update(this@PlaybackService, player)
+            // Credits for this song and the next two, so the Credits sheet opens filled in.
+            val idx = player.currentMediaItemIndex
+            Credits.prefetch((idx until minOf(player.mediaItemCount, idx + 3)).mapNotNull { Library.get(player.getMediaItemAt(it).mediaId) })
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -399,6 +402,8 @@ class PlaybackService : MediaLibraryService() {
                 if (armedFor != null && !fading) cancelCrossfade()
                 return
             }
+            // The DJ talks like Spotify's: over the last seconds of this song and on into the start of the next.
+            if (djTalkOver(instance, cur, pos, dur)) return
             if (player.repeatMode == Player.REPEAT_MODE_ONE || !player.hasNextMediaItem() || Engine.bitPerfect) return
             val nextItem = player.getMediaItemAt(player.nextMediaItemIndex)
             val plan = planned?.takeIf { it.instance == instance } ?: makePlan(instance, cur, nextItem, dur)?.also { planned = it } ?: return
@@ -426,6 +431,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun makePlan(instance: String, cur: MediaItem, next: MediaItem, dur: Long): Plan? {
+        // No blend into a song the DJ talks before: the talk-over is the transition there.
+        if (djWantsTalk(next.mediaId)) return null
         val a = Analysis.get(cur.mediaId)
         val b = Analysis.get(next.mediaId)
         // Beat-matched DJ transition: line up the beats, match the tempo, blend over 16 beats.
@@ -673,6 +680,39 @@ class PlaybackService : MediaLibraryService() {
     // ---------- DJ ----------
 
     @Volatile private var djFilling = false
+    private var talkedFor: String? = null
+
+    private fun djWantsTalk(nextKey: String) = Dj.active && Settings.djVoice && PcVoice.usable() && Dj.intros.containsKey(nextKey)
+
+    /**
+     * Spotify's DJ doesn't wait for the next song to start: the song that's ending drops down, the DJ starts
+     * talking over its last few seconds, and the next song comes in under the voice and rises when the DJ is
+     * done. When the next song has a line (a new set, or a mid-set comment) that the PC has already made, this
+     * starts it so about 40% of it is over the ending and the rest over the next song's intro. Returns true from
+     * then until the song changes, so no crossfade is armed meanwhile. Lines that aren't ready in time are
+     * said as their song starts instead (djOnTransition).
+     */
+    private fun djTalkOver(instance: String, cur: MediaItem, pos: Long, dur: Long): Boolean {
+        if (!Dj.active || !Settings.djVoice || !player.hasNextMediaItem() || player.repeatMode == Player.REPEAT_MODE_ONE) return false
+        if (talkedFor == instance) return true
+        val nextKey = player.getMediaItemAt(player.nextMediaItemIndex).mediaId
+        val line = Dj.intros[nextKey] ?: return false
+        if (!PcVoice.usable() || !PcVoice.ready(line)) return false
+        val speed = player.playbackParameters.speed.coerceAtLeast(0.25f)
+        val left = ((dur - pos) / speed).toLong()
+        val len = PcVoice.lengthMs(line).takeIf { it > 0 } ?: 8_000L
+        val lead = (len * 0.4).toLong().coerceIn(2_500L, 7_000L)
+        if (left > lead) return false
+        talkedFor = instance
+        Dj.intros.remove(nextKey)
+        if (armedFor == instance && !fading) cancelCrossfade()
+        val curKey = cur.mediaId
+        speak(line, stillWanted = {
+            val k = player.currentMediaItem?.mediaId
+            k == curKey || (k == nextKey && player.currentPosition < 20_000)
+        })
+        return true
+    }
 
     private fun djOnTransition(key: String?) {
         if (!Dj.active) return

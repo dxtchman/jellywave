@@ -109,7 +109,7 @@ fun AdventureDialog() {
     )
 }
 
-/** Who made the song: writers, producers, engineers, players (from MusicBrainz). */
+/** Who made the song: writers, producers, engineers, players (from your PC, MusicBrainz and Discogs). */
 @Composable
 fun CreditsDialog() {
     val t = SonicUi.creditsFor ?: return
@@ -127,7 +127,8 @@ fun CreditsDialog() {
                 Spacer(Modifier.height(10.dp))
                 when {
                     !done -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    r == null || r.groups.isEmpty() -> Text("MusicBrainz has no credits for this song yet.", color = JW.dim)
+                    r == null -> Text("Couldn't reach MusicBrainz right now. Try again in a minute.", color = JW.dim)
+                    r.groups.isEmpty() -> Text("Nobody has listed credits for this song yet (MusicBrainz, Discogs or its tags).", color = JW.dim)
                     else -> r.groups.forEach { (title, people) ->
                         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                         people.forEach { p ->
@@ -139,11 +140,12 @@ fun CreditsDialog() {
                         }
                     }
                 }
+                if (r != null && r.groups.isNotEmpty()) Text("From ${r.source}", color = JW.faint, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
             }
         },
         confirmButton = { TextButton(onClick = { SonicUi.creditsFor = null }) { Text("Close") } },
         dismissButton = {
-            r?.link?.let { link -> TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } }) { Text("MusicBrainz") } }
+            r?.link?.let { link -> TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } }) { Text(if (link.contains("discogs")) "Discogs" else "MusicBrainz") } }
         },
     )
 }

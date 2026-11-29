@@ -2,16 +2,32 @@ package com.andy.jellywave.core
 
 import kotlinx.serialization.json.JsonObject
 
-/** Who made a song (writers, producers, engineers, players), from MusicBrainz, like Tidal's credits. */
+/**
+ * Who made a song (writers, producers, engineers, players), like Tidal's credits. Asks your PC first (it works
+ * them out nightly for the whole library from MusicBrainz albums, Discogs and your tags, and answers instantly),
+ * then MusicBrainz directly.
+ */
 object Credits {
     data class Person(val name: String, val role: String)
-    data class Result(val groups: List<Pair<String, List<Person>>>, val link: String?)
+    data class Result(val groups: List<Pair<String, List<Person>>>, val link: String?, val source: String = "MusicBrainz")
 
     private const val UA = "Jellywave/0.2 (https://github.com/dxtchman/jellywave)"
     private val cache = HashMap<String, Result?>()
 
+    private suspend fun fromPc(app: AppState, t: Track): Result? {
+        val a = app.active?.takeIf { it.kind == ServerKind.JELLYFIN } ?: return null
+        val url = a.url.trimEnd('/') + "/jellywave/voice/credits/" + t.id.substringAfter('~')
+        val r = runCatching { Http.get(url, JellyfinClient.headers(a.kind, app.client, a.token)) }.getOrNull() ?: return null
+        if (!r.ok) return null
+        val o = parseObj(r.body)
+        val groups = o.arr("groups").objs().map { g -> g.str("title") to g.arr("people").objs().map { Person(it.str("name"), it.str("role")) } }
+            .filter { it.second.isNotEmpty() }
+        return Result(groups, o.str("link").ifEmpty { null }, o.str("source").ifEmpty { "MusicBrainz" }).takeIf { groups.isNotEmpty() }
+    }
+
     suspend fun load(app: AppState, t: Track): Result? {
         cache[t.key]?.let { return it }
+        fromPc(app, t)?.let { r -> cache[t.key] = r; return r }
         val s = app.server
         val id = s?.musicBrainzId(t.id) ?: search(t) ?: return null
         val r = Http.get("https://musicbrainz.org/ws/2/recording/$id?fmt=json&inc=artist-credits+artist-rels+work-rels+work-level-rels", mapOf("User-Agent" to UA, "Accept" to "application/json"))

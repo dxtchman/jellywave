@@ -210,27 +210,50 @@ private fun DjCard() {
             }
             Text(
                 if (Dj.active) "Now playing: ${Dj.setLabel.ifBlank { "your mix" }}"
-                else "An endless mix of your music with a voice host. It moves through what you've had on repeat, your daily mixes, moods and throwbacks.",
+                else "An endless mix of your music with a voice host who knows your listening. It moves through what you've had on repeat, throwbacks, moods and new finds, and talks between songs like a real DJ.",
                 color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (Dj.active) {
                     Button(
+                        onClick = { PlayerUi.djSwitch() },
+                        enabled = !Dj.working,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    ) { Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Switching…" else "Switch it up") }
+                    Button(
                         onClick = { Dj.stop() },
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.2f), contentColor = Color.White),
-                    ) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop DJ") }
-                    Button(
-                        onClick = { PlayerUi.startDj() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    ) { Text("Start over") }
+                    ) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop") }
                 } else {
                     Button(
                         onClick = { PlayerUi.startDj() },
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start DJ") }
+                    ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Starting…" else "Start DJ") }
                 }
             }
+            // Requests, like Spotify's DJ: say what you're in the mood for and the next set is that.
+            var ask by rememberSaveable { mutableStateOf("") }
+            val send = { val t = ask.trim(); if (t.isNotEmpty() && !Dj.working) { PlayerUi.djRequest(t); ask = "" } }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = ask,
+                onValueChange = { ask = it.take(120) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Ask the DJ: \"something chill from the 90s\"", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) },
+                trailingIcon = {
+                    IconButton(onClick = send, enabled = ask.isNotBlank() && !Dj.working) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, "Ask the DJ", tint = Color.White)
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(alpha = 0.4f), cursorColor = Color.White,
+                ),
+            )
         }
     }
 }

@@ -169,6 +169,14 @@ object PcVoice {
     fun ready(text: String): Boolean = diskFile("${Settings.djPcVoice}|$text").exists() ||
         synchronized(cache) { cache["${Settings.djPcVoice}|$text"]?.let { it.isDone && runCatching { it.get() }.isSuccess } == true }
 
+    /** How long a line that's ready lasts, in milliseconds (0 when it isn't ready yet). */
+    fun lengthMs(text: String): Long {
+        val f = synchronized(cache) { cache["${Settings.djPcVoice}|$text"] } ?: return 0
+        if (!f.isDone) return 0
+        val pcm = runCatching { f.get() }.getOrNull() ?: return 0
+        return pcm.samples.size * 1000L / pcm.sampleRate.coerceAtLeast(1)
+    }
+
     /** Starts making a line ahead of time. */
     fun prepare(text: String) {
         if (usable()) request(text, Settings.djPcVoice)
