@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Jellywave
+GenericName=Music Player
+Comment=Music player for Jellyfin, Emby and Plex
+Exec=jellywave
+Icon=io.github.dxtchman.Jellywave
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;jellyfin;emby;plex;lyrics;
+StartupWMClass=com-andy-jellywave-desktop-MainKt

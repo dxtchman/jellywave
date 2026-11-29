@@ -252,6 +252,19 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         }
     }
 
+    override fun onRemoteCommand(command: String) {
+        app.scope.launch {
+            when {
+                command == "toggle" -> toggle()
+                command == "play" -> if (!engine.isPlaying()) toggle()
+                command == "pause" -> if (engine.isPlaying()) toggle()
+                command == "next" -> next()
+                command == "previous" -> previous()
+                command.startsWith("seek:") -> command.removePrefix("seek:").toLongOrNull()?.let { seek(it) }
+            }
+        }
+    }
+
     override fun onEnded() {
         app.scope.launch { playing = false; positionMs = 0 }
     }

@@ -26,6 +26,8 @@ interface AudioEngine {
         /** The song ended and there was nothing next. */
         fun onEnded()
         fun onError(key: String, message: String)
+        /** Lock screen, headphones, media keys: "toggle", "play", "pause", "next", "previous" or "seek:<ms>". */
+        fun onRemoteCommand(command: String) {}
     }
 
     val supportsEq: Boolean

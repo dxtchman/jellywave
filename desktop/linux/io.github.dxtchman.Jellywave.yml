@@ -1,0 +1,27 @@
+# Flatpak build of the desktop app, from the app folder Gradle makes (gradle :desktop:createDistributable, copied
+# to desktop/linux/app by CI). Runs on any Linux with Flatpak: flatpak install --user Jellywave.flatpak
+app-id: io.github.dxtchman.Jellywave
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: jellywave
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+modules:
+  - name: jellywave
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/jellywave
+      - cp -r app/* /app/lib/jellywave/
+      - mkdir -p /app/bin
+      - ln -s /app/lib/jellywave/bin/Jellywave /app/bin/jellywave
+      - install -Dm644 jellywave.png /app/share/icons/hicolor/512x512/apps/io.github.dxtchman.Jellywave.png
+      - install -Dm644 io.github.dxtchman.Jellywave.desktop /app/share/applications/io.github.dxtchman.Jellywave.desktop
+      - install -Dm644 io.github.dxtchman.Jellywave.metainfo.xml /app/share/metainfo/io.github.dxtchman.Jellywave.metainfo.xml
+    sources:
+      - type: dir
+        path: .
