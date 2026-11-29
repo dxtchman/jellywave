@@ -2,7 +2,7 @@
 # to desktop/linux/app by CI). Runs on any Linux with Flatpak: flatpak install --user Jellywave.flatpak
 app-id: io.github.dxtchman.Jellywave
 runtime: org.freedesktop.Platform
-runtime-version: '24.08'
+runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: jellywave
 finish-args:
