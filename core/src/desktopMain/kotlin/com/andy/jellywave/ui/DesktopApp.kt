@@ -466,58 +466,56 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().height(126.dp).background(JW.surface)
+        Modifier.fillMaxWidth().height(118.dp).background(JW.surface)
             .background(Brush.horizontalGradient(listOf(lerp(JW.surface, tint, 0.34f), lerp(JW.surface, tint, 0.08f), JW.surface)))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The song.
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Art(t.art, Modifier.size(60.dp), corner = 8.dp, size = 200, track = t)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f, fill = false)) {
-                Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) })
+        // Left: the song on top, the five playback buttons right under it.
+        Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.Center) {
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Art(t.art, Modifier.size(46.dp), corner = 7.dp, size = 200, track = t)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) })
+                }
+                Spacer(Modifier.width(4.dp))
+                val disliked = YourTaste.isDisliked(t)
+                IconButton(onClick = {
+                    if (disliked) { YourTaste.allow(t); Library.toast("It can come up again") }
+                    else { YourTaste.dislike(t); Library.toast("Got it: it won't come up in the DJ, mixes or radio"); PlayerUi.next() }
+                }, modifier = Modifier.size(40.dp)) { Icon(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", tint = if (disliked) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
+                val fav = Library.isFavorite(t)
+                IconButton(onClick = { Library.toggleFavorite(t) }, modifier = Modifier.size(40.dp)) {
+                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.dim, modifier = Modifier.size(22.dp))
+                }
             }
-            Spacer(Modifier.width(6.dp))
-            val disliked = YourTaste.isDisliked(t)
-            IconButton(onClick = {
-                if (disliked) { YourTaste.allow(t); Library.toast("It can come up again") }
-                else { YourTaste.dislike(t); Library.toast("Got it: it won't come up in the DJ, mixes or radio"); PlayerUi.next() }
-            }) { Icon(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", tint = if (disliked) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
-            val fav = Library.isFavorite(t)
-            IconButton(onClick = { Library.toggleFavorite(t) }) {
-                Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.dim, modifier = Modifier.size(22.dp))
-            }
-        }
-        // The controls and the seek bar.
-        // The controls and waveform sit a little down from the bar's top edge, with room around them.
-        Column(Modifier.weight(1.25f).widthIn(max = 640.dp).padding(top = 8.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = PlayerUi::toggleShuffle) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
-                IconButton(onClick = PlayerUi::previous) { Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(28.dp)) }
+            Row(Modifier.padding(start = 2.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = PlayerUi::toggleShuffle, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
+                IconButton(onClick = PlayerUi::previous, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(28.dp)) }
                 Box(
-                    Modifier.size(42.dp).clip(CircleShape).background(JW.text).clickable(onClick = PlayerUi::toggle),
+                    Modifier.size(40.dp).clip(CircleShape).background(JW.text).clickable(onClick = PlayerUi::toggle),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = JW.bg, modifier = Modifier.size(26.dp))
+                    Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = JW.bg, modifier = Modifier.size(24.dp))
                 }
-                IconButton(onClick = PlayerUi::next) { Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(28.dp)) }
+                IconButton(onClick = PlayerUi::next, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(28.dp)) }
                 val radioOn = Settings.radioMode != "off"
-                IconButton(onClick = PlayerUi::cycleRepeat) {
+                IconButton(onClick = PlayerUi::cycleRepeat, modifier = Modifier.size(40.dp)) {
                     Icon(
                         if (radioOn) Icons.Rounded.AllInclusive else if (PlayerUi.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         "Repeat", tint = if (radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF) JW.accent else JW.dim, modifier = Modifier.size(20.dp),
                     )
                 }
             }
-            // The song's waveform as the seek bar: the very same one as in the player and its lyrics view.
-            var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
-            LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
-            Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                SongWaveform(pos, dur, wave, live = Settings.visualizer && !playerOpen, height = 38.dp) {}
-            }
+        }
+        // Middle: the song's waveform as the seek bar, full height (the same one as in the player and its lyrics view).
+        var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
+        LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
+        Box(Modifier.weight(1.6f).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            SongWaveform(pos, dur, wave, live = Settings.visualizer && !playerOpen) {}
         }
         // Lyrics, queue, Automix, EQ, volume.
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
