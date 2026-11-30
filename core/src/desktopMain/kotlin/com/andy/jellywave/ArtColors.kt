@@ -14,6 +14,15 @@ import org.jetbrains.skia.Surface
  */
 object ArtColors {
     private val cache = HashMap<String, Pair<Int, List<Int>>>()
+    /** Each cover's song colors (SongGradient), worked out with its others and kept under the same lock. */
+    private val songCache = HashMap<String, IntArray>()
+
+    /** The song's three colors from its cover, for the waveform, the cover's ring and the play button. */
+    fun song(url: String): IntArray? {
+        synchronized(cache) { songCache[url]?.let { return it } }
+        colors(url)
+        return synchronized(cache) { songCache[url] }
+    }
 
     fun vibrant(url: String): Int? = colors(url)?.first
 
@@ -34,8 +43,14 @@ object ArtColors {
         val img = runCatching {
             Server.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
         }.getOrNull() ?: return null
-        val c = ranked(img) ?: return null
-        synchronized(cache) { if (cache.size > 300) cache.clear(); cache[url] = c }
+        // The song's colors are wanted even for a cover with no colors of its own (black and white).
+        val song = runCatching { SongGradient.of(pixels(img, 48)) }.getOrNull()
+        val c = ranked(img)
+        synchronized(cache) {
+            if (cache.size > 300 || songCache.size > 300) { cache.clear(); songCache.clear() }
+            if (c != null) cache[url] = c
+            if (song != null) songCache[url] = song
+        }
         return c
     }
 
@@ -55,6 +70,15 @@ object ArtColors {
         val out = surf.makeImageSnapshot().toComposeImageBitmap()
         synchronized(blurCache) { if (blurCache.size > 40) blurCache.clear(); blurCache[url] = out }
         return out
+    }
+
+    /** The picture shrunk to [n]×[n], as 0xAARRGGBB pixels. */
+    private fun pixels(img: Image, n: Int): IntArray {
+        val surf = Surface.makeRasterN32Premul(n, n)
+        surf.canvas.drawImageRect(img, Rect.makeWH(n.toFloat(), n.toFloat()))
+        val bmp = Bitmap().apply { allocN32Pixels(n, n) }
+        surf.readPixels(bmp, 0, 0)
+        return IntArray(n * n) { bmp.getColor(it % n, it / n) }
     }
 
     /** The most vivid mid-bright color in the picture, or its average when it has none. */

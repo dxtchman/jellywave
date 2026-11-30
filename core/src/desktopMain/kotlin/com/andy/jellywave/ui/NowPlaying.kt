@@ -262,21 +262,6 @@ private fun secondColor(first: Color, others: List<Color>): Color =
     others.firstOrNull { hueGap(it, first) >= 35f && hueSat(it).second > 0.25f } ?: first
 
 /**
- * The waveform's two colors from the cover's: lifted when dark so they show on the dark player (like the cover's
- * border and the play button), and apart enough to read as a sweep from one to the other.
- */
-internal fun waveColors(c: Pair<Color, Color>): Pair<Color, Color> {
-    fun lift(x: Color): Color {
-        val o = x.copy(alpha = 1f)
-        return if (o.luminance() < 0.25f) lerp(o, Color.White, 0.45f) else o
-    }
-    val a = lift(c.first)
-    var b = lift(c.second)
-    if (hueGap(a, b) < 25f && abs(a.luminance() - b.luminance()) < 0.15f) b = lerp(shiftHue(a, 38f), Color.White, 0.22f)
-    return a to b
-}
-
-/**
  * Up to three of a cover's colors for gradients: [first], then ones clearly different from it and from each other
  * (not grey), in the order that sweeps most smoothly round the color wheel (blue, green, yellow…).
  */
@@ -322,16 +307,29 @@ internal fun along(stops: List<Color>, f: Float): Color {
 /** [stops] there and back, for things that go all the way round (a ring). */
 internal fun loopOf(stops: List<Color>): List<Color> = if (stops.size == 1) listOf(stops[0], stops[0]) else stops + stops.dropLast(1).reversed()
 
-/** The song's colors (up to three) from its cover, gliding over when the song changes. Always three (repeated when fewer). */
+/**
+ * The song's three colors (SongGradient: a sweep through its cover's colors, bright for the dark player) for the
+ * waveform, the cover's ring, the play button and the lyrics, gliding over when the song changes. The accent's
+ * shades when colors from covers are off, or until the cover's are worked out.
+ */
 @Composable
-fun rememberArtPalette(art: String?): List<Color> {
-    val raw = artPaletteOf(art)
-    val padded = listOf(raw[0], raw.getOrElse(1) { raw[0] }, raw.getOrElse(2) { raw.getOrElse(1) { raw[0] } })
-    val count = raw.size
-    val a = animateColorAsState(padded[0], tween(SONG_FADE_MS), label = "pal0").value
-    val b = animateColorAsState(padded[1], tween(SONG_FADE_MS), label = "pal1").value
-    val c = animateColorAsState(padded[2], tween(SONG_FADE_MS), label = "pal2").value
-    return listOf(a, b, c).take(count.coerceAtLeast(1))
+fun rememberSongPalette(art: String?): List<Color> {
+    var found by remember { mutableStateOf<List<Color>?>(null) }
+    LaunchedEffect(art, Settings.dynamicColors) {
+        if (art == null || !Settings.dynamicColors) {
+            found = null
+            return@LaunchedEffect
+        }
+        // The size the library shows covers at, so it's usually downloaded already.
+        val model = Library.artModel(art, 300) ?: return@LaunchedEffect
+        val song = withContext(Dispatchers.IO) { com.andy.jellywave.ArtColors.song(model.toString()) } ?: return@LaunchedEffect
+        found = song.map { Color(it) }
+    }
+    val p = found ?: wavePalette(listOf(JW.accent))
+    val a = animateColorAsState(p[0], tween(SONG_FADE_MS), label = "song0").value
+    val b = animateColorAsState(p.getOrElse(1) { p[0] }, tween(SONG_FADE_MS), label = "song1").value
+    val c = animateColorAsState(p.getOrElse(2) { p.last() }, tween(SONG_FADE_MS), label = "song2").value
+    return listOf(a, b, c)
 }
 
 /** [c] moved [deg] degrees round the color wheel (same strength and brightness). */
@@ -456,7 +454,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val tint = artColors.first
     // The song's own colors (from its cover) for the waveform, the cover's ring, the play button, the time while
     // dragging and the lyrics.
-    val songPalette = wavePalette(rememberArtPalette(t?.art ?: t?.let { com.andy.jellywave.ArtLookup.urlFor(it) }))
+    val songPalette = rememberSongPalette(t?.art ?: t?.let { com.andy.jellywave.ArtLookup.urlFor(it) })
     val songColors = songPalette.first() to songPalette.last()
     // The page's own colour (from the cover) for the cover border and the play button, lifted on dark covers.
     val vizColor = remember(tint) {
@@ -892,7 +890,7 @@ internal fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? 
     val played = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
     // The song's own colors (from its cover, like the background and the visualizer), sweeping along the waveform.
     val song = PlayerUi.current
-    val palette = songPalette ?: wavePalette(rememberArtPalette(song?.let { it.art ?: com.andy.jellywave.ArtLookup.urlFor(it) }))
+    val palette = songPalette ?: rememberSongPalette(song?.let { it.art ?: com.andy.jellywave.ArtLookup.urlFor(it) })
     val colors = palette.first() to palette.last()
     val onChange: (Float) -> Unit = { dragging = true; value = it }
     val onDone: () -> Unit = {
