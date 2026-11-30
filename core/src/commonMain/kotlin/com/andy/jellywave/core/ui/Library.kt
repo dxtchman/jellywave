@@ -210,6 +210,7 @@ fun PlaylistsScreen(app: AppState, nav: Nav) {
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) { TopBar("Playlists", nav) }
+        item(span = { GridItemSpan(maxLineSpan) }) { SmartPlaylistList(app, nav) }
         if (app.playlists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text(if (app.active == null) "Sign in to a server to see its playlists." else "No playlists on this server yet.", color = JW.dim, modifier = Modifier.padding(16.dp))
         }

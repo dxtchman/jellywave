@@ -17,9 +17,9 @@ object PlayerUi {
     var controller by mutableStateOf<MediaController?>(null)
         private set
     var currentKey by mutableStateOf<String?>(null)
+        private set
     /** What a radio station says it's playing right now (from the stream), or null. */
     var streamTitle by mutableStateOf<String?>(null)
-        private set
     var isPlaying by mutableStateOf(false)
         private set
     var buffering by mutableStateOf(false)

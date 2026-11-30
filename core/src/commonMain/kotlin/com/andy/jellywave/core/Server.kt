@@ -5,7 +5,9 @@ import kotlinx.serialization.Serializable
 enum class ServerKind(val label: String, val keyPrefix: String) {
     JELLYFIN("Jellyfin", "jf"),
     EMBY("Emby", "emby"),
-    PLEX("Plex", "plex");
+    PLEX("Plex", "plex"),
+    /** Navidrome, or any other Subsonic-compatible server. */
+    SUBSONIC("Subsonic", "sub");
 
     companion object {
         fun of(name: String?): ServerKind = entries.firstOrNull { it.name == name } ?: JELLYFIN
@@ -92,6 +94,7 @@ interface MediaServer {
 fun serverFor(a: ServerAccount, client: Client): MediaServer = when (a.kind) {
     ServerKind.JELLYFIN, ServerKind.EMBY -> JellyfinClient(a, client)
     ServerKind.PLEX -> PlexClient(a, client)
+    ServerKind.SUBSONIC -> SubsonicClient(a, client)
 }
 
 /** "http(s)://..." from what was typed: https for domain names, http for home addresses (like the Android app). */

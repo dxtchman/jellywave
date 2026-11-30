@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy.jellywave.core.AppState
 import com.andy.jellywave.core.JellyfinClient
+import com.andy.jellywave.core.SubsonicClient
 import com.andy.jellywave.core.PlexClient
 import com.andy.jellywave.core.ServerAccount
 import com.andy.jellywave.core.ServerKind
@@ -79,6 +80,7 @@ fun SetupScreen(app: AppState, nav: Nav, firstRun: Boolean) {
                 KindCard(JwIcons.Dns, "Jellyfin", "Free and open source. Password or Quick Connect code.") { kind = ServerKind.JELLYFIN }
                 KindCard(JwIcons.Storage, "Emby", "Sign in with your Emby username and password.") { kind = ServerKind.EMBY }
                 KindCard(JwIcons.PlayCircle, "Plex", "Sign in with your Plex account at plex.tv/link.") { kind = ServerKind.PLEX }
+                KindCard(JwIcons.Storage, "Navidrome / Subsonic", "Navidrome, Gonic, Airsonic or any Subsonic server: user name and password.") { kind = ServerKind.SUBSONIC }
             } else {
                 Text("Sign in to ${k.label}", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
@@ -135,7 +137,7 @@ private fun PasswordSignIn(app: AppState, kind: ServerKind, done: (ServerAccount
         error = null
         scope.launch {
             try {
-                done(JellyfinClient.login(kind, app.client, server, user.trim(), pass))
+                done(if (kind == ServerKind.SUBSONIC) SubsonicClient.login(app.client, server, user.trim(), pass) else JellyfinClient.login(kind, app.client, server, user.trim(), pass))
             } catch (e: Exception) {
                 error = e.message ?: e.toString()
             }

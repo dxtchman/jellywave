@@ -74,6 +74,8 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
     }
 
     private fun item(t: Track, startMs: Long = 0): EngineItem? {
+        // A radio station: its own live stream (nothing to do with the server).
+        if (RadioBrowser.isRadio(t)) return EngineItem(key = t.key, url = t.uri, durationMs = 0, gainDb = null, title = t.title, artist = t.artist, album = t.album, artUrl = t.art)
         val s = app.server ?: return null
         val plain = s.streamUrl(t, app.quality, app.platform.stream)
         val offset = if (startMs > 0 && !s.seekable(plain)) startMs else 0
@@ -129,8 +131,8 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         lastReport = 0
         app.scope.launch {
             val s = app.server ?: return@launch
-            if (prev != null && prev.key != t.key) s.reportStop(prev.id, prevPos, prev.durationMs)
-            s.reportStart(t.id, t.durationMs)
+            if (prev != null && prev.key != t.key && !RadioBrowser.isRadio(prev)) s.reportStop(prev.id, prevPos, prev.durationMs)
+            if (!RadioBrowser.isRadio(t)) s.reportStart(t.id, t.durationMs)
         }
         loadLyrics(t)
         saveQueue()
@@ -277,6 +279,7 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
 
     private fun loadLyrics(t: Track) {
         lyricJob?.cancel()
+        if (RadioBrowser.isRadio(t)) { lyrics = emptyList(); lyricsLoading = false; return }
         lyricCache[t.key]?.let { lyrics = it; return }
         lyrics = null
         lyricsLoading = true

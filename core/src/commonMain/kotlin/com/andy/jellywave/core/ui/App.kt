@@ -68,6 +68,10 @@ sealed interface Screen {
     data object Import : Screen
     /** A playlist made from a typed sentence. */
     data class Prompt(val text: String) : Screen
+    data object Radio : Screen
+    data class SmartPlaylist(val id: String) : Screen
+    /** Making (null) or changing a smart playlist. */
+    data class SmartEdit(val id: String?) : Screen
 }
 
 /** A stack of screens, and whether the full-screen player is open. */
@@ -105,6 +109,7 @@ private val tabs = listOf(
     Tab(Screen.Artists, "Artists", Icons.Rounded.Person),
     Tab(Screen.Playlists, "Playlists", JwIcons.QueueMusic),
     Tab(Screen.Search, "Search", Icons.Rounded.Search),
+    Tab(Screen.Radio, "Radio", JwIcons.Radio),
     Tab(Screen.Settings, "Settings", Icons.Rounded.Settings),
 )
 
@@ -207,5 +212,8 @@ private fun ScreenContent(app: AppState, nav: Nav, s: Screen, wide: Boolean) {
         Screen.Stats -> StatsScreen(app, nav)
         Screen.Import -> ImportScreen(app, nav)
         is Screen.Prompt -> PromptScreen(app, nav, s.text)
+        Screen.Radio -> RadioScreen(app, nav)
+        is Screen.SmartPlaylist -> SmartPlaylistScreen(app, nav, s.id)
+        is Screen.SmartEdit -> SmartEditScreen(app, nav, s.id)
     }
 }

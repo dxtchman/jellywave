@@ -14,7 +14,7 @@ import java.io.File
  * For testing the desktop app without a mouse (developers only, off unless JELLYWAVE_DEBUG is set): commands
  * written one per line to <data folder>/debug.cmd are run, and the player's state is written to debug.out.
  * Commands: shuffle, play, toggle, next, prev, seek:<ms>, dj, player, close, nav:<home|eq|settings|search|stats|taste|import>,
- * tab:<n>, lyrics, disc (record or cover), queue, automix:<on|off>, status, wheel:<x>:<y>:<notches>:<times>:<ms between>.
+ * tab:<n>, lyrics, disc (record or cover), radio:<search>, queue, automix:<on|off>, status, wheel:<x>:<y>:<notches>:<times>:<ms between>.
  */
 object DebugControl {
     private val on = System.getenv("JELLYWAVE_DEBUG") != null
@@ -58,7 +58,7 @@ object DebugControl {
                 }
                 val p = Engine.player ?: continue
                 out.writeText(buildString {
-                    appendLine("key=${p.currentMediaItem?.mediaId} title=${PlayerUi.current?.title}")
+                    appendLine("key=${p.currentMediaItem?.mediaId} title=${PlayerUi.current?.title} stream=${PlayerUi.streamTitle}")
                     appendLine("playing=${p.isPlaying} state=${p.playbackState} pos=${p.currentPosition} dur=${p.duration} index=${p.currentMediaItemIndex}/${p.mediaItemCount}")
                     appendLine("output=${Engine.audio?.outputInfo()}")
                     appendLine("blend=${Engine.audio?.blend()?.let { "${it.style} ${(it.progress * 100).toInt()}% beat=${it.beatMatched}" }}")
@@ -88,6 +88,7 @@ object DebugControl {
             c == "close" -> setPlayer(false)
             c == "lyrics" -> { Settings.lyricsOpen = !Settings.lyricsOpen }
             c == "disc" -> { Settings.discArt = !Settings.discArt }
+            c.startsWith("radio:") -> UiState.scope.launch { runCatching { com.andy.jellywave.RadioBrowser.search(c.removePrefix("radio:")).firstOrNull()?.let { com.andy.jellywave.RadioMine.play(it) } } }
             c == "queue" -> { DesktopNp.rightPane = if (DesktopNp.rightPane == "queue") "lyrics" else "queue" }
             c.startsWith("automix:") -> Settings.beatmatch = c.endsWith("on")
             c.startsWith("tab:") -> { Settings.homeTab = c.removePrefix("tab:").toInt(); nav.push(Route.Home) }

@@ -84,7 +84,14 @@ class Decoder(val item: EngineItem, startMs: Long) {
                 ?.let { Regex("""-?\d+(?:[.,]\d+)?""").find(it)?.value?.replace(',', '.')?.toFloatOrNull()?.coerceIn(-24f, 24f) }
             if (g.lengthInTime > 0 && item.offsetMs == 0L) durationMs = g.lengthInTime / 1000
             opened = true
+            // A radio station: what it says is playing (its ICY "StreamTitle"), every few seconds.
+            val radio = stream == null && item.key.startsWith("radio:")
+            var titleAt = 0L
             while (!stopped) {
+                if (radio && System.currentTimeMillis() - titleAt > 3000) {
+                    titleAt = System.currentTimeMillis()
+                    streamTitle(g)?.let { t -> javax.swing.SwingUtilities.invokeLater { if (com.andy.jellywave.PlayerUi.currentKey == item.key) com.andy.jellywave.PlayerUi.streamTitle = t } }
+                }
                 val s = seekTo
                 if (s >= 0) {
                     seekTo = -1
@@ -128,6 +135,17 @@ class Decoder(val item: EngineItem, startMs: Long) {
             stream?.close()
         }
     }
+
+    /** The station's current "StreamTitle" from the ICY metadata FFmpeg has read, or null. */
+    private fun streamTitle(g: FFmpegFrameGrabber): String? = runCatching {
+        val pb = g.formatContext?.pb() ?: return null
+        val out = org.bytedeco.javacpp.PointerPointer<org.bytedeco.javacpp.BytePointer>(1L)
+        if (org.bytedeco.ffmpeg.global.avutil.av_opt_get(pb, org.bytedeco.javacpp.BytePointer("icy_metadata_packet"), org.bytedeco.ffmpeg.global.avutil.AV_OPT_SEARCH_CHILDREN, out) < 0) return null
+        val p = out.get(org.bytedeco.javacpp.BytePointer::class.java, 0L) ?: return null
+        val text = p.string
+        org.bytedeco.ffmpeg.global.avutil.av_free(p)
+        Regex("""StreamTitle='(.*?)';""").find(text)?.groupValues?.get(1)?.trim()?.ifBlank { null }
+    }.getOrNull()
 
     private fun describe(g: FFmpegFrameGrabber, srcCh: Int): SourceFormat {
         val par = runCatching { g.formatContext.streams(g.audioStream).codecpar() }.getOrNull()

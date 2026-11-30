@@ -178,6 +178,8 @@ private fun PlayerMain(app: AppState, nav: Nav, modifier: Modifier) {
 @Composable
 private fun SeekBar(app: AppState) {
     val p = app.player
+    // A radio station is live: no seeking.
+    if (com.andy.jellywave.core.RadioBrowser.isRadio(p.current)) { LiveRow(); return }
     var dragging by remember { mutableStateOf<Float?>(null) }
     val dur = p.durationMs.coerceAtLeast(1)
     val f = dragging ?: (p.positionMs.toFloat() / dur).coerceIn(0f, 1f)

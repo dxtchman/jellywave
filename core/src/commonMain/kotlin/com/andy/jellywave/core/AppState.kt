@@ -199,7 +199,7 @@ class AppState(val platform: Platform, engine: AudioEngine) {
         return list
     }
 
-    fun imageUrl(art: String?, size: Int = 400): String? = art?.let { server?.imageUrl(it, size) }
+    fun imageUrl(art: String?, size: Int = 400): String? = art?.let { if (it.startsWith("http")) it else server?.imageUrl(it, size) }
 
     // ---------- Settings ----------
 
