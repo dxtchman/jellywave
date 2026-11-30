@@ -51,7 +51,8 @@ object GenreFamilies {
     /** The separate tags in a genre field (Jellyfin uses "|", badly tagged files ";", "/" or ","). */
     fun splitTags(s: String): List<String> = s.split('|', ';', '/', ',').map { it.trim() }.filter { it.isNotEmpty() }
 
-    private val tagCache = HashMap<String, Set<String>>()
+    // Copy-on-write so it's safe from any thread without locks (shared with iOS, which has no synchronized).
+    private var tagCache: Map<String, Set<String>> = emptyMap()
 
     /**
      * The families one tag belongs to: it is a family word or ends with one ("west coast hip hop" is hip-hop,
@@ -60,9 +61,9 @@ object GenreFamilies {
     fun ofTag(tag: String): Set<String> {
         val t = normTag(tag)
         if (t.isEmpty()) return emptySet()
-        synchronized(tagCache) { tagCache[t]?.let { return it } }
+        tagCache[t]?.let { return it }
         val out = ALL.filter { g -> g.words.any { w -> t == w || t.endsWith(" $w") || t.endsWith("-$w") } }.map { it.id }.toSet()
-        synchronized(tagCache) { tagCache[t] = out }
+        tagCache = tagCache + (t to out)
         return out
     }
 

@@ -98,31 +98,8 @@ fun AutoEqScreen() {
 }
 
 
-/** "Galaxy Buds3 Pro (BC9B)" → "Galaxy Buds3 Pro": drops the pair's own ID and LE/TWS-style extras. */
-internal fun modelOf(name: String): String =
-    name.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), " ")
-        .split(Regex("\\s+")).filter { w -> w.isNotBlank() && !w.equals("LE", true) && !Regex("""^[-_]?[0-9A-F]{4,}$""").matches(w.trim('-', '_')) }
-        .joinToString(" ").trim()
+/** "Galaxy Buds3 Pro (BC9B)" → "Galaxy Buds3 Pro" (shared: [AutoEqFormat.modelOf]). */
+internal fun modelOf(name: String): String = AutoEqFormat.modelOf(name)
 
-private fun normWords(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim().split(' ').filter { it.isNotBlank() }
-
-/**
- * Headphones for a search: every word found first (brand optional: "Galaxy Buds3 Pro" finds "Samsung Galaxy Buds3
- * Pro"), then the closest partial matches, so an odd extra word never leaves the list empty. Within those, the
- * shortest name (the plain model before its variants) and the most trusted measurements come first.
- */
-internal fun headphoneMatches(all: List<AutoEqFormat.Entry>, query: String): List<AutoEqFormat.Entry> {
-    val words = normWords(query)
-    if (words.isEmpty()) return all.take(200)
-    val trust = listOf("oratory1990", "crinacle", "rtings", "innerfidelity", "headphone.com")
-    fun rank(e: AutoEqFormat.Entry) = trust.indexOfFirst { e.source.lowercase().contains(it) }.let { if (it < 0) trust.size else it }
-    val scored = all.mapNotNull { e ->
-        val n = normWords(e.name)
-        val hits = words.count { w -> n.any { it == w } || n.any { it.startsWith(w) } || n.joinToString("").contains(w) }
-        if (hits == 0) null else Triple(e, hits, n.size)
-    }
-    val full = scored.filter { it.second == words.size }
-    val pool = full.ifEmpty { scored.filter { it.second * 2 >= words.size }.sortedByDescending { it.second } }
-    return pool.sortedWith(compareByDescending<Triple<AutoEqFormat.Entry, Int, Int>> { it.second }.thenBy { it.third }.thenBy { rank(it.first) })
-        .map { it.first }.take(200)
-}
+/** Headphones for a search (shared: [AutoEqFormat.matches]). */
+internal fun headphoneMatches(all: List<AutoEqFormat.Entry>, query: String): List<AutoEqFormat.Entry> = AutoEqFormat.matches(all, query)

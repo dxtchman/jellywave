@@ -4,83 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
-import java.net.URLDecoder
-import java.util.Locale
 
-/**
- * Reading AutoEQ's files (github.com/jaakkopasanen/AutoEq): its list of headphones, and each headphone's
- * correction as parametric filters. Plain Kotlin, so it's unit tested.
- */
-object AutoEqFormat {
-    /** One measured headphone: [path] is its folder under results/, as written in the index (URL-encoded). */
-    data class Entry(val name: String, val source: String, val path: String)
-
-    /** type: PK peaking, LSC low shelf, HSC high shelf. */
-    data class Filter(val type: String, val fc: Float, val gain: Float, val q: Float)
-
-    data class Profile(val name: String, val source: String, val preamp: Float, val filters: List<Filter>)
-
-    private val indexLine = Regex("""^- \[(.+)]\(\./(.+)\) by (.+)$""")
-
-    /** results/INDEX.md: "- [Name](./source/rig/Name%20Encoded) by source on rig" */
-    fun parseIndex(text: String): List<Entry> = text.lineSequence().mapNotNull { line ->
-        val m = indexLine.matchEntire(line.trim()) ?: return@mapNotNull null
-        Entry(m.groupValues[1], m.groupValues[3], m.groupValues[2])
-    }.toList()
-
-    /** Where a headphone's parametric EQ file is, under the repository's results/ folder. */
-    fun parametricPath(e: Entry): String {
-        val folder = e.path.trimEnd('/')
-        return "$folder/" + folder.substringAfterLast('/') + "%20ParametricEQ.txt"
-    }
-
-    private val preampLine = Regex("""^Preamp:\s*(-?[\d.]+)\s*dB""", RegexOption.IGNORE_CASE)
-    private val filterLine = Regex(
-        """^Filter\s*\d+:\s*ON\s+(PK|LSC|HSC|LS|HS)\s+Fc\s+([\d.]+)\s*Hz\s+Gain\s+(-?[\d.]+)\s*dB(?:\s+Q\s+([\d.]+))?""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /** "Preamp: -6.0 dB" then "Filter 1: ON PK Fc 514 Hz Gain -4.4 dB Q 0.68" lines. Null if nothing usable. */
-    fun parseParametric(name: String, source: String, text: String): Profile? {
-        var preamp = 0f
-        val filters = ArrayList<Filter>()
-        for (raw in text.lineSequence()) {
-            val line = raw.trim()
-            preampLine.find(line)?.let { preamp = it.groupValues[1].toFloat() }
-            val m = filterLine.find(line) ?: continue
-            val type = when (m.groupValues[1].uppercase()) { "LS", "LSC" -> "LSC"; "HS", "HSC" -> "HSC"; else -> "PK" }
-            val fc = m.groupValues[2].toFloat()
-            val gain = m.groupValues[3].toFloat()
-            val q = m.groupValues[4].toFloatOrNull() ?: 0.707f
-            if (fc in 10f..24000f && q > 0f && gain in -30f..30f) filters += Filter(type, fc, gain, q)
-        }
-        if (filters.isEmpty()) return null
-        return Profile(name, source, preamp.coerceIn(-30f, 0f), filters.take(MAX_FILTERS))
-    }
-
-    const val MAX_FILTERS = 16
-
-    fun encode(p: Profile): String = buildString {
-        append(p.name.replace('\t', ' ').replace('\n', ' ')).append('\t')
-        append(p.source.replace('\t', ' ').replace('\n', ' ')).append('\t')
-        append(String.format(Locale.ROOT, "%.2f", p.preamp)).append('\t')
-        append(p.filters.joinToString(";") { String.format(Locale.ROOT, "%s,%.1f,%.2f,%.3f", it.type, it.fc, it.gain, it.q) })
-    }
-
-    fun decode(s: String): Profile? {
-        val p = s.split('\t')
-        if (p.size < 4) return null
-        val filters = p[3].split(';').mapNotNull { f ->
-            val v = f.split(',')
-            if (v.size < 4) null else Filter(v[0], v[1].toFloatOrNull() ?: return@mapNotNull null, v[2].toFloatOrNull() ?: 0f, v[3].toFloatOrNull() ?: 0.707f)
-        }
-        if (filters.isEmpty()) return null
-        return Profile(p[0], p[1], p[2].toFloatOrNull() ?: 0f, filters)
-    }
-
-    /** "Sennheiser HD%20600" -> "Sennheiser HD 600" (for showing a folder name). */
-    fun decodePath(s: String): String = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
-}
+// AutoEqFormat (reading AutoEQ files) is shared with the other apps: shared/common/.../AutoEqFormat.kt.
 
 /**
  * Headphone correction from AutoEQ: pick your headphone model, and its measured correction (up to 16 filters)
