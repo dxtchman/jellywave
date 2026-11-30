@@ -384,6 +384,8 @@ private fun RouteContent(route: Route) {
         is Route.UserPlaylistR -> UserPlaylistScreen(route.id)
         is Route.RemotePlaylistR -> RemotePlaylistScreen(route.id, route.name)
         is Route.SmartR -> SmartScreen(route.kind)
+        is Route.SmartPlaylistR -> SmartPlaylistScreen(route.id)
+        is Route.SmartEditR -> SmartEditScreen(route.id)
         Route.Search -> SearchScreen()
         Route.SettingsR -> SettingsScreen()
         is Route.SettingsPageR -> SettingsPage(route.page)

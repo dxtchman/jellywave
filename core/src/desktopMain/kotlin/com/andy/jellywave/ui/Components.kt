@@ -107,6 +107,9 @@ sealed interface Route {
     data class RemotePlaylistR(val id: String, val name: String) : Route
     /** favorites, recent, played, most, downloaded */
     data class SmartR(val kind: String) : Route
+    data class SmartPlaylistR(val id: String) : Route
+    /** Making (null) or changing a smart playlist. */
+    data class SmartEditR(val id: String?) : Route
     data object Search : Route
     data object SettingsR : Route
     /** One topic inside Settings (account, playback, dj, …). */

@@ -511,6 +511,25 @@ private fun PlaylistsTab() {
                 ListRow("Downloaded", "${Downloads.done.size} songs", icon = Icons.Rounded.DownloadDone, onClick = { nav.push(Route.SmartR("downloaded")) })
             }
         }
+        // Smart playlists: made from rules, they update themselves.
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Smart playlists", Modifier.weight(1f))
+                IconButton(onClick = { nav.push(Route.SmartEditR(null)) }) { Icon(Icons.Rounded.Add, "New smart playlist") }
+            }
+        }
+        val smart = com.andy.jellywave.SmartPlaylists.let { sp -> sp.version.let { sp.all() } }
+        if (smart.isEmpty()) {
+            item {
+                Text(
+                    "Tap + to make one from rules, like \"dubstep, played fewer than 3 times\". It keeps itself up to date.",
+                    color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+        items(smart, key = { "sp" + it.id }) { sp ->
+            ListRow(sp.name, com.andy.jellywave.SmartPlaylists.summary(sp), icon = Icons.Rounded.AutoAwesome, onClick = { nav.push(Route.SmartPlaylistR(sp.id)) })
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Your playlists", Modifier.weight(1f))
