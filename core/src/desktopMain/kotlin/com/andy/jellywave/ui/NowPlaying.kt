@@ -1,5 +1,7 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.ui.draw.drawWithCache
+
 import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.material3.FilterChipDefaults
@@ -195,10 +197,19 @@ internal fun androidx.compose.foundation.layout.BoxScope.BlurredArt(t: Track) {
     }
     val img = blurred
     androidx.compose.animation.Crossfade(img, Modifier.matchParentSize(), androidx.compose.animation.core.tween(700), label = "blur") { b ->
-        if (b != null) androidx.compose.foundation.Image(
-            b, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.75f,
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low, modifier = Modifier.fillMaxSize(),
-        )
+        if (b != null) androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
+            // Stretched to this size once (not on every frame), then copied 1:1.
+            val w = size.width.toInt().coerceAtLeast(1)
+            val h = size.height.toInt().coerceAtLeast(1)
+            val scaled = androidx.compose.ui.graphics.ImageBitmap(w, h)
+            val k = maxOf(w.toFloat() / b.width, h.toFloat() / b.height)
+            val sw = (b.width * k).toInt(); val sh = (b.height * k).toInt()
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(scaled), size) {
+                drawImage(b, dstOffset = androidx.compose.ui.unit.IntOffset((w - sw) / 2, (h - sh) / 2), dstSize = androidx.compose.ui.unit.IntSize(sw, sh),
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+            }
+            onDrawBehind { drawImage(scaled, alpha = 0.75f) }
+        })
     }
     Box(
         Modifier.matchParentSize().background(
@@ -1115,15 +1126,16 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
             val edge = maxHeight * 0.42f
             LazyColumn(
                 Modifier.fillMaxSize()
-                    // Lines fade out toward the top and bottom edges.
-                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    // Lines fade out toward the top and bottom edges (not when drawing without the GPU: the
+                    // offscreen pass would redraw the whole pane on every lyric tick).
+                    .then(if (DesktopUi.software) Modifier else Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
                         drawRect(
                             Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent),
                             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
                         )
-                    },
+                    }),
                 state = state, contentPadding = PaddingValues(vertical = edge),
             ) {
                 itemsIndexed(l) { i, line ->

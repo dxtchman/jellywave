@@ -15,6 +15,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,7 +78,17 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
             size = 1000,
             track = t,
         )
-        Canvas(Modifier.fillMaxSize()) {
+        // The grooves, rings and light don't turn: drawn into a picture once for this size, then just copied.
+        androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
+            val img = androidx.compose.ui.graphics.ImageBitmap(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(img), size) { discOverlay() }
+            onDrawBehind { drawImage(img) }
+        })
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.discOverlay() {
+        run {
             val r = size.minDimension / 2
             // Grooves: very fine rings over the picture, a little stronger every so often like the tracks of a record.
             var rr = r * 0.985f
@@ -108,7 +119,6 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
                 r,
             )
         }
-    }
 }
 
 /** The cover visualizer for the disc: bars all the way round it, moving with the music, and a glow on the beat. */

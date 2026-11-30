@@ -70,6 +70,7 @@ tasks.register<JavaExec>("shots") {
 compose.desktop {
     application {
         mainClass = "com.andy.jellywave.desktop.MainKt"
+        (project.findProperty("runJavaHome") as String?)?.let { javaHome = it }
         jvmArgs += listOf("-Xmx768m", "-Dfile.encoding=UTF-8")
         (project.findProperty("jvmExtra") as String?)?.split(' ')?.filter { it.isNotBlank() }?.let { jvmArgs += it }
         buildTypes.release.proguard { isEnabled.set(false) }

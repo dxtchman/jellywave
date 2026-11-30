@@ -157,7 +157,7 @@ object Mpris {
                 dir.listFiles()?.forEach { it.delete() }
                 val out = File(dir, "art-${System.currentTimeMillis()}.jpg")
                 URI(url).toURL().openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
-                out.toURI().toString()
+                "file://" + out.absolutePath
             }.getOrNull()
             if (artFor == key) { artFile = f; signal() }
         }
