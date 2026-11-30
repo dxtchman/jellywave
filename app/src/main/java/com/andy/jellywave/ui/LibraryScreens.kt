@@ -666,12 +666,12 @@ private fun GenresTab(tracks: List<Track>) {
 
 // ---------------- Detail screens ----------------
 
-private fun allTracks(): List<Track> = Library.local + Library.remote
+private fun allTracks(): List<Track> = com.andy.jellywave.Blocked.filter(Library.local + Library.remote)
 
 @Composable
 fun AlbumScreen(key: String) {
     val nav = LocalNav.current
-    val tracks = remember(key, Library.local, Library.remote) { allTracks().filter { it.albumKey == key }.sortedWith(trackOrder) }
+    val tracks = remember(key, Library.local, Library.remote, com.andy.jellywave.Blocked.keys) { allTracks().filter { it.albumKey == key }.sortedWith(trackOrder) }
     val album = remember(tracks) { Library.albums(tracks).firstOrNull() }
     if (album == null) {
         Column { TopBar("Album"); EmptyState("Album not found", "It may have been removed from your library.") }
@@ -732,7 +732,7 @@ fun AlbumScreen(key: String) {
 @Composable
 fun ArtistScreen(name: String) {
     val nav = LocalNav.current
-    val tracks = remember(name, Library.local, Library.remote) {
+    val tracks = remember(name, Library.local, Library.remote, com.andy.jellywave.Blocked.keys) {
         val n = name.trim().lowercase()
         allTracks().filter { it.artistOrAlbumArtist.trim().lowercase() == n || it.artist.lowercase().split(", ").contains(n) }
     }
@@ -916,7 +916,7 @@ fun TrackListScreen(
 
 @Composable
 fun FolderScreen(path: String) {
-    val tracks = remember(path, Library.local) { Library.local.filter { it.folder == path }.sortedWith(trackOrder) }
+    val tracks = remember(path, Library.local, com.andy.jellywave.Blocked.keys) { com.andy.jellywave.Blocked.filter(Library.local.filter { it.folder == path }).sortedWith(trackOrder) }
     TrackListScreen(path.trimEnd('/').substringAfterLast('/').ifBlank { path }, path, tracks)
 }
 
@@ -964,7 +964,7 @@ fun SmartScreen(kind: String) {
                 "recent" -> vis.sortedByDescending { it.addedAt }.take(300)
                 "played" -> Library.recentPlays.mapNotNull { Library.get(it) }
                 "most" -> { val c = Library.playCounts; vis.filter { (c[it.key] ?: 0) > 0 }.sortedByDescending { c[it.key] ?: 0 }.take(200) }
-                else -> Library.remote.filter { Downloads.done.contains(it.id) }.sortedWith(compareBy({ it.artist.lowercase() }, { it.album.lowercase() }, { it.trackNo }))
+                else -> com.andy.jellywave.Blocked.filter(Library.remote).filter { Downloads.done.contains(it.id) }.sortedWith(compareBy({ it.artist.lowercase() }, { it.album.lowercase() }, { it.trackNo }))
             }
         }
     }
@@ -983,7 +983,7 @@ fun UserPlaylistScreen(id: String) {
         Column { TopBar("Playlist"); EmptyState("Playlist deleted", "") }
         return
     }
-    val tracks = p.keys.mapNotNull { Library.get(it) }
+    val tracks = com.andy.jellywave.Blocked.filter(p.keys.mapNotNull { Library.get(it) })
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1022,10 +1022,11 @@ fun RemotePlaylistScreen(id: String, name: String) {
             val es = Server.api.playlistEntries(id)
             Library.remember(es.map { it.first })
             Library.cachePlaylist(id, es.map { it.first })
-            entries = es
+            // Blocked songs stay in the server's playlist, just not shown here.
+            entries = es.filter { !com.andy.jellywave.Blocked.has(it.first) }
         } catch (e: Exception) {
             // Offline or unreachable: show the copy saved the last time this playlist was opened.
-            val cached = Library.cachedPlaylist(id).map { it to "" }
+            val cached = Library.cachedPlaylist(id).filter { !com.andy.jellywave.Blocked.has(it) }.map { it to "" }
             entries = if (Settings.offline) cached.filter { Downloads.done.contains(it.first.id) } else cached
             if (cached.isEmpty() && !Settings.offline) error = e.message
         }

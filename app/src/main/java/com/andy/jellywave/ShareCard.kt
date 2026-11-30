@@ -73,6 +73,51 @@ object ShareCard {
         return bmp
     }
 
+    /**
+     * A song card (4:5) to share what's playing: the cover big in the middle on its own colors, the title, artist and
+     * album under it, and a small Sonicwave mark.
+     */
+    fun song(title: String, artist: String, album: String, cover: Bitmap?): Bitmap {
+        val h = 1350
+        val palette = cover?.let { Palette.from(it).generate() }
+        val top = palette?.let { it.getVibrantColor(it.getDominantColor(0xFF6A3093.toInt())) } ?: 0xFF6A3093.toInt()
+        val bottom = palette?.let { it.getDarkMutedColor(it.getDarkVibrantColor(0xFF141E30.toInt())) } ?: 0xFF141E30.toInt()
+        val bmp = Bitmap.createBitmap(W, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawRect(0f, 0f, W.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, h.toFloat(), top, bottom, Shader.TileMode.CLAMP) })
+        // Darker toward the bottom so the words always read.
+        c.drawRect(0f, h * 0.45f, W.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, h * 0.45f, 0f, h.toFloat(), 0x00000000, 0x99000000.toInt(), Shader.TileMode.CLAMP) })
+        val side = 760f
+        val left = (W - side) / 2f
+        val topY = 120f
+        val dst = RectF(left, topY, left + side, topY + side)
+        // A soft shadow under the cover.
+        c.drawRoundRect(RectF(dst.left + 6, dst.top + 18, dst.right + 6, dst.bottom + 18), 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 })
+        if (cover != null) {
+            c.save()
+            c.clipPath(android.graphics.Path().apply { addRoundRect(dst, 36f, 36f, android.graphics.Path.Direction.CW) })
+            c.drawBitmap(cover, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            c.restore()
+        } else {
+            c.drawRoundRect(dst, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF })
+        }
+        val pad = 90f
+        val avail = W - pad * 2
+        fun centered(text: String, paint: TextPaint, y: Float) {
+            val t = android.text.TextUtils.ellipsize(text, paint, avail, android.text.TextUtils.TruncateAt.END).toString()
+            c.drawText(t, (W - paint.measureText(t)) / 2f, y, paint)
+        }
+        val titleP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 64f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val artistP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = 46f }
+        val albumP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); textSize = 38f }
+        centered(title, titleP, topY + side + 120f)
+        centered(artist, artistP, topY + side + 186f)
+        if (album.isNotBlank()) centered(album, albumP, topY + side + 240f)
+        val mark = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3FFFFFF.toInt(); textSize = 34f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        centered("Sonicwave", mark, h - 60f)
+        return bmp
+    }
+
     /** A Wrapped story card (9:16): a gradient, a small line, a big line and a small line. */
     fun story(top: String, big: String, bottom: String, c1: Int, c2: Int): Bitmap {
         val h = 1920

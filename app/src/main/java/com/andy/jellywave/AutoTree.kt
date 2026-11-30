@@ -81,12 +81,12 @@ object AutoTree {
         return when {
             id == "recent" -> Library.recentPlays.mapNotNull { Library.get(it) }.take(100)
             id == "favorites" -> vis.filter { Library.isFavorite(it) }.sortedBy { it.title.lowercase() }
-            id == "downloads" -> Library.remote.filter { Downloads.has(it.id) }
+            id == "downloads" -> Blocked.filter(Library.remote).filter { Downloads.has(it.id) }
             id == "songs" -> vis.sortedBy { it.title.lowercase() }
             id.startsWith("mix:") -> Mixes.byId(id.removePrefix("mix:"))?.tracks ?: emptyList()
             id.startsWith("upl:") -> Library.userPlaylists.firstOrNull { it.id == id.removePrefix("upl:") }?.keys?.mapNotNull { Library.get(it) } ?: emptyList()
             id.startsWith("jfpl:") -> try {
-                Server.api.playlistTracks(id.removePrefix("jfpl:")).also { Library.remember(it) }
+                Blocked.filter(Server.api.playlistTracks(id.removePrefix("jfpl:")).also { Library.remember(it) })
             } catch (e: Exception) {
                 emptyList()
             }

@@ -214,12 +214,13 @@ object Library {
         // Offline: downloads, and the songs kept from playing them (Settings → Keep played music).
         val kept = if (Settings.keepPlayed) Preload.kept else emptySet()
         val jf = if (offline) remote.filter { Downloads.done.contains(it.id) || it.key in kept } else remote
-        return when (Settings.sourceFilter) {
+        // Blocked songs are gone from the whole app (they stay on the server).
+        return Blocked.filter(when (Settings.sourceFilter) {
             1 -> local
             2 -> jf
             3 -> remote.filter { Downloads.done.contains(it.id) }
             else -> local + jf
-        }
+        })
     }
 
     fun albums(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumKey }.map { (key, ts) ->

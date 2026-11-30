@@ -127,6 +127,14 @@ fun App() {
     }
     var stack by remember { mutableStateOf(listOf<Route>(Route.Home)) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
+    // Status bar and navigation bar icons: light on the dark app and player, dark in light mode.
+    val activity = androidx.compose.ui.platform.LocalContext.current as? androidx.activity.ComponentActivity
+    val darkBars = !Settings.lightMode || playerOpen
+    LaunchedEffect(darkBars) {
+        val t = android.graphics.Color.TRANSPARENT
+        val style = if (darkBars) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t)
+        activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
     val holder = rememberSaveableStateHolder()
 
     val perms = remember {
@@ -216,9 +224,11 @@ fun App() {
                 enter = slideInVertically { it },
                 exit = slideOutVertically { it },
             ) {
-                NowPlayingScreen(onClose = { playerOpen = false })
+                // The full-screen player is always dark (its glow and colors are made for it), even in light mode.
+                com.andy.jellywave.ui.JellywaveTheme(dark = true) { NowPlayingScreen(onClose = { playerOpen = false }) }
             }
             AddToPlaylistDialog()
+            com.andy.jellywave.ui.BlockDialog()
             com.andy.jellywave.ui.AdventureDialog()
             com.andy.jellywave.ui.CreditsDialog()
             com.andy.jellywave.ui.TagEditorDialog()

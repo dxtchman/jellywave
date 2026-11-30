@@ -140,7 +140,10 @@ fun ServerSetup() {
                         "Pick your media server. You can add more servers and switch between them later in Settings.",
                         color = JW.dim, fontSize = 15.sp,
                     )
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(14.dp))
+                    // Dark or light from the start (dark is the default; it's in Settings → Look later too).
+                    ThemeToggle()
+                    Spacer(Modifier.height(14.dp))
                     KindCard({ ServerLogo(ServerKind.JELLYFIN, it) }, "Jellyfin", "Free and open source. Password or Quick Connect code.") { kind = ServerKind.JELLYFIN }
                     KindCard({ ServerLogo(ServerKind.EMBY, it) }, "Emby", "Sign in with your Emby username and password.") { kind = ServerKind.EMBY }
                     KindCard({ ServerLogo(ServerKind.PLEX, it) }, "Plex", "Sign in with your Plex account at plex.tv/link.") { kind = ServerKind.PLEX }
