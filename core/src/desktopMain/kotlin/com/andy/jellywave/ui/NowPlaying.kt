@@ -163,6 +163,36 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
+/**
+ * The song's waveform as the seek bar, exactly as in the player (ripple, beat pulse, the old and new songs'
+ * waveforms sliding during a blend, the times underneath). The full player and the desktop's player bar both use
+ * this one, so they always look the same.
+ */
+@Composable
+internal fun SongWaveform(pos: Long, dur: Long, wave: FloatArray?, live: Boolean = Settings.visualizer, onScrub: (Long?) -> Unit) {
+    // During an Automix blend the waveform morphs from the old song's shape into the new one's.
+    val blend = com.andy.jellywave.Automix.now
+    val fromWave by androidx.compose.runtime.produceState<FloatArray?>(null, blend?.fromKey) {
+        value = blend?.fromKey?.let { com.andy.jellywave.Library.get(it) }?.let { runCatching { Waveforms.load(it) }.getOrNull() }
+    }
+    val morph by androidx.compose.runtime.produceState(1f, blend) {
+        val b = blend
+        if (b == null) { value = 1f; return@produceState }
+        while (true) {
+            val p = ((android.os.SystemClock.elapsedRealtime() - b.startedAt).toFloat() / b.ms.coerceAtLeast(1)).coerceIn(0f, 1f)
+            value = p
+            if (p >= 1f) break
+            frameSlot()
+        }
+    }
+    // The waveform is always there: a flat one in the same style until the song's own is ready.
+    SeekBar(
+        pos, dur, wave ?: FlatWave.takeIf { Settings.waveform }, fromWave.takeIf { blend != null }, morph,
+        blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" },
+        live = live, onScrub = onScrub,
+    )
+}
+
 /** A waveform in the seek bar's style, flat, while a song's own is still being measured. */
 internal val FlatWave = FloatArray(com.andy.jellywave.Waveform.BARS) { 0.32f }
 
@@ -481,22 +511,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
             // During an Automix blend the waveform morphs from the old song's shape into the new one's.
-            val blend = com.andy.jellywave.Automix.now
-            val fromWave by androidx.compose.runtime.produceState<FloatArray?>(null, blend?.fromKey) {
-                value = blend?.fromKey?.let { com.andy.jellywave.Library.get(it) }?.let { runCatching { Waveforms.load(it) }.getOrNull() }
-            }
-            val morph by androidx.compose.runtime.produceState(1f, blend) {
-                val b = blend
-                if (b == null) { value = 1f; return@produceState }
-                while (true) {
-                    val p = ((android.os.SystemClock.elapsedRealtime() - b.startedAt).toFloat() / b.ms.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    value = p
-                    if (p >= 1f) break
-                    frameSlot()
-                }
-            }
-            // The waveform is always there: a flat one in the same style until the song's own is ready.
-            SeekBar(pos, dur, wave ?: FlatWave.takeIf { Settings.waveform }, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }) { scrubMs = it }
+            SongWaveform(pos, dur, wave) { scrubMs = it }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = PlayerUi::toggleShuffle) {
@@ -881,7 +896,7 @@ object LiveViz {
 
 /** Keeps [LiveViz] reading the music while the player is open and something moves with it. */
 @Composable
-private fun LiveVizDriver(active: Boolean) {
+internal fun LiveVizDriver(active: Boolean) {
     val moving = PlayerUi.isPlaying
     if (active) {
         DisposableEffect(Unit) {

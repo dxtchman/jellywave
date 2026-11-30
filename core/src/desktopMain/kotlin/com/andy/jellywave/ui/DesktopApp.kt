@@ -283,7 +283,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
                     }
                 }
                 SelectionBar()
-                if (wide) DesktopPlayerBar(onOpen = { playerOpen = true }) else MiniPlayer(onOpen = { playerOpen = true })
+                if (wide) DesktopPlayerBar(playerOpen, onOpen = { playerOpen = true }) else MiniPlayer(onOpen = { playerOpen = true })
             }
             AnimatedVisibility(visible = playerOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 NowPlayingScreen(onClose = { playerOpen = false })
@@ -294,7 +294,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             TagEditorDialog()
             TastePicker()
             ServerSetup()
-            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 104.dp else 88.dp))
+            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 140.dp else 88.dp))
             DebugControl.Hook(nav) { playerOpen = it }
             }
         }
@@ -429,13 +429,14 @@ private fun SideRow(item: SideItem, on: Boolean, go: (Route, Int?) -> Unit) {
  * lyrics, queue, Automix, EQ and volume on the right. Tinted with the cover's color like the phone's mini player.
  */
 @Composable
-private fun DesktopPlayerBar(onOpen: () -> Unit) {
+private fun DesktopPlayerBar(playerOpen: Boolean, onOpen: () -> Unit) {
     val t = PlayerUi.current ?: return
+    // The music's reading for the waveform's beat pulse (the full player has its own while it's open).
+    if (!playerOpen) LiveVizDriver(Settings.visualizer && !com.andy.jellywave.Engine.casting)
     val nav = LocalNav.current
     val tint = rememberArtColor(t.art ?: com.andy.jellywave.ArtLookup.urlFor(t))
     var pos by remember { mutableLongStateOf(0L) }
     var dur by remember { mutableLongStateOf(0L) }
-    var scrub by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(t.key) {
         while (true) {
             pos = PlayerUi.position()
@@ -444,7 +445,7 @@ private fun DesktopPlayerBar(onOpen: () -> Unit) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().height(92.dp).background(JW.surface)
+        Modifier.fillMaxWidth().height(128.dp).background(JW.surface)
             .background(Brush.horizontalGradient(listOf(lerp(JW.surface, tint, 0.34f), lerp(JW.surface, tint, 0.08f), JW.surface)))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -489,19 +490,11 @@ private fun DesktopPlayerBar(onOpen: () -> Unit) {
                     )
                 }
             }
-            // The song's waveform as the seek bar, the same one as on the phone's player.
+            // The song's waveform as the seek bar: the very same one as in the player and its lyrics view.
             var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
             LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
-            val blend = com.andy.jellywave.Automix.now
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val shown = scrub?.let { (it * dur).toLong() } ?: pos
-                Text(formatTime(shown), color = JW.dim, fontSize = 11.sp, modifier = Modifier.width(44.dp))
-                Box(Modifier.weight(1f)) {
-                    SeekBar(pos, dur, wave ?: FlatWave.takeIf { Settings.waveform }, blendLabel = blend?.let { if (it.beatMatched) "Automix" else "Blend" }, height = 34.dp, times = false, live = false) { ms ->
-                        scrub = ms?.let { if (dur > 0) it.toFloat() / dur else 0f }
-                    }
-                }
-                Text("-" + formatTime((dur - shown).coerceAtLeast(0)), color = JW.dim, fontSize = 11.sp, modifier = Modifier.width(48.dp).padding(start = 6.dp))
+            Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                SongWaveform(pos, dur, wave, live = Settings.visualizer && !playerOpen) {}
             }
         }
         // Lyrics, queue, Automix, EQ, volume.

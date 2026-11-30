@@ -115,6 +115,13 @@ private fun app() {
             },
         ) {
             androidx.compose.runtime.LaunchedEffect(Unit) {
+                com.andy.jellywave.ui.DebugControl.screenshot = { path ->
+                    fun find(c: java.awt.Component): org.jetbrains.skiko.SkiaLayer? = (c as? org.jetbrains.skiko.SkiaLayer)
+                        ?: (c as? java.awt.Container)?.components?.firstNotNullOfOrNull { find(it) }
+                    find(window)?.screenshot()?.let { bmp ->
+                        org.jetbrains.skia.Image.makeFromBitmap(bmp).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)?.bytes?.let { java.io.File(path).writeBytes(it) }
+                    }
+                }
                 kotlinx.coroutines.delay(1500)
                 com.andy.jellywave.ui.DesktopUi.software = window.renderApi.name.startsWith("SOFTWARE")
             }

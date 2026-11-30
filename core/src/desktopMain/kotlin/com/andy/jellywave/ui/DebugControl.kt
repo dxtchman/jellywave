@@ -18,6 +18,8 @@ import java.io.File
  */
 object DebugControl {
     private val on = System.getenv("JELLYWAVE_DEBUG") != null
+    /** Saves a picture of the window to a file (set by the desktop app). */
+    @Volatile var screenshot: ((String) -> Unit)? = null
 
     @Composable
     fun Hook(nav: Nav, setPlayer: (Boolean) -> Unit) {
@@ -89,6 +91,7 @@ object DebugControl {
                 else -> Route.Home
             })
             c == "back" -> nav.pop()
+            c.startsWith("shot:") -> screenshot?.invoke(c.removePrefix("shot:"))
         }
     }
 }
