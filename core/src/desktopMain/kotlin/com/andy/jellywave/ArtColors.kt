@@ -1,0 +1,55 @@
+package com.andy.jellywave
+
+import okhttp3.Request
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Color
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
+
+/** A cover's vivid color (what Android's Palette picks: its vibrant swatch), for the player's background. */
+object ArtColors {
+    private val cache = HashMap<String, Int>()
+
+    fun vibrant(url: String): Int? {
+        synchronized(cache) { cache[url]?.let { return it } }
+        val img = runCatching {
+            Server.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
+        }.getOrNull() ?: return null
+        val c = of(img) ?: return null
+        synchronized(cache) { if (cache.size > 300) cache.clear(); cache[url] = c }
+        return c
+    }
+
+    /** The most vivid mid-bright color in the picture, or its average when it has none. */
+    fun of(img: Image): Int? = runCatching {
+        val n = 32
+        val surf = Surface.makeRasterN32Premul(n, n)
+        surf.canvas.drawImageRect(img, Rect.makeWH(n.toFloat(), n.toFloat()))
+        val bmp = Bitmap().apply { allocN32Pixels(n, n) }
+        surf.readPixels(bmp, 0, 0)
+        // Bucket colors (4 bits a channel) and score each bucket by how vivid and how common it is.
+        val counts = HashMap<Int, IntArray>()
+        var r = 0L; var g = 0L; var b = 0L
+        for (y in 0 until n) for (x in 0 until n) {
+            val c = bmp.getColor(x, y)
+            val cr = Color.getR(c); val cg = Color.getG(c); val cb = Color.getB(c)
+            r += cr; g += cg; b += cb
+            val k = ((cr shr 4) shl 8) or ((cg shr 4) shl 4) or (cb shr 4)
+            val e = counts.getOrPut(k) { IntArray(4) }
+            e[0]++; e[1] += cr; e[2] += cg; e[3] += cb
+        }
+        var best: Int? = null
+        var bestScore = 0.0
+        for (e in counts.values) {
+            val cr = e[1] / e[0]; val cg = e[2] / e[0]; val cb = e[3] / e[0]
+            val max = maxOf(cr, cg, cb); val min = minOf(cr, cg, cb)
+            val sat = if (max == 0) 0.0 else (max - min).toDouble() / max
+            val lum = (0.299 * cr + 0.587 * cg + 0.114 * cb) / 255
+            if (sat < 0.3 || lum < 0.18 || lum > 0.9) continue
+            val score = sat * (1 - kotlin.math.abs(lum - 0.55)) * kotlin.math.sqrt(e[0].toDouble())
+            if (score > bestScore) { bestScore = score; best = Color.makeRGB(cr, cg, cb) }
+        }
+        best ?: Color.makeRGB((r / (n * n)).toInt(), (g / (n * n)).toInt(), (b / (n * n)).toInt())
+    }.getOrNull()
+}

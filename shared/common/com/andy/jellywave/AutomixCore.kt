@@ -154,15 +154,21 @@ object AutomixCore {
     )
 
     /**
-     * Plans the change from the current song into the next. [pos] is where the current song is now, [dur] its length.
-     * Null means back to back (gapless, no blend). Never plans a blend between spoken words (audiobooks, podcasts),
-     * and inside one album only when crossfading albums is on (albums and live sets are made to be seamless).
+     * Plans the change from the current song into the next. [pos] is where the current song is now, [dur] its length,
+     * [nextDur] the next one's (0 if unknown). Null means back to back (gapless, no blend).
+     *
+     * With Automix on (or the DJ) every change blends, whatever the songs: beat-matched (tempo stretched, on the
+     * bar, over the chosen number of beats) when both tempos are known and close enough, otherwise a blend fitted
+     * to the songs (the crossfade length, or 6 seconds, shortened for short songs or when there's little time left).
+     * Songs on the same album blend too. Only spoken word (audiobooks, podcasts) is never blended. With Automix off
+     * it's the crossfade setting (off = gapless), which leaves albums seamless unless crossfading albums is on.
      */
     fun plan(
-        o: Options, a: Beat?, b: Beat?, pos: Long, dur: Long, sameAlbum: Boolean, spoken: Boolean, picker: StylePicker,
+        o: Options, a: Beat?, b: Beat?, pos: Long, dur: Long, sameAlbum: Boolean, spoken: Boolean, picker: StylePicker, nextDur: Long = 0,
     ): Plan? {
-        val automix = o.automix && !spoken && (o.dj || !sameAlbum || o.crossfadeSameAlbum)
-        if (automix && a != null && b != null && a.period > 200f && b.period > 200f) {
+        if (spoken || dur <= 0) return null
+        val automix = o.automix || o.dj
+        if (o.automix && a != null && b != null && a.period > 200f && b.period > 200f) {
             var ratio = b.period / a.period
             while (ratio > 1.45f) ratio /= 2f
             while (ratio < 0.69f) ratio *= 2f
@@ -170,7 +176,7 @@ object AutomixCore {
             if (ratio in (1f / stretch)..stretch) {
                 val fade = (o.beats.coerceIn(4, 64) * a.period).toLong()
                 val last = dur - fade - 1500
-                if (last > 30_000) {
+                if (last > 30_000 && (nextDur <= 0 || nextDur > fade * 2)) {
                     val bar = 4 * a.period
                     val k = floor((last - a.phase) / bar).toLong()
                     val switchAt = (a.phase + k * bar).toLong()
@@ -182,15 +188,27 @@ object AutomixCore {
                 }
             }
         }
-        // Songs that don't beat-match still blend when Automix is on (6 seconds, in the chosen style), and in the DJ;
-        // otherwise it's the crossfade setting (off = back to back).
-        val sec = if ((o.dj || automix) && o.crossfadeSec == 0) 6 else o.crossfadeSec
-        if (sec <= 0 || dur < sec * 2000L + 5000 || spoken) return null
-        if (!o.crossfadeSameAlbum && !o.dj && sameAlbum) return null
-        val switchAt = dur - sec * 1000L
-        if (switchAt <= pos + 3500) return null
-        val style = if (automix) picker.pick(o.style, a?.energy, b?.energy, beatMatched = false) else "blend"
-        return Plan(switchAt, sec * 1000L, 1f, 0L, 0f, style, automix = automix)
+        if (!automix) {
+            // Automix off: the crossfade setting.
+            val sec = o.crossfadeSec
+            if (sec <= 0 || dur < sec * 2000L + 5000) return null
+            if (!o.crossfadeSameAlbum && sameAlbum) return null
+            val switchAt = dur - sec * 1000L
+            if (switchAt <= pos + 3500) return null
+            return Plan(switchAt, sec * 1000L, 1f, 0L, 0f, "blend", automix = false)
+        }
+        // Automix: a blend that always fits, in the chosen style.
+        val want = if (o.crossfadeSec > 0) o.crossfadeSec * 1000L else 6000L
+        var fade = minOf(want, dur / 3, if (nextDur > 0) nextDur / 3 else want).coerceAtLeast(1500L)
+        var switchAt = dur - fade
+        if (switchAt <= pos + 1500) {
+            // Little of the song left (you skipped in late): blend over what's left.
+            switchAt = pos + 1500
+            fade = dur - switchAt
+        }
+        if (fade < 800) return null
+        val style = picker.pick(o.style, a?.energy, b?.energy, beatMatched = false)
+        return Plan(switchAt, fade, 1f, 0L, 0f, style, automix = true)
     }
 
     /** The two songs' volumes and the effects at [x] (0 → 1) through a blend in [style]. */

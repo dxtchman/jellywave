@@ -1,0 +1,1048 @@
+package com.andy.jellywave.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import coil3.compose.AsyncImage
+import com.andy.jellywave.ArtistAbout
+import com.andy.jellywave.ArtistInfo
+import com.andy.jellywave.Taste
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.andy.jellywave.Downloads
+import com.andy.jellywave.Server
+import com.andy.jellywave.Letters
+import com.andy.jellywave.Library
+import com.andy.jellywave.PlayerUi
+import com.andy.jellywave.Settings
+import com.andy.jellywave.Source
+import com.andy.jellywave.Track
+import com.andy.jellywave.formatTime
+import kotlinx.coroutines.launch
+
+private val tabs = listOf("For you", "Songs", "Albums", "Artists", "Playlists", "Shows", "Folders", "Genres")
+
+private val trackOrder = compareBy<Track>({ it.discNo }, { it.trackNo }, { it.title.lowercase() })
+
+@Composable
+fun HomeScreen() {
+    val nav = LocalNav.current
+    val tracks by remember { derivedStateOf { Library.visible() } }
+    val pager = rememberPagerState(initialPage = Settings.homeTab.coerceIn(0, tabs.size - 1)) { tabs.size }
+    val tab = pager.currentPage
+    val scope = rememberCoroutineScope()
+    val tabRow = rememberLazyListState()
+    LaunchedEffect(pager.currentPage) {
+        Settings.homeTab = pager.currentPage
+        // Keep the selected tab name in view when you swipe to it.
+        val visible = tabRow.layoutInfo.visibleItemsInfo
+        if (visible.none { it.index == pager.currentPage && it.offset >= 0 && it.offset + it.size <= tabRow.layoutInfo.viewportEndOffset }) {
+            tabRow.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Jellywave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
+            if (Server.signedIn) {
+                if (Library.syncing) {
+                    CircularProgressIndicator(Modifier.size(20.dp).padding(2.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(14.dp))
+                } else {
+                    IconButton(onClick = { Library.sync(showToast = true) }) { Icon(Icons.Rounded.Refresh, "Sync ${Server.label}") }
+                }
+            }
+            IconButton(onClick = { nav.push(Route.DevicesR) }) {
+                Icon(if (com.andy.jellywave.CastDevices.castingTo != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast, "Devices", tint = if (com.andy.jellywave.CastDevices.castingTo != null) JW.accent else JW.text)
+            }
+            IconButton(onClick = { nav.push(Route.StatsR) }) { Icon(Icons.Rounded.BarChart, "Stats") }
+            IconButton(onClick = { nav.push(Route.SettingsR) }) { Icon(Icons.Rounded.Settings, "Settings") }
+        }
+
+        SourceChips()
+
+        // Search, right where you look for things: between where songs come from and the tabs.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(44.dp)
+                .clip(RoundedCornerShape(22.dp)).background(JW.surface2).clickable { nav.push(Route.Search) }.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, "Search", tint = JW.dim, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Songs, albums, artists", color = JW.dim, fontSize = 15.sp)
+        }
+
+        if (Settings.offline) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(8.dp)).background(JW.surface2).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.CloudOff, null, tint = JW.accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Offline mode: phone songs and downloads only", fontSize = 13.sp, color = JW.dim, modifier = Modifier.weight(1f))
+                Text("Turn off", color = JW.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { Settings.offline = false })
+            }
+        }
+
+        LazyRow(state = tabRow, contentPadding = PaddingValues(horizontal = 10.dp)) {
+            itemsIndexed(tabs) { i, name ->
+                val sel = i == tab
+                Column(
+                    Modifier.clickable { scope.launch { pager.animateScrollToPage(i) } }.padding(horizontal = 10.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(name, fontSize = 16.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, color = if (sel) JW.text else JW.dim)
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.width(22.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (sel) JW.accent else Color.Transparent))
+                }
+            }
+        }
+
+        // Swipe left and right between the tabs, like Finamp.
+        HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1, key = { tabs[it] }) { page ->
+            Box(Modifier.fillMaxSize()) {
+            if (tracks.isEmpty() && page != 4 && page != 5) {
+                LibraryEmpty()
+            } else {
+                when (page) {
+                    0 -> ForYouTab()
+                    1 -> SongsTab(tracks)
+                    2 -> AlbumsTab(tracks)
+                    3 -> ArtistsTab(tracks)
+                    4 -> PlaylistsTab()
+                    5 -> ShowsTab()
+                    6 -> FoldersTab(tracks)
+                    else -> GenresTab(tracks)
+                }
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceChips() {
+    val showJf = Server.signedIn || Library.remote.isNotEmpty()
+    if (!showJf) return
+    val options = listOf("All", "Phone", Server.label, "Downloaded")
+    LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(options) { i, label ->
+            FilterChip(
+                selected = Settings.sourceFilter == i,
+                onClick = { Settings.sourceFilter = i },
+                label = { Text(label) },
+                leadingIcon = if (i == 2) ({ ServerLogo(Server.kind, Modifier.size(16.dp)) }) else null,
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = JW.accent.copy(alpha = 0.22f), selectedLabelColor = JW.text),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryEmpty() {
+    val nav = LocalNav.current
+    when {
+        Library.scanning || Library.syncing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Settings.sourceFilter == 3 || (Settings.offline && Settings.sourceFilter == 2) ->
+            EmptyState("No downloads yet", "Use ⋮ → Download on any ${Server.label} song, album or playlist to keep it on your phone.")
+        !Library.hasAudioPermission() && !Server.signedIn -> EmptyState(
+            "Welcome to Jellywave",
+            "Allow access to the music on your phone, or connect your Jellyfin, Emby or Plex server.",
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { UiState.requestPermission() }) { Text("Allow music access") }
+                TextButton(onClick = { Setup.add() }) { Text("Connect a server") }
+            }
+        }
+        else -> EmptyState("No songs here", "Nothing matches this filter yet.") {
+            if (!Server.signedIn) TextButton(onClick = { Setup.add() }) { Text("Connect a server") }
+        }
+    }
+}
+
+private val songSorts = listOf("Title", "Artist", "Album", "Recently added", "Most played", "Duration")
+
+fun sortSongs(tracks: List<Track>, sort: Int): List<Track> = when (sort) {
+    1 -> tracks.sortedWith(compareBy<Track>({ it.artist.lowercase() }, { it.album.lowercase() }, { it.discNo }, { it.trackNo }))
+    2 -> tracks.sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNo }, { it.trackNo }))
+    3 -> tracks.sortedByDescending { it.addedAt }
+    4 -> { val c = Library.playCounts; tracks.sortedByDescending { c[it.key] ?: 0 } }
+    5 -> tracks.sortedByDescending { it.durationMs }
+    else -> tracks.sortedBy { it.title.lowercase() }
+}
+
+@Composable
+private fun SongsTab(tracks: List<Track>) {
+    val sorted by remember(tracks) { derivedStateOf { sortSongs(tracks, Settings.songSort) } }
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val letters = remember(sorted, Settings.songSort) {
+        when (Settings.songSort) {
+            0 -> Letters.firstIndex(sorted) { it.title }
+            1 -> Letters.firstIndex(sorted) { it.artist }
+            2 -> Letters.firstIndex(sorted) { it.album }
+            else -> emptyMap()
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(end = if (letters.size > 1) ScrubberWidth else 0.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${sorted.size} songs", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                SortButton(songSorts, Settings.songSort) { Settings.songSort = it }
+                TextButton(onClick = { PlayerUi.play(sorted, shuffled = true) }) {
+                    Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Shuffle all")
+                }
+            }
+        }
+        itemsIndexed(sorted, key = { _, t -> t.key }) { i, t ->
+            TrackRow(t, onClick = { PlayerUi.play(sorted, i) })
+        }
+    }
+    LetterScrubber(letters) { i -> scope.launch { state.scrollToItem(i + 1) } }
+    }
+}
+
+@Composable
+fun SortButton(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.AutoMirrored.Rounded.Sort, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(options.getOrElse(selected) { options[0] })
+        }
+        DropdownMenu(open, { open = false }) {
+            options.forEachIndexed { i, o ->
+                DropdownMenuItem(
+                    text = { Text(o, color = if (i == selected) JW.accent else JW.text) },
+                    onClick = { open = false; onSelect(i) },
+                )
+            }
+        }
+    }
+}
+
+private val albumSorts = listOf("Title", "Artist", "Year", "Recently added", "Favorites first")
+
+@Composable
+private fun AlbumsTab(tracks: List<Track>) {
+    val nav = LocalNav.current
+    val albums by remember(tracks) {
+        derivedStateOf {
+            val list = Library.albums(tracks)
+            when (Settings.albumSort) {
+                1 -> list.sortedWith(compareBy({ it.artist.lowercase() }, { it.year }))
+                2 -> list.sortedByDescending { it.year }
+                3 -> list.sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }
+                4 -> { val favs = Library.favAlbums; list.sortedBy { it.title.lowercase() }.sortedByDescending { it.key in favs } }
+                else -> list.sortedBy { it.title.lowercase() }
+            }
+        }
+    }
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val letters = remember(albums, Settings.albumSort) {
+        when (Settings.albumSort) {
+            0 -> Letters.firstIndex(albums) { it.title }
+            1 -> Letters.firstIndex(albums) { it.artist }
+            else -> emptyMap()
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        state = grid,
+        contentPadding = PaddingValues(start = 8.dp, end = if (letters.size > 1) ScrubberWidth else 8.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${albums.size} albums", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                SortButton(albumSorts, Settings.albumSort) { Settings.albumSort = it }
+            }
+        }
+        items(albums, key = { it.key }) { a -> AlbumCard(a) { nav.push(Route.AlbumR(a.key)) } }
+    }
+    LetterScrubber(letters) { i -> scope.launch { grid.scrollToItem(i + 1) } }
+    }
+}
+
+@Composable
+private fun ArtistsTab(tracks: List<Track>) {
+    val nav = LocalNav.current
+    var favFirst by rememberSaveable { mutableStateOf(false) }
+    val artists = remember(tracks, favFirst, Library.favArtists) {
+        val all = Library.artists(tracks)
+        if (favFirst) all.filter { Library.isFavoriteArtist(it.name) } else all
+    }
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // Artists are sorted without a leading "The", so file them that way too.
+    val letters = remember(artists) { Letters.firstIndex(artists) { it.name.lowercase().removePrefix("the ") } }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().padding(end = if (letters.size > 1) ScrubberWidth else 0.dp), state = state) {
+        item {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${artists.size} artists", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                FilterChip(selected = favFirst, onClick = { favFirst = !favFirst }, label = { Text("Favorites") }, leadingIcon = { Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp)) })
+            }
+        }
+        items(artists, key = { it.name.lowercase() }) { a ->
+            ListRow(
+                title = a.name,
+                subtitle = (if (Library.isFavoriteArtist(a.name)) "♥ " else "") + "${a.albumCount} album${if (a.albumCount == 1) "" else "s"} • ${a.tracks.size} songs",
+                art = a.tracks.firstNotNullOfOrNull { it.art },
+                round = true,
+                onClick = { nav.push(Route.ArtistR(a.name)) },
+            )
+        }
+    }
+    LetterScrubber(letters) { i -> scope.launch { state.scrollToItem(i + 1) } }
+    }
+}
+
+@Composable
+private fun PlaylistsTab() {
+    val nav = LocalNav.current
+    var creating by remember { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            ListRow("Favorites", "${Library.localFavorites.size + Library.jfFavorites.size} songs", icon = Icons.Rounded.Favorite, onClick = { nav.push(Route.SmartR("favorites")) })
+            ListRow("Recently added", null, icon = Icons.Rounded.NewReleases, onClick = { nav.push(Route.SmartR("recent")) })
+            ListRow("Recently played", null, icon = Icons.Rounded.History, onClick = { nav.push(Route.SmartR("played")) })
+            ListRow("Most played", null, icon = Icons.Rounded.TrendingUp, onClick = { nav.push(Route.SmartR("most")) })
+            if (Server.signedIn || Downloads.done.isNotEmpty()) {
+                ListRow("Downloaded", "${Downloads.done.size} songs", icon = Icons.Rounded.DownloadDone, onClick = { nav.push(Route.SmartR("downloaded")) })
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Your playlists", Modifier.weight(1f))
+                IconButton(onClick = { creating = true }) { Icon(Icons.Rounded.Add, "New playlist") }
+            }
+        }
+        if (Library.userPlaylists.isEmpty()) {
+            item { Text("Tap + to make one, or use ⋮ → Add to playlist on any song.", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+        }
+        items(Library.userPlaylists, key = { it.id }) { p ->
+            ListRow(p.name, "${p.keys.size} songs", art = p.keys.firstNotNullOfOrNull { Library.get(it)?.art }, onClick = { nav.push(Route.UserPlaylistR(p.id)) })
+        }
+        if (Library.remotePlaylists.isNotEmpty()) {
+            item { SectionTitle("${Server.label} playlists") }
+            items(Library.remotePlaylists, key = { "jf" + it.id }) { p ->
+                ListRow(p.name, "${p.count} songs", art = p.art, onClick = { nav.push(Route.RemotePlaylistR(p.id, p.name)) })
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+    if (creating) {
+        NameDialog("New playlist", "") { name ->
+            creating = false
+            if (name != null) Library.createPlaylist(name)
+        }
+    }
+}
+
+@Composable
+fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = { onDone(null) },
+        title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
+        confirmButton = { TextButton(onClick = { onDone(name.ifBlank { "New playlist" }) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun FoldersTab(tracks: List<Track>) {
+    val nav = LocalNav.current
+    val folders = remember(tracks) { Library.folders(tracks) }
+    if (folders.isEmpty()) {
+        EmptyState("No folders", "Folders are for songs stored on your phone.")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(folders, key = { it.path }) { f ->
+            ListRow(f.name, "${f.tracks.size} songs • ${f.path}", icon = Icons.Rounded.Folder, onClick = { nav.push(Route.FolderR(f.path)) })
+        }
+    }
+}
+
+/** Artist photos from the media server (name in lower case → image), asked for once per app run. */
+private object ArtistPhotos {
+    @Volatile private var all: Map<String, String>? = null
+    suspend fun get(): Map<String, String> = all ?: runCatching { com.andy.jellywave.Server.api.artistImages() }.getOrNull()
+        ?.also { if (it.isNotEmpty()) all = it }.orEmpty()
+}
+
+private fun mainArtist(t: Track) = t.artistOrAlbumArtist.split(", ", "; ", " & ", " feat", " ft.").first().trim()
+
+/**
+ * One artist per genre for its card: someone you've played in it lately, or one of its biggest artists in your
+ * library. A different one every 4 hours (with the mixes: midnight, 4, 8, noon, 4 pm, 8 pm).
+ */
+private fun genreFaces(list: List<Pair<com.andy.jellywave.mix.GenreFamilies.Family, List<Track>>>): Map<String, Pair<String, Track>> {
+    val since = System.currentTimeMillis() / 1000 - 30 * 86400L
+    val lately = HashMap<String, Int>()
+    for (p in com.andy.jellywave.PlayLog.all()) if (p.at >= since) Library.get(p.key)?.let { lately.merge(mainArtist(it).lowercase(), 1, Int::plus) }
+    val counts = Library.playCounts
+    val slot = com.andy.jellywave.Mixes.slot()
+    val out = HashMap<String, Pair<String, Track>>()
+    for ((g, ts) in list) {
+        val byArtist = ts.groupBy { mainArtist(it) }.filterKeys { it.isNotBlank() && !it.equals("various artists", true) }
+        if (byArtist.isEmpty()) continue
+        val recent = byArtist.keys.filter { (lately[it.lowercase()] ?: 0) > 0 }.sortedByDescending { lately[it.lowercase()] }.take(5)
+        val biggest = byArtist.entries.sortedByDescending { (_, songs) -> songs.size + songs.sumOf { counts[it.key] ?: 0 } }.map { it.key }.take(6)
+        val pool = (recent + biggest).distinct()
+        val name = pool[kotlin.random.Random(slot * 31 + g.id.hashCode()).nextInt(pool.size)]
+        val songs = byArtist.getValue(name)
+        out[g.id] = name to (songs.firstOrNull { it.art != null } ?: songs.first())
+    }
+    return out
+}
+
+@Composable
+private fun GenresTab(tracks: List<Track>) {
+    val nav = LocalNav.current
+    // Familiar genres (Hip-Hop & Rap, House, Trance…) instead of every raw tag: tags in real libraries are a mess
+    // ("Dance;Dance-Pop;Drum And Bass;…" as one genre). Sorted off the main thread, with an artist for each card.
+    val slot = com.andy.jellywave.Mixes.slot()
+    val families by androidx.compose.runtime.produceState<Pair<List<Pair<com.andy.jellywave.mix.GenreFamilies.Family, List<Track>>>, Map<String, Pair<String, Track>>>?>(null, tracks, slot) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fams = com.andy.jellywave.Genres.byFamily(tracks)
+            fams to genreFaces(fams)
+        }
+    }
+    val photos by androidx.compose.runtime.produceState(emptyMap<String, String>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ArtistPhotos.get() }
+    }
+    val list = families?.first
+    val faces = families?.second.orEmpty()
+    when {
+        list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+        list.isEmpty() -> EmptyState("No genres", "Your songs don't have genre tags yet.")
+        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+            items(list.size, key = { list[it].first.id }) { i ->
+                val (g, ts) = list[i]
+                val face = faces[g.id]
+                Box(
+                    Modifier.padding(6.dp).fillMaxWidth().height(104.dp).clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(Color(g.c1), Color(g.c2))))
+                        .clickable { nav.push(Route.GenreR(g.id)) },
+                ) {
+                    if (face != null) {
+                        // Tilted in the corner, like the genre cards in other music apps.
+                        Art(
+                            photos[face.first.lowercase()] ?: face.second.art,
+                            Modifier.align(Alignment.BottomEnd).offset(x = 14.dp, y = 10.dp).size(76.dp)
+                                .graphicsLayer { rotationZ = 22f },
+                            corner = 6.dp,
+                            size = 200,
+                            track = face.second,
+                        )
+                    }
+                    Column(Modifier.fillMaxSize().padding(12.dp)) {
+                        Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2,
+                            modifier = Modifier.fillMaxWidth(0.72f))
+                        Spacer(Modifier.weight(1f))
+                        Text("${"%,d".format(ts.size)} songs", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Detail screens ----------------
+
+private fun allTracks(): List<Track> = Library.local + Library.remote
+
+@Composable
+fun AlbumScreen(key: String) {
+    val nav = LocalNav.current
+    val tracks = remember(key, Library.local, Library.remote) { allTracks().filter { it.albumKey == key }.sortedWith(trackOrder) }
+    val album = remember(tracks) { Library.albums(tracks).firstOrNull() }
+    if (album == null) {
+        Column { TopBar("Album"); EmptyState("Album not found", "It may have been removed from your library.") }
+        return
+    }
+    var menu by remember { mutableStateOf(false) }
+    val multiDisc = tracks.map { it.discNo }.distinct().size > 1
+    // The header fades down from the cover's color, like Finamp.
+    val tint = rememberArtColor(album.art)
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(lerp(JW.bg, tint, 0.5f), lerp(JW.bg, tint, 0.15f), JW.bg)))) {
+            TopBar("") {
+                val favAlbum = Library.isFavoriteAlbum(album.key)
+                IconButton(onClick = { Library.toggleFavoriteAlbum(album.key) }) {
+                    Icon(if (favAlbum) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite album", tint = if (favAlbum) JW.accent else JW.text)
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                    TrackMenu(tracks, menu, { menu = false }, showGoTo = false)
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Art(album.art, Modifier.size(230.dp), corner = 14.dp, size = 700)
+                Spacer(Modifier.height(14.dp))
+                Text(album.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(
+                    album.artist,
+                    color = JW.accent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { nav.push(Route.ArtistR(album.artist)) }.padding(4.dp),
+                )
+                Text(
+                    listOfNotNull(album.year.takeIf { it > 0 }?.toString(), "${tracks.size} songs", formatTime(tracks.sumOf { it.durationMs }))
+                        .joinToString(" • "),
+                    color = JW.dim, fontSize = 13.sp,
+                )
+            }
+            PlayShuffleRow(tracks) {
+                if (album.tracks.any { Server.owns(it) } && Server.signedIn && !Settings.offline) {
+                    IconButton(onClick = { Server.albumId(album.key)?.let { instantMix(it) } }) { Icon(Icons.Rounded.AutoAwesome, "Instant mix") }
+                }
+                DownloadAllButton(tracks)
+            }
+            }
+        }
+        itemsIndexed(tracks, key = { _, t -> t.key }) { i, t ->
+            if (multiDisc && (i == 0 || tracks[i - 1].discNo != t.discNo)) {
+                Text("Disc ${t.discNo}", color = JW.dim, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 10.dp))
+            }
+            TrackRow(t, onClick = { PlayerUi.play(tracks, i) }, number = t.trackNo, showArt = false)
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+fun ArtistScreen(name: String) {
+    val nav = LocalNav.current
+    val tracks = remember(name, Library.local, Library.remote) {
+        val n = name.trim().lowercase()
+        allTracks().filter { it.artistOrAlbumArtist.trim().lowercase() == n || it.artist.lowercase().split(", ").contains(n) }
+    }
+    val albums = remember(tracks) { Library.albums(tracks).sortedByDescending { it.year } }
+    val songs = remember(tracks) { tracks.sortedWith(compareBy<Track>({ -it.year }, { it.album.lowercase() }, { it.discNo }, { it.trackNo })) }
+    val tint = rememberArtColor(albums.firstNotNullOfOrNull { it.art })
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(lerp(JW.bg, tint, 0.45f), JW.bg)))) {
+            TopBar(name, "${albums.size} albums • ${songs.size} songs") {
+                val fav = Library.isFavoriteArtist(name)
+                IconButton(onClick = { Library.toggleFavoriteArtist(name) }) {
+                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite artist", tint = if (fav) JW.accent else JW.text)
+                }
+            }
+            PlayShuffleRow(songs) {
+                val jfId = tracks.firstOrNull { Server.owns(it) }?.id
+                if (jfId != null && Server.signedIn && !Settings.offline) {
+                    IconButton(onClick = { instantMix(jfId) }) { Icon(Icons.Rounded.AutoAwesome, "Instant mix") }
+                }
+                DownloadAllButton(songs)
+            }
+            }
+            if (albums.isNotEmpty()) {
+                SectionTitle("Albums")
+                LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    items(albums, key = { it.key }) { a ->
+                        Box(Modifier.width(150.dp)) { AlbumCard(a) { nav.push(Route.AlbumR(a.key)) } }
+                    }
+                }
+            }
+            ArtistAboutSection(name)
+            SectionTitle("Songs")
+        }
+        itemsIndexed(songs, key = { _, t -> t.key }) { i, t -> TrackRow(t, onClick = { PlayerUi.play(songs, i) }) }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** The artist's bio and photo, and similar artists (the ones in your library first). */
+@Composable
+private fun ArtistAboutSection(name: String) {
+    val nav = LocalNav.current
+    var about by remember(name) { mutableStateOf<ArtistAbout?>(ArtistInfo.cached(name)) }
+    LaunchedEffect(name) { ArtistInfo.load(name)?.let { about = it } }
+    val a = about ?: return
+    val library = remember(Library.local, Library.remote) { allTracks().groupBy { Taste.normName(it.artistOrAlbumArtist) } }
+
+    if (a.bio.isNotEmpty() || a.fans > 0) {
+        SectionTitle("About")
+        var open by remember(name) { mutableStateOf(false) }
+        val uri = LocalUriHandler.current
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(JW.surface)
+                .clickable(enabled = a.bio.isNotEmpty()) { open = !open }.padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (a.picture != null) {
+                    AsyncImage(a.picture, null, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(CircleShape).background(JW.surface2))
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column {
+                    Text(name, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (a.fans > 0) Text(ArtistInfo.fansText(a.fans) + " on Deezer", color = JW.dim, fontSize = 13.sp)
+                }
+            }
+            if (a.bio.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    a.bio, color = JW.text.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 20.sp,
+                    maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (open) "Show less" else "Read more", color = JW.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    val link = a.link
+                    Text(
+                        "From ${a.source}" + if (link != null) " ↗" else "",
+                        color = JW.dim, fontSize = 12.sp,
+                        modifier = if (link != null) Modifier.clickable { runCatching { uri.openUri(link) } } else Modifier,
+                    )
+                }
+            }
+        }
+    }
+
+    if (a.similar.isNotEmpty()) {
+        SectionTitle("Similar artists")
+        // Ones you have come first (a stable sort keeps Deezer's order within each group).
+        val sorted = remember(a, library) { a.similar.sortedByDescending { Taste.normName(it.name) in library } }
+        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
+            items(sorted, key = { it.name }) { s ->
+                val mine = library[Taste.normName(s.name)]
+                Column(
+                    Modifier.width(104.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (mine != null) nav.push(Route.ArtistR(mine.first().artistOrAlbumArtist))
+                            else Library.toast("${s.name} isn't in your library")
+                        }
+                        .padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(88.dp).graphicsLayer { alpha = if (mine != null) 1f else 0.55f }) {
+                        if (s.picture != null) {
+                            AsyncImage(s.picture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape).background(JW.surface2))
+                        } else {
+                            Art(mine?.firstNotNullOfOrNull { it.art }, Modifier.fillMaxSize(), corner = 44.dp, size = 200)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(s.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    Text(
+                        if (mine != null) "In your library" else if (s.fans > 0) ArtistInfo.fansText(s.fans) else " ",
+                        color = if (mine != null) JW.accent else JW.dim, fontSize = 11.sp, maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TrackListScreen(
+    title: String,
+    subtitle: String?,
+    tracks: List<Track>,
+    playlistId: String? = null,
+    loading: Boolean = false,
+    empty: String = "Nothing here yet.",
+    onReorder: ((Int, Int) -> Unit)? = null,
+    onRemove: ((Int, Track) -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) {
+    var menu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val local = remember(tracks) { mutableStateListOf<Track>().apply { addAll(tracks) } }
+    val drop by rememberUpdatedState(onReorder)
+    val reorder = remember(onReorder != null) {
+        if (onReorder == null) null else ReorderState(
+            listState, header = 1, minPos = 0, count = { local.size },
+            onMove = { a, b -> local.add(b, local.removeAt(a)) },
+            onDrop = { a, b -> drop?.invoke(a, b) },
+        )
+    }
+    val shown: List<Track> = if (reorder != null) local else tracks
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        item {
+            TopBar(title, subtitle ?: "${tracks.size} songs • ${formatTime(tracks.sumOf { it.durationMs })}") {
+                actions()
+                if (tracks.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                        TrackMenu(tracks, menu, { menu = false }, showGoTo = false)
+                    }
+                }
+            }
+            if (tracks.isNotEmpty()) PlayShuffleRow(tracks) { DownloadAllButton(tracks) }
+        }
+        if (loading) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+        else if (tracks.isEmpty()) item { EmptyState("Empty", empty) }
+        itemsIndexed(shown, key = { i, t -> if (reorder != null) "r" + t.key else "$i-${t.key}" }) { i, t ->
+            val lazyIndex = i + 1
+            val dragging = reorder?.isDragging(lazyIndex) == true
+            Box(
+                if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = reorder?.offset ?: 0f; shadowElevation = 12f }
+                else Modifier.animateItem(),
+            ) {
+                TrackRow(
+                    t,
+                    onClick = { PlayerUi.play(shown, i) },
+                    playlistId = playlistId,
+                    trailing = if (reorder != null) { { DragHandle(reorder, lazyIndex) } } else null,
+                    swipe = reorder?.draggingIndex == null,
+                    onRemove = if (onRemove != null) { { onRemove(i, t) } } else null,
+                )
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+fun FolderScreen(path: String) {
+    val tracks = remember(path, Library.local) { Library.local.filter { it.folder == path }.sortedWith(trackOrder) }
+    TrackListScreen(path.trimEnd('/').substringAfterLast('/').ifBlank { path }, path, tracks)
+}
+
+@Composable
+fun GenreScreen(name: String) {
+    val family = com.andy.jellywave.mix.GenreFamilies.family(name)
+    if (family == null) {
+        // An old link to a raw tag.
+        val tracks by remember(name) { derivedStateOf { Library.visible().filter { com.andy.jellywave.Genres.hasTag(it, name) }.sortedBy { it.title.lowercase() } } }
+        TrackListScreen(name, null, tracks)
+        return
+    }
+    val all = Library.visible()
+    val data by androidx.compose.runtime.produceState<Pair<List<Track>, List<Pair<String, Int>>>?>(null, name, all) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fam = com.andy.jellywave.Genres.of(all)
+            val ts = all.filter { family.id in fam[it.key].orEmpty() }.sortedWith(compareBy({ it.artistOrAlbumArtist.lowercase() }, { it.album.lowercase() }, { it.trackNo }))
+            ts to com.andy.jellywave.Genres.subGenres(family.id, ts)
+        }
+    }
+    var sub by rememberSaveable(name) { mutableStateOf<String?>(null) }
+    val (ts, subs) = data ?: (emptyList<Track>() to emptyList())
+    val shown = remember(ts, sub) { sub?.let { s -> ts.filter { com.andy.jellywave.Genres.hasTag(it, s) } } ?: ts }
+    Column(Modifier.fillMaxSize()) {
+        if (subs.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                subs.forEach { (tag, n) ->
+                    FilterChip(selected = sub == tag, onClick = { sub = if (sub == tag) null else tag }, label = { Text("$tag  $n", fontSize = 12.sp) })
+                }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            TrackListScreen(family.name, if (data == null) "Sorting…" else "${shown.size} songs", shown, loading = data == null)
+        }
+    }
+}
+
+@Composable
+fun SmartScreen(kind: String) {
+    val tracks by remember(kind) {
+        derivedStateOf {
+            val vis = Library.visible()
+            when (kind) {
+                "favorites" -> vis.filter { Library.isFavorite(it) }.sortedBy { it.title.lowercase() }
+                "recent" -> vis.sortedByDescending { it.addedAt }.take(300)
+                "played" -> Library.recentPlays.mapNotNull { Library.get(it) }
+                "most" -> { val c = Library.playCounts; vis.filter { (c[it.key] ?: 0) > 0 }.sortedByDescending { c[it.key] ?: 0 }.take(200) }
+                else -> Library.remote.filter { Downloads.done.contains(it.id) }.sortedWith(compareBy({ it.artist.lowercase() }, { it.album.lowercase() }, { it.trackNo }))
+            }
+        }
+    }
+    val title = when (kind) {
+        "favorites" -> "Favorites"; "recent" -> "Recently added"; "played" -> "Recently played"; "most" -> "Most played"; else -> "Downloaded"
+    }
+    val sub = if (kind == "downloaded") "${tracks.size} songs • ${"%.1f".format(Downloads.totalBytes / 1_048_576.0)} MB" else null
+    TrackListScreen(title, sub, tracks, empty = if (kind == "favorites") "Tap the heart on a song to add it here." else "Nothing here yet.")
+}
+
+@Composable
+fun UserPlaylistScreen(id: String) {
+    val nav = LocalNav.current
+    val p = Library.userPlaylists.firstOrNull { it.id == id }
+    if (p == null) {
+        Column { TopBar("Playlist"); EmptyState("Playlist deleted", "") }
+        return
+    }
+    val tracks = p.keys.mapNotNull { Library.get(it) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        if (uri != null) runCatching { com.andy.jellywave.Files.exportM3u(ctx, uri, tracks) }.onSuccess { Library.toast("Exported ${p.name}") }.onFailure { Library.toast("Export failed: ${it.message}") }
+    }
+    TrackListScreen(
+        p.name, null, tracks, playlistId = p.id, empty = "Use ⋮ → Add to playlist on any song.",
+        onReorder = { from, to -> Library.moveInPlaylist(p.id, from, to) },
+    ) {
+        IconButton(onClick = { exporter.launch("${p.name}.m3u8") }) { Icon(Icons.Rounded.IosShare, "Export as .m3u") }
+        IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") }
+        IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Delete") }
+    }
+    if (renaming) NameDialog("Rename playlist", p.name) { n -> renaming = false; if (n != null) Library.renamePlaylist(p.id, n) }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Delete ${p.name}?") },
+            text = { Text("The songs stay in your library.") },
+            confirmButton = { TextButton(onClick = { deleting = false; Library.deletePlaylist(p.id); nav.pop() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun RemotePlaylistScreen(id: String, name: String) {
+    var entries by remember(id) { mutableStateOf<List<Pair<Track, String>>>(emptyList()) }
+    var loading by remember(id) { mutableStateOf(true) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(id) {
+        try {
+            if (Settings.offline) throw Exception("offline")
+            val es = Server.api.playlistEntries(id)
+            Library.remember(es.map { it.first })
+            Library.cachePlaylist(id, es.map { it.first })
+            entries = es
+        } catch (e: Exception) {
+            // Offline or unreachable: show the copy saved the last time this playlist was opened.
+            val cached = Library.cachedPlaylist(id).map { it to "" }
+            entries = if (Settings.offline) cached.filter { Downloads.done.contains(it.first.id) } else cached
+            if (cached.isEmpty() && !Settings.offline) error = e.message
+        }
+        loading = false
+    }
+    val tracks = entries.map { it.first }
+    val pinned = id in Library.pinnedPlaylists
+    val remove: (Int, Track) -> Unit = { i, _ ->
+        val e = entries.getOrNull(i)
+        if (e != null && e.second.isNotEmpty()) {
+            scope.launch {
+                try {
+                    Server.api.removeFromPlaylist(id, listOf(e.second))
+                    entries = entries - e
+                    Library.refreshPlaylists()
+                } catch (ex: Exception) {
+                    Library.toast("Couldn't remove it: ${ex.message}")
+                }
+            }
+        }
+    }
+    TrackListScreen(
+        name, null, tracks, loading = loading,
+        empty = error?.let { "Couldn't load this playlist: $it" } ?: if (Settings.offline) "None of this playlist is downloaded." else "This playlist is empty.",
+        onRemove = if (Settings.offline) null else remove,
+    ) {
+        IconButton(onClick = { Library.togglePinned(id) }) {
+            Icon(Icons.Rounded.PushPin, if (pinned) "Stop keeping downloaded" else "Keep downloaded", tint = if (pinned) JW.accent else JW.dim)
+        }
+    }
+}
+
+// ---------------- Search ----------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchScreen() {
+    val nav = LocalNav.current
+    var q by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val all by remember { derivedStateOf { Library.visible() } }
+    val query = q.trim().lowercase()
+    // Every word of the search, anywhere in title, artist and album ("numb linkin park" finds Numb by Linkin
+    // Park), ignoring case, accents and punctuation. Songs whose title matches come first.
+    val words = remember(query) { searchWords(query) }
+    val hay = remember(all) { all.associateWith { searchNorm("${it.title} ${it.artist} ${it.albumArtist} ${it.album}") } }
+    val songs = remember(words, hay) {
+        if (query.length < 2 || words.isEmpty()) emptyList() else all.filter { t -> val h = hay[t]!!; words.all { h.contains(it) } }
+            .sortedBy { t ->
+                val title = searchNorm(t.title)
+                val q2 = words.joinToString(" ")
+                when {
+                    title == q2 -> 0
+                    title.startsWith(q2) -> 1
+                    words.all { title.contains(it) } -> 2
+                    words.any { title.contains(it) } -> 3
+                    else -> 4
+                }
+            }.take(200)
+    }
+    val albums = remember(words, all) {
+        if (query.length < 2 || words.isEmpty()) emptyList()
+        else Library.albums(all.filter { t -> val h = searchNorm("${t.album} ${t.albumArtist}"); words.all { h.contains(it) } }).take(30)
+    }
+    val artists = remember(words, all) {
+        if (query.length < 2 || words.isEmpty()) emptyList()
+        else Library.artists(all).filter { a -> val h = searchNorm(a.name); words.all { h.contains(it) } }.take(20)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = nav.pop) { Icon(Icons.Rounded.Close, "Close") }
+            TextField(
+                value = q,
+                onValueChange = { q = it },
+                placeholder = { Text("Songs, albums, artists") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = JW.surface2, unfocusedContainerColor = JW.surface2,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).padding(end = 12.dp).focusRequester(focus),
+            )
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (artists.isNotEmpty()) {
+                item { SectionTitle("Artists") }
+                items(artists, key = { "ar" + it.name }) { a ->
+                    ListRow(a.name, "${a.tracks.size} songs", art = a.tracks.firstNotNullOfOrNull { it.art }, round = true, onClick = { nav.push(Route.ArtistR(a.name)) })
+                }
+            }
+            if (albums.isNotEmpty()) {
+                item { SectionTitle("Albums") }
+                items(albums, key = { "al" + it.key }) { a ->
+                    ListRow(a.title, a.artist, art = a.art, onClick = { nav.push(Route.AlbumR(a.key)) })
+                }
+            }
+            if (songs.isNotEmpty()) {
+                item { SectionTitle("Songs") }
+                itemsIndexed(songs, key = { _, t -> "s" + t.key }) { i, t -> TrackRow(t, onClick = { PlayerUi.play(songs, i) }) }
+            }
+            if (query.length >= 2 && songs.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
+                item { EmptyState("No results", "Try a different search.") }
+            }
+        }
+    }
+}
+
+@Composable
+fun QueueIcon() = Icon(Icons.AutoMirrored.Rounded.QueueMusic, null)
+
+@Composable
+fun PlaylistPlayIcon() = Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null)
+
+@Composable
+fun PlaylistAddIcon() = Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null)
+
+@Composable
+fun LibraryIcon() = Icon(Icons.Rounded.LibraryMusic, null)
+
+/** Search text: lowercase, accents and punctuation removed ("Beyoncé!" -> "beyonce"). */
+fun searchNorm(s: String): String =
+    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase()
+        .replace("&", " and ").replace(Regex("[^a-z0-9]+"), " ").trim()
+
+fun searchWords(q: String): List<String> = searchNorm(q).split(' ').filter { it.isNotBlank() }

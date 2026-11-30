@@ -43,9 +43,18 @@ kotlin {
             implementation(kotlin("test"))
         }
         val desktopMain by getting {
+            // The Android app's own code (features and screens) runs on the desktop: see src/desktopMain/README.md.
+            kotlin.srcDir("../shared/src")
             dependencies {
                 implementation("io.ktor:ktor-client-okhttp:3.0.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
+                implementation("com.squareup.okhttp3:okhttp:4.12.0")
+                implementation("org.json:json:20240303")
+                implementation(compose.materialIconsExtended)
+                implementation(compose.desktop.common)
+                implementation(compose.animation)
+                implementation("net.java.dev.jna:jna:5.15.0")
+                implementation("net.java.dev.jna:jna-platform:5.15.0")
             }
         }
         iosMain.dependencies {

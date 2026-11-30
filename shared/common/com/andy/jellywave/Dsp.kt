@@ -279,7 +279,7 @@ object EqMath {
 }
 
 /** Everything the sound chain does, from the settings. The same on every platform. */
-class SoundSettings(
+data class SoundSettings(
     val eqOn: Boolean = false,
     val bands: FloatArray = FloatArray(10),
     val freqs: FloatArray = EqMath.defaultFreqs.copyOf(),

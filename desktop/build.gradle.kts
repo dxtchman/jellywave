@@ -29,6 +29,9 @@ dependencies {
     implementation("org.bytedeco:javacpp:1.5.10:$ffmpegPlatform")
     implementation("org.bytedeco:ffmpeg:6.1.1-1.5.10")
     implementation("org.bytedeco:ffmpeg:6.1.1-1.5.10:$ffmpegPlatform")
+    // Core Audio (Mac sample-rate switching), WASAPI exclusive (Windows) and the system media controls.
+    implementation("net.java.dev.jna:jna:5.15.0")
+    implementation("net.java.dev.jna:jna-platform:5.15.0")
 }
 
 dependencies {

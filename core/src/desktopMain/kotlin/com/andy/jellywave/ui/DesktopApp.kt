@@ -1,0 +1,510 @@
+package com.andy.jellywave.ui
+
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbDownOffAlt
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import com.andy.jellywave.AiKaraoke
+import com.andy.jellywave.DesktopPlayback
+import com.andy.jellywave.Dj
+import com.andy.jellywave.Eq
+import com.andy.jellywave.Files
+import com.andy.jellywave.Library
+import com.andy.jellywave.OutputRoute
+import com.andy.jellywave.PcVoice
+import com.andy.jellywave.PlayerUi
+import com.andy.jellywave.Server
+import com.andy.jellywave.ServerAccount
+import com.andy.jellywave.ServerKind
+import com.andy.jellywave.Servers
+import com.andy.jellywave.Settings
+import com.andy.jellywave.TasteProfile
+import com.andy.jellywave.YourTaste
+import com.andy.jellywave.core.AudioEngine
+import com.andy.jellywave.formatTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.swing.SwingUtilities
+
+/** The desktop window's own bits: its message bar. */
+object DesktopUi {
+    var message by mutableStateOf<String?>(null)
+    private var shownAt = 0L
+
+    fun show(m: String) {
+        message = m
+        shownAt = System.currentTimeMillis()
+    }
+}
+
+/**
+ * Starts the app on the desktop, the way the phone's Application and MainActivity do: settings, the library,
+ * the player and the DJ's background preparation. Call once, before the window opens.
+ */
+fun startDesktop(dataDir: String, engine: AudioEngine, openUrl: (String) -> Unit) {
+    Toast.shower = { m -> SwingUtilities.invokeLater { DesktopUi.show(m) } }
+    Context.opener = { i ->
+        val link = i.data?.toString()
+        if (link != null && (link.startsWith("http") || link.startsWith("mailto:"))) openUrl(link)
+    }
+    val dir = File(dataDir).apply { mkdirs() }
+    val ctx = Context(dir, File(dir, "cache").apply { mkdirs() })
+    migrateOldDesktopSignIns(ctx)
+    Library.init(ctx)
+    AiKaraoke.start()
+    DesktopPlayback.start(engine)
+    OutputRoute.start()
+    PlayerUi.connect(ctx)
+    // The DJ starts instantly: wake the PC's voice and have a session ready while you look around.
+    PcVoice.warm()
+    UiState.scope.launch {
+        delay(4_000)
+        YourTaste.rebuild()
+        Dj.prepare()
+        Dj.prepareFallbacks()
+        withContext(Dispatchers.IO) { Files.autoBackup() }
+    }
+}
+
+/**
+ * The older desktop app kept its sign-ins in Java preferences: they come over once, so nobody has to sign in
+ * again after updating.
+ */
+private fun migrateOldDesktopSignIns(ctx: Context) {
+    val prefs = ctx.getSharedPreferences("jellywave", Context.MODE_PRIVATE)
+    if (prefs.contains("servers")) return
+    val old = runCatching { java.util.prefs.Preferences.userRoot().node("com/andy/jellywave").get("servers", null) }.getOrNull() ?: return
+    runCatching {
+        val arr = org.json.JSONArray(old)
+        val out = org.json.JSONArray()
+        var first: String? = null
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val a = ServerAccount(
+                o.optString("id").ifEmpty { Servers.newId() }, ServerKind.of(o.optString("kind")), o.optString("url"), o.optString("userId"),
+                o.optString("userName"), o.optString("token"), o.optString("serverName"), o.optString("ns"), o.optString("machineId"), o.optString("alt"),
+            )
+            out.put(a.toJson())
+            if (first == null) first = a.id
+        }
+        if (out.length() == 0) return
+        prefs.edit().putString("servers", out.toString()).putBoolean("setup_done", true).commit()
+        val active = runCatching { java.util.prefs.Preferences.userRoot().node("com/andy/jellywave").get("active", null) }.getOrNull()
+        val pick = (0 until out.length()).map { out.getJSONObject(it) }.firstOrNull { it.optString("id") == active } ?: out.getJSONObject(0)
+        prefs.edit()
+            .putString("server_account", pick.optString("id")).putString("server", pick.optString("url")).putString("token", pick.optString("token"))
+            .putString("user_id", pick.optString("uid")).putString("user_name", pick.optString("user")).putString("server_name", pick.optString("name"))
+            .putString("server_kind", pick.optString("kind")).putString("server_ns", pick.optString("ns")).putString("plex_machine", pick.optString("machine"))
+            .commit()
+    }
+}
+
+/** Everything inside the window: pictures loaded from the servers (cached on disk), the theme, the app. */
+@Composable
+fun DesktopWindowContent(dataDir: String) {
+    coil3.compose.setSingletonImageLoaderFactory { ctx ->
+        coil3.ImageLoader.Builder(ctx)
+            .components { add(coil3.network.ktor3.KtorNetworkFetcherFactory(httpClient = { com.andy.jellywave.core.Http.client })) }
+            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.2).build() }
+            .diskCache { coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { "$dataDir/images".toPath() }).maxSizeBytes(400L * 1024 * 1024).build() }
+            .build()
+    }
+    JellywaveTheme {
+        androidx.compose.material3.Surface(color = JW.bg) { DesktopApp() }
+    }
+}
+
+/** Pages that read best as a column rather than stretched across a wide window. */
+private fun narrowRoute(r: Route): Boolean = when (r) {
+    Route.SettingsR, is Route.SettingsPageR, Route.EqR, Route.AutoEqR, Route.RoomTuneR, Route.TasteR, Route.VoiceR, Route.DevicesR,
+    Route.ImportR, Route.StatsR, Route.PodcastSearchR -> true
+    else -> false
+}
+
+/** The whole app: the phone's layout in a narrow window; a sidebar, the page and a full player bar in a wide one. */
+@Composable
+fun DesktopApp(onNav: (Nav) -> Unit = {}) {
+    var stack by remember { mutableStateOf(listOf<Route>(Route.Home)) }
+    var playerOpen by remember { mutableStateOf(false) }
+    val holder = rememberSaveableStateHolder()
+
+    LaunchedEffect(Unit) {
+        Setup.checkFirstRun()
+        if (Server.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L && !Settings.offline) Library.sync()
+        else Library.whenLoaded { TasteProfile.check() }
+    }
+    LaunchedEffect(UiState.pendingOpen) { if (UiState.pendingOpen != null) playerOpen = true }
+
+    val nav = remember {
+        Nav(
+            push = { r ->
+                playerOpen = false
+                UiState.clearSelection()
+                if (stack.lastOrNull() != r) stack = stack + r
+            },
+            pop = {
+                when {
+                    UiState.selected.isNotEmpty() -> UiState.clearSelection()
+                    playerOpen -> playerOpen = false
+                    stack.size > 1 -> {
+                        holder.removeState(stack.last().toString())
+                        stack = stack.dropLast(1)
+                    }
+                }
+            },
+            openPlayer = { playerOpen = true },
+        )
+    }
+    LaunchedEffect(nav) { onNav(nav) }
+    BackHandler(enabled = playerOpen || stack.size > 1 || UiState.selected.isNotEmpty()) { nav.pop() }
+
+    CompositionLocalProvider(LocalNav provides nav) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(JW.bg)) {
+            val wide = maxWidth >= 880.dp
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.weight(1f)) {
+                    if (wide) Sidebar(stack.firstOrNull() ?: Route.Home, stack.last()) { r, tab ->
+                        playerOpen = false
+                        UiState.clearSelection()
+                        if (tab != null) Settings.homeTab = tab
+                        stack = listOf(r)
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                        val route = stack.last()
+                        val cap: Dp? = if (wide && narrowRoute(route)) 820.dp else null
+                        Box(if (cap != null) Modifier.fillMaxHeight().widthIn(max = cap).fillMaxWidth() else Modifier.fillMaxSize()) {
+                            holder.SaveableStateProvider(route.toString()) { RouteContent(route) }
+                        }
+                    }
+                }
+                SelectionBar()
+                if (wide) DesktopPlayerBar(onOpen = { playerOpen = true }) else MiniPlayer(onOpen = { playerOpen = true })
+            }
+            AnimatedVisibility(visible = playerOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                NowPlayingScreen(onClose = { playerOpen = false })
+            }
+            AddToPlaylistDialog()
+            AdventureDialog()
+            CreditsDialog()
+            TagEditorDialog()
+            TastePicker()
+            ServerSetup()
+            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 104.dp else 88.dp))
+        }
+    }
+}
+
+@Composable
+private fun RouteContent(route: Route) {
+    when (route) {
+        Route.Home -> HomeScreen()
+        is Route.AlbumR -> AlbumScreen(route.key)
+        is Route.ArtistR -> ArtistScreen(route.name)
+        is Route.FolderR -> FolderScreen(route.path)
+        is Route.GenreR -> GenreScreen(route.name)
+        is Route.UserPlaylistR -> UserPlaylistScreen(route.id)
+        is Route.RemotePlaylistR -> RemotePlaylistScreen(route.id, route.name)
+        is Route.SmartR -> SmartScreen(route.kind)
+        Route.Search -> SearchScreen()
+        Route.SettingsR -> SettingsScreen()
+        is Route.SettingsPageR -> SettingsPage(route.page)
+        Route.TasteR -> TasteScreen()
+        Route.EqR -> EqScreen()
+        Route.AutoEqR -> AutoEqScreen()
+        Route.RoomTuneR -> RoomTuneScreen()
+        is Route.MixR -> MixScreen(route.id)
+        is Route.PromptR -> PromptScreen(route.text)
+        Route.VoiceR -> VoiceScreen()
+        Route.DevicesR -> DevicesScreen()
+        Route.StatsR -> StatsScreen()
+        Route.ImportR -> ImportScreen()
+        is Route.PodcastR -> PodcastScreen(route.feed)
+        Route.PodcastSearchR -> PodcastSearchScreen()
+    }
+}
+
+@Composable
+private fun DesktopMessage(modifier: Modifier) {
+    val m = DesktopUi.message ?: return
+    LaunchedEffect(m) { delay(3500); if (DesktopUi.message == m) DesktopUi.message = null }
+    Snackbar(modifier.padding(horizontal = 16.dp).widthIn(max = 640.dp), containerColor = JW.surface2, contentColor = JW.text) { Text(m) }
+}
+
+// ------------------------------------------------------------------ sidebar (wide windows)
+
+private class SideItem(val label: String, val icon: ImageVector, val route: Route, val tab: Int? = null)
+
+private val sideTop = listOf(
+    SideItem("Home", Icons.Rounded.Home, Route.Home, 0),
+    SideItem("Search", Icons.Rounded.Search, Route.Search),
+)
+private val sideLibrary = listOf(
+    SideItem("Songs", Icons.Rounded.MusicNote, Route.Home, 1),
+    SideItem("Albums", Icons.Rounded.Album, Route.Home, 2),
+    SideItem("Artists", Icons.Rounded.Person, Route.Home, 3),
+    SideItem("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay, Route.Home, 4),
+    SideItem("Genres", Icons.Rounded.Category, Route.Home, 7),
+)
+private val sideMore = listOf(
+    SideItem("Stats", Icons.Rounded.BarChart, Route.StatsR),
+    SideItem("Import", Icons.Rounded.FileDownload, Route.ImportR),
+    SideItem("Settings", Icons.Rounded.Settings, Route.SettingsR),
+)
+
+@Composable
+private fun Sidebar(root: Route, current: Route, go: (Route, Int?) -> Unit) {
+    Column(
+        Modifier.width(232.dp).fillMaxHeight().background(JW.surface).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 14.dp),
+    ) {
+        Row(Modifier.padding(start = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Jellywave", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = JW.text)
+        }
+        // The DJ, front and centre, like on the phone's For You page.
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(14.dp))
+                .background(Brush.horizontalGradient(listOf(JW.accent, lerp(JW.accent, Color(0xFF7B2CBF), 0.6f))))
+                .clickable(enabled = !Dj.working) { if (Dj.active) PlayerUi.djSwitch() else PlayerUi.startDj() }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(if (Dj.active) "Switch it up" else "DJ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(if (Dj.working) Dj.workingLabel else if (Dj.active) "Change the vibe" else "Music picked for you", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        sideTop.forEach { SideRow(it, selected(it, root, current), go) }
+        SideHeader("Your library")
+        sideLibrary.forEach { SideRow(it, selected(it, root, current), go) }
+        SideHeader("More")
+        sideMore.forEach { SideRow(it, selected(it, root, current), go) }
+        Spacer(Modifier.weight(1f, fill = false))
+        if (Server.signedIn) {
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                ServerLogo(Server.kind, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("${Settings.userName} on ${Server.label}", color = JW.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+private fun selected(item: SideItem, root: Route, current: Route): Boolean = when {
+    item.route == Route.Home -> root == Route.Home && current == Route.Home && Settings.homeTab == item.tab
+    else -> root == item.route
+}
+
+@Composable
+private fun SideHeader(text: String) {
+    Text(text.uppercase(), color = JW.faint, fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun SideRow(item: SideItem, on: Boolean, go: (Route, Int?) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (on) JW.accent.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable { go(item.route, item.tab) }.padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(item.icon, null, tint = if (on) JW.accent else JW.dim, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(item.label, color = if (on) JW.text else JW.text.copy(alpha = 0.85f), fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium)
+    }
+}
+
+// ------------------------------------------------------------------ the player bar (wide windows)
+
+/**
+ * A wide window's player bar: the song (opens the full player), the controls with the seek bar in the middle, and
+ * lyrics, queue, Automix, EQ and volume on the right. Tinted with the cover's color like the phone's mini player.
+ */
+@Composable
+private fun DesktopPlayerBar(onOpen: () -> Unit) {
+    val t = PlayerUi.current ?: return
+    val nav = LocalNav.current
+    val tint = rememberArtColor(t.art ?: com.andy.jellywave.ArtLookup.urlFor(t))
+    var pos by remember { mutableLongStateOf(0L) }
+    var dur by remember { mutableLongStateOf(0L) }
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(t.key) {
+        while (true) {
+            pos = PlayerUi.position()
+            dur = PlayerUi.duration()
+            delay(250)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().height(92.dp).background(JW.surface)
+            .background(Brush.horizontalGradient(listOf(lerp(JW.surface, tint, 0.34f), lerp(JW.surface, tint, 0.08f), JW.surface)))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The song.
+        Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(t.art, Modifier.size(60.dp), corner = 8.dp, size = 200, track = t)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) })
+            }
+            Spacer(Modifier.width(6.dp))
+            val disliked = YourTaste.isDisliked(t)
+            IconButton(onClick = {
+                if (disliked) { YourTaste.allow(t); Library.toast("It can come up again") }
+                else { YourTaste.dislike(t); Library.toast("Got it: it won't come up in the DJ, mixes or radio"); PlayerUi.next() }
+            }) { Icon(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", tint = if (disliked) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
+            val fav = Library.isFavorite(t)
+            IconButton(onClick = { Library.toggleFavorite(t) }) {
+                Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.dim, modifier = Modifier.size(22.dp))
+            }
+        }
+        // The controls and the seek bar.
+        Column(Modifier.weight(1.25f).widthIn(max = 640.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconButton(onClick = PlayerUi::toggleShuffle) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
+                IconButton(onClick = PlayerUi::previous) { Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(28.dp)) }
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape).background(JW.text).clickable(onClick = PlayerUi::toggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = JW.bg, modifier = Modifier.size(26.dp))
+                }
+                IconButton(onClick = PlayerUi::next) { Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(28.dp)) }
+                val radioOn = Settings.radioMode != "off"
+                IconButton(onClick = PlayerUi::cycleRepeat) {
+                    Icon(
+                        if (radioOn) Icons.Rounded.AllInclusive else if (PlayerUi.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        "Repeat", tint = if (radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF) JW.accent else JW.dim, modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val shown = scrub?.let { (it * dur).toLong() } ?: pos
+                Text(formatTime(shown), color = JW.dim, fontSize = 11.sp, modifier = Modifier.width(44.dp))
+                Slider(
+                    value = scrub ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { scrub = it },
+                    onValueChangeFinished = { scrub?.let { PlayerUi.seekTo((it * dur).toLong()) }; scrub = null },
+                    modifier = Modifier.weight(1f).height(20.dp),
+                    colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.accent, inactiveTrackColor = JW.text.copy(alpha = 0.18f)),
+                )
+                Text("-" + formatTime((dur - shown).coerceAtLeast(0)), color = JW.dim, fontSize = 11.sp, modifier = Modifier.width(48.dp).padding(start = 6.dp))
+            }
+        }
+        // Lyrics, queue, Automix, EQ, volume.
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { Settings.lyricsOpen = true; onOpen() }) { Icon(Icons.Rounded.FormatQuote, "Lyrics", tint = JW.dim, modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = { DesktopNp.rightPane = "queue"; onOpen() }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = JW.dim, modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = {
+                Settings.beatmatch = !Settings.beatmatch
+                Library.toast(if (Settings.beatmatch) "Automix on" else "Automix off")
+            }) { Icon(Icons.Rounded.AllInclusive, "Automix", tint = if (Settings.beatmatch) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = { nav.push(Route.EqR) }) { Icon(Icons.Rounded.Equalizer, "EQ", tint = if (Eq.enabled) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
+            var vol by remember { mutableFloatStateOf(DesktopPlayback.player.userVolume) }
+            IconButton(onClick = {
+                vol = if (vol > 0f) 0f else 0.8f
+                DesktopPlayback.setUserVolume(vol)
+            }) { Icon(if (vol <= 0f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, "Volume", tint = JW.dim, modifier = Modifier.size(20.dp)) }
+            Slider(
+                value = vol,
+                onValueChange = { vol = it; DesktopPlayback.setUserVolume(it) },
+                modifier = Modifier.width(110.dp).height(20.dp),
+                colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.text.copy(alpha = 0.8f), inactiveTrackColor = JW.text.copy(alpha = 0.18f)),
+            )
+        }
+    }
+}
+
+/** What the full player shows beside the cover in a wide window: the lyrics or what's up next. */
+object DesktopNp {
+    var rightPane by mutableStateOf("lyrics")
+}

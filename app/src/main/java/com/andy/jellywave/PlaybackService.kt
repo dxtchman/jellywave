@@ -562,53 +562,28 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private val stylePicker = AutomixCore.StylePicker()
+
+    /**
+     * How to move into the next song (shared with the other apps: [AutomixCore.plan]). With Automix on every change
+     * blends: beat-matched when the tempos allow, otherwise a blend fitted to the songs, same album or not.
+     */
     private fun makePlan(instance: String, cur: MediaItem, next: MediaItem, dur: Long): Plan? {
         // No blend into a song the DJ talks before: the talk-over is the transition there.
         if (djWantsTalk(next.mediaId)) return null
-        val a = Analysis.get(cur.mediaId)
-        val b = Analysis.get(next.mediaId)
-        // Automix: line up the beats, match the tempo, blend over 16 beats. In DJ sets and in everything else you
-        // play (not inside one album unless crossfading albums is on: albums and live sets are made seamless; never
-        // audiobooks or podcasts).
         val ct = Library.get(cur.mediaId)
         val nt = Library.get(next.mediaId)
         val spoken = listOf(ct, nt).any { it != null && (Library.isAudiobook(it) || it.source == Source.PODCAST) }
         val sameAlbum = ct != null && nt != null && ct.albumKey == nt.albumKey
-        val automix = Settings.beatmatch && !spoken && (Dj.active || !sameAlbum || Settings.crossfadeSameAlbum)
-        if (automix && a != null && b != null && a.period > 200f && b.period > 200f) {
-            var ratio = b.period / a.period
-            while (ratio > 1.45f) ratio /= 2f
-            while (ratio < 0.69f) ratio *= 2f
-            val stretch = 1f + Settings.automixStretch.coerceIn(2, 16) / 100f
-            if (ratio in (1f / stretch)..stretch) {
-                val fade = (Settings.automixBeats.coerceIn(4, 64) * a.period).toLong()
-                val last = dur - fade - 1500
-                if (last > 30_000) {
-                    val bar = 4 * a.period
-                    val k = kotlin.math.floor((last - a.phase) / bar).toLong()
-                    val switchAt = (a.phase + k * bar).toLong()
-                    if (switchAt > player.currentPosition + 4000) {
-                        val nextStart = (((b.phase % b.period) + b.period) % b.period).toLong()
-                        val style = Automix.pickStyle(cur.mediaId, next.mediaId, beatMatched = true)
-                        android.util.Log.i("JW-Automix", "beat-matched blend planned: ${"%.1f".format(60000 / a.period)}→${"%.1f".format(60000 / b.period)} BPM, tempo x${"%.3f".format(ratio)}, $style, ${fade} ms, at ${switchAt} of $dur")
-                        return Plan(instance, switchAt, fade, ratio, nextStart, a.period, style, automix = true)
-                    }
-                }
-            }
-        }
-        // Songs that don't beat-match still blend when Automix is on (6 seconds, in the chosen style), and in the DJ;
-        // otherwise it's the crossfade setting (off = back to back).
-        val sec = if ((Dj.active || automix) && Settings.crossfadeSec == 0) 6 else Settings.crossfadeSec
-        if (automix) android.util.Log.i("JW-Automix", "no beat match (${a?.period?.let { "%.0f".format(60000 / it) } ?: "?"}→${b?.period?.let { "%.0f".format(60000 / it) } ?: "?"} BPM): ${if (sec > 0) "$sec s blend" else "back to back"}")
-        if (sec <= 0 || dur < sec * 2000L + 5000) return null
-        if (!Settings.crossfadeSameAlbum && !Dj.active) {
-            val x = Library.get(cur.mediaId)?.albumKey
-            val y = Library.get(next.mediaId)?.albumKey
-            if (x != null && x == y) return null
-        }
-        val switchAt = dur - sec * 1000L
-        if (switchAt <= player.currentPosition + 3500) return null
-        return Plan(instance, switchAt, sec * 1000L, 1f, 0L, 0f, if (automix) Automix.pickStyle(cur.mediaId, next.mediaId, beatMatched = false) else "blend", automix = automix)
+        fun beat(k: String) = Analysis.get(k)?.let { AutomixCore.Beat(it.period, it.phase, it.energy) }
+        val o = AutomixCore.Options(
+            automix = Settings.beatmatch, beats = Settings.automixBeats, stretch = Settings.automixStretch,
+            crossfadeSec = Settings.crossfadeSec, crossfadeSameAlbum = Settings.crossfadeSameAlbum, dj = Dj.active, style = Settings.automixStyle,
+        )
+        val p = AutomixCore.plan(o, beat(cur.mediaId), beat(next.mediaId), player.currentPosition, dur, sameAlbum, spoken, stylePicker, nt?.durationMs ?: 0L)
+            ?: return null
+        android.util.Log.i("JW-Automix", "planned: ${p.style}, ${p.fadeMs} ms at ${p.switchAt} of $dur, beat-matched=${p.beatMatched}, tempo x${p.ratio}")
+        return Plan(instance, p.switchAt, p.fadeMs, p.ratio, p.nextStart, p.beatPeriod, p.style, automix = p.automix)
     }
 
     private fun startTransition(plan: Plan) {

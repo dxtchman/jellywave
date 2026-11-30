@@ -222,13 +222,13 @@ class AppState(val platform: Platform, engine: AudioEngine) {
     )
 
     fun changeQuality(kbps: Int) { quality = kbps; prefs.putInt("quality", kbps) }
-    fun changeCrossfade(s: Int) { crossfade = s; prefs.putInt("crossfade", s); player.engine.setCrossfade(s) }
+    fun changeCrossfade(s: Int) { crossfade = s; prefs.putInt("crossfade", s) }
     fun changeEq(e: EqSettings) {
         eq = e
         prefs.putBoolean("eq_on", e.enabled)
         prefs.putString("eq_bands", e.bands.joinToString(","))
         prefs.putFloat("eq_preamp", e.preamp)
-        player.engine.setEq(e)
+        player.engine.setSound(e.toSound())
     }
     fun changeVolume(v: Float) { volume = v; prefs.putFloat("volume", v); player.engine.setVolume(v) }
     fun changeOnlineLyrics(on: Boolean) { onlineLyrics = on; prefs.putBoolean("online_lyrics", on) }
@@ -252,8 +252,7 @@ class AppState(val platform: Platform, engine: AudioEngine) {
 
     init {
         engine.setVolume(volume)
-        engine.setEq(eq)
-        engine.setCrossfade(crossfade)
+        engine.setSound(eq.toSound())
         val a = active
         if (a != null) loadLibrary(a, sync = true) else loaded = true
     }

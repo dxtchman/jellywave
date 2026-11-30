@@ -84,7 +84,7 @@ class IosEngine : AudioEngine {
         nowPlaying()
     }
 
-    override fun setNext(item: EngineItem?) {
+    override fun setNext(item: EngineItem?, plan: com.andy.jellywave.AutomixCore.Plan?) {
         next?.let { player.removeItem(it) }
         next = null
         nextEngineItem = null
@@ -128,8 +128,7 @@ class IosEngine : AudioEngine {
     }
 
     override fun setVolume(volume: Float) { player.volume = volume.coerceIn(0f, 1f) }
-    override fun setEq(eq: EqSettings) {}
-    override fun setCrossfade(seconds: Int) {}
+    override fun setSound(sound: com.andy.jellywave.SoundSettings) {}
 
     /** The lock screen and Control Center: what's playing, and how far in. */
     private fun nowPlaying() {

@@ -33,6 +33,9 @@ data class EqSettings(
     }
 }
 
+/** The shared sound chain's settings for this simple 10-band EQ. */
+fun EqSettings.toSound() = com.andy.jellywave.SoundSettings(eqOn = enabled, bands = bands.toFloatArray(), preamp = preamp)
+
 /**
  * The equalizer itself, for players that hand over raw audio (desktop): RBJ peaking filters per band, a gain
  * (preamp + volume leveling + volume) and a soft limiter so boosts don't clip. Works on interleaved float samples.

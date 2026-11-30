@@ -364,9 +364,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             // while the lyrics fade in and out.
                             val pulse = Settings.vizPulse
                             val side = minOf(maxWidth * 0.88f, maxHeight) - (if (pulse) 28.dp else 0.dp)
-                            if (pulse) ArtVizBorder(side, vizColor, Modifier.size(side + 28.dp))
-                            Art(
-                                t.art,
+                            // The song as a spinning disc (the cover printed on it), with the beat ring round it when the visualizer is on.
+                            if (pulse) DiscVizRing(side, vizColor, Modifier.size(side + 28.dp))
+                            SpinningDisc(
+                                t,
+                                PlayerUi.isPlaying,
                                 Modifier.size(side)
                                     .pointerInput("viz") {
                                         detectTapGestures(onLongPress = {
@@ -383,9 +385,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                             onHorizontalDrag = { _, a -> drag += a },
                                         )
                                     },
-                                corner = 18.dp,
-                                size = 1000,
-                                track = t,
+                                speed = PlayerUi.speed,
                             )
                         }
                     }

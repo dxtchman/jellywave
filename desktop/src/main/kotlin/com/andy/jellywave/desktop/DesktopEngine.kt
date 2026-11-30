@@ -1,347 +1,768 @@
 package com.andy.jellywave.desktop
 
+import com.andy.jellywave.AutomixCore
+import com.andy.jellywave.Resampler
+import com.andy.jellywave.SoundChain
+import com.andy.jellywave.SoundSettings
+import com.andy.jellywave.Spectrum
+import com.andy.jellywave.TimeStretch
 import com.andy.jellywave.core.AudioEngine
+import com.andy.jellywave.core.BlendState
 import com.andy.jellywave.core.EngineItem
-import com.andy.jellywave.core.EqDsp
-import com.andy.jellywave.core.EqSettings
+import com.andy.jellywave.core.OutputDevice
+import com.andy.jellywave.core.OutputMode
+import com.andy.jellywave.desktop.audio.AudioOut
+import com.andy.jellywave.desktop.audio.Decoder
+import com.andy.jellywave.desktop.audio.Outputs
+import com.andy.jellywave.desktop.audio.SourceFormat
 import org.bytedeco.ffmpeg.global.avutil
-import org.bytedeco.javacv.FFmpegFrameGrabber
-import org.bytedeco.javacv.FrameGrabber
-import java.nio.FloatBuffer
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
-import javax.sound.sampled.AudioFormat
-import javax.sound.sampled.AudioSystem
-import javax.sound.sampled.SourceDataLine
-import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
-private const val RATE = 48_000
-private const val CH = 2
-
-/**
- * One song being decoded by FFmpeg on its own thread into 48 kHz stereo floats, a few seconds ahead of where
- * it's being played. FFmpeg reads the server's stream itself (and reconnects if the network drops).
- */
-private class Decoder(val item: EngineItem, startMs: Long) {
-    private val chunks = ConcurrentLinkedQueue<FloatArray>()
-    private val queued = AtomicLong(0)
-    private val generation = AtomicInteger(0)
-    /** A stream that already starts at [startMs] isn't seeked. */
-    @Volatile private var seekTo = if (startMs > 0 && item.offsetMs == 0L) startMs else -1L
-    @Volatile private var stopped = false
-    @Volatile var eof = false
-        private set
-    @Volatile var error: String? = null
-        private set
-    @Volatile var durationMs = item.durationMs
-        private set
-    @Volatile var opened = false
-        private set
-
-    /** Frames handed to the mixer so far (the song's position, before the sound card's delay). */
-    val framesRead = AtomicLong(startMs * RATE / 1000)
-    private var leftover: FloatArray? = null
-    private var leftoverPos = 0
-    val gain: Float = item.gainDb?.let { 10f.pow(it / 20f) } ?: 1f
-
-    private val thread = Thread({ run() }, "jw-decode").apply { isDaemon = true; start() }
-
-    private fun run() {
-        var g: FFmpegFrameGrabber? = null
-        try {
-            g = FFmpegFrameGrabber(item.url).apply {
-                sampleMode = FrameGrabber.SampleMode.FLOAT
-                sampleRate = RATE
-                audioChannels = CH
-                setOption("reconnect", "1")
-                setOption("reconnect_streamed", "1")
-                setOption("reconnect_on_network_error", "1")
-                setOption("reconnect_delay_max", "10")
-                setOption("rw_timeout", "20000000")
-                setOption("user_agent", "Jellywave/0.2")
-            }
-            g.start()
-            opened = true
-            if (g.lengthInTime > 0 && item.offsetMs == 0L) durationMs = g.lengthInTime / 1000
-            while (!stopped) {
-                val s = seekTo
-                if (s >= 0) {
-                    seekTo = -1
-                    runCatching { g.timestamp = s * 1000 }
-                }
-                if (queued.get() > RATE * CH * 6L) { // six seconds ahead is plenty
-                    Thread.sleep(10)
-                    continue
-                }
-                val gen = generation.get()
-                val f = g.grabSamples() ?: break
-                val samples = f.samples ?: continue
-                val chunk = interleave(samples) ?: continue
-                if (gen != generation.get()) continue // a seek happened while this was decoded
-                chunks.add(chunk)
-                queued.addAndGet(chunk.size.toLong())
-            }
-            if (!stopped) eof = true
-        } catch (e: Throwable) {
-            if (!stopped) {
-                error = e.message ?: e.toString()
-                eof = true
-            }
-        } finally {
-            runCatching { g?.stop() }
-            runCatching { g?.release() }
+/** A first-in first-out buffer of interleaved stereo frames. */
+private class Fifo(private val ch: Int = 2) {
+    private var buf = FloatArray(ch * 8192)
+    private var start = 0
+    private var end = 0
+    val available: Int get() = end - start
+    fun push(src: FloatArray, n: Int, from: Int = 0) {
+        if (start > 0 && end + n > buf.size / ch) {
+            buf.copyInto(buf, 0, start * ch, end * ch)
+            end -= start
+            start = 0
         }
+        if ((end + n) * ch > buf.size) buf = buf.copyOf(max((end + n) * ch, buf.size * 2))
+        src.copyInto(buf, end * ch, from * ch, (from + n) * ch)
+        end += n
     }
-
-    private fun interleave(samples: Array<java.nio.Buffer>): FloatArray? {
-        if (samples.size == 1) {
-            val fb = samples[0] as? FloatBuffer ?: return null
-            val n = fb.limit()
-            return FloatArray(n).also { fb.get(0, it, 0, n) }
-        }
-        // Planar: one buffer per channel.
-        val bufs = samples.take(CH).map { it as? FloatBuffer ?: return null }
-        val frames = bufs.minOf { it.limit() }
-        val out = FloatArray(frames * CH)
-        for (c in 0 until CH) {
-            val b = bufs.getOrElse(c) { bufs[0] }
-            for (i in 0 until frames) out[i * CH + c] = b.get(i)
-        }
-        return out
-    }
-
-    /** Copies up to [len] samples into [dst]. Returns how many, 0 when it's still loading, -1 when it's done. */
-    fun read(dst: FloatArray, len: Int): Int {
-        var n = 0
-        while (n < len) {
-            var cur = leftover
-            if (cur == null || leftoverPos >= cur.size) {
-                cur = chunks.poll() ?: break
-                queued.addAndGet(-cur.size.toLong())
-                leftover = cur
-                leftoverPos = 0
-            }
-            val take = minOf(len - n, cur.size - leftoverPos)
-            System.arraycopy(cur, leftoverPos, dst, n, take)
-            leftoverPos += take
-            n += take
-        }
-        if (n == 0 && eof && chunks.isEmpty()) return -1
-        framesRead.addAndGet((n / CH).toLong())
+    fun pull(dst: FloatArray, max: Int, at: Int): Int {
+        val n = min(max, available)
+        buf.copyInto(dst, at * ch, start * ch, (start + n) * ch)
+        start += n
+        if (start == end) { start = 0; end = 0 }
         return n
     }
-
-    fun seek(ms: Long) {
-        generation.incrementAndGet()
-        chunks.clear()
-        queued.set(0)
-        leftover = null
-        framesRead.set(ms * RATE / 1000)
-        eof = false
-        seekTo = ms
-    }
-
-    val positionMs: Long get() = framesRead.get() * 1000 / RATE
-    val remainingMs: Long get() = if (durationMs > 0) durationMs - positionMs else Long.MAX_VALUE
-
-    fun close() {
-        stopped = true
-        chunks.clear()
-        queued.set(0)
-    }
+    fun clear() { start = 0; end = 0 }
 }
 
 /**
- * The desktop player: FFmpeg decodes, this mixes and sends the sound to the system's audio output (Java Sound:
- * WASAPI/DirectSound on Windows, Core Audio on macOS, ALSA/PulseAudio/PipeWire on Linux). The next song starts
- * decoding before the current one ends, so albums play without gaps, or fade into each other with crossfade.
+ * The desktop player (Windows, macOS, Linux). FFmpeg decodes each song at its own sample rate into floats; the
+ * shared sound chain (the same EQ, guard, limiter, width and crossfeed as on the phone) shapes it; the tempo
+ * stretcher and the high-quality resampler run only when they're needed; and the result goes to the sound card at
+ * the song's own rate where the device allows (the Mac's rate is switched, WASAPI exclusive on Windows, the
+ * hardware device on Linux). Untouched samples reach the card bit for bit.
+ *
+ * Two lanes: the song playing, and the next one during an Automix blend, both sample-locked, so beat-matched
+ * blends stay on the beat. Songs that follow on are joined in the same lane, gapless.
  */
 class DesktopEngine : AudioEngine {
     override val supportsEq = true
     override val supportsCrossfade = true
+    override val supportsTempo = true
+    override val supportsOutputs = true
 
     private val lock = Object()
     private var listener: AudioEngine.Listener? = null
-    private var current: Decoder? = null
-    private var nextItem: EngineItem? = null
-    private var next: Decoder? = null
-    @Volatile private var paused = true
     @Volatile private var running = true
-    @Volatile private var crossfadeSec = 0
-    @Volatile private var eq = EqSettings()
+    @Volatile private var paused = true
+    @Volatile private var sound = SoundSettings()
+    @Volatile private var soundVersion = 0
     @Volatile private var volume = 1f
-    @Volatile private var dspDirty = true
-    private var line: SourceDataLine? = null
-    private val dsp = EqDsp(CH, RATE)
+    @Volatile private var speed = 1f
+    @Volatile private var pitch = 1f
+    @Volatile private var duckTarget = 1f
+    @Volatile private var mode = OutputMode()
+    @Volatile private var reopen = false
+
+    // Guarded by lock.
+    private var cur: Lane? = null
+    private var incoming: Lane? = null
+    private var blend: Blend? = null
+    private var nextItem: EngineItem? = null
+    private var nextPlan: AutomixCore.Plan? = null
+    private var nextDec: Decoder? = null
+    private var voice: Voice? = null
+    private var out: AudioOut? = null
+    /** Frames written to [out] since it opened. */
+    private var written = 0L
+
+    /** Where each written block is in which song, to know what the speakers are playing now. */
+    private class Mark(val frame: Long, val key: String, val songMs: Double, val tempo: Double, val durationMs: Long)
+    private val marks = ArrayDeque<Mark>()
+    /** Things to tell the app once the speakers get to them (a new song starting, the end). */
+    private val events = ArrayDeque<Pair<Long, () -> Unit>>()
+    @Volatile private var audibleKey = ""
+    @Volatile private var audiblePos = 0.0
+    @Volatile private var audibleDur = 0L
+    @Volatile private var blendView: BlendState? = null
+    @Volatile private var info = ""
+    private val spectrum = Spectrum()
+    private var duckNow = 1f
+    private var volNow = 1f
+
+    private val block = 512
+    private val mixA = FloatArray(block * 2)
+    private val mixB = FloatArray(block * 2)
+    private val mixV = FloatArray(block * 2)
+
+    private class Blend(val plan: AutomixCore.Plan, val startFrame: Long, val frames: Long, val fromKey: String, val toKey: String) {
+        val mix = AutomixCore.Mix()
+    }
 
     init {
-        Thread({ mix() }, "jw-mixer").apply { isDaemon = true; priority = Thread.MAX_PRIORITY; start() }
+        Thread({ mixLoop() }, "jw-mixer").apply { isDaemon = true; priority = Thread.MAX_PRIORITY; start() }
         // Loading FFmpeg's libraries takes a moment: do it now rather than on the first song.
         Thread({ runCatching { avutil.av_log_set_level(avutil.AV_LOG_ERROR) } }, "jw-ffmpeg-load").apply { isDaemon = true; start() }
     }
+
+    // ------------------------------------------------------------------ one song's path to the mixer
+
+    private inner class Lane(var dec: Decoder) {
+        val chain = SoundChain()
+        private var stretch: TimeStretch? = null
+        private var resampler: Resampler? = null
+        private val fifo = Fifo()
+        private var rate = 0
+        private var outRate = 0
+        private var seen = -1
+        private var drained = false
+        var tempo = 1.0
+        /** Automix: the tempo the song started at, easing back to normal over a few seconds. */
+        private var easeFrom = 1.0
+        private var easeLeft = 0
+        private var easeTotal = 0
+        private var inBuf = FloatArray(4096 * 4)
+        private var proc = FloatArray(4096 * 2)
+        private var tmp = FloatArray(4096 * 2)
+        var gainDb = 0f
+        /** True once anything changed the samples (EQ, leveling, stretch, resampling). */
+        var altered = false
+            private set
+
+        val key: String get() = dec.item.key
+        /** The output rate this song asked for when it started (blended-in songs keep the rate already open). */
+        var wantRate = 0
+        val ready: Boolean get() = dec.opened || dec.eof
+
+        private fun configure() {
+            seen = soundVersion
+            val g = dec.item.gainDb ?: dec.item.tagGainOffsetDb?.let { off -> dec.tagGainDb?.let { it + off } ?: min(off, 0f) } ?: 0f
+            gainDb = g
+            chain.configure(sound.copy(replayGainDb = if (sound.bitPerfect) 0f else g), dec.rate.toDouble())
+        }
+
+        /** Sets the stages up for the song's rate and the output's. */
+        private fun stages(outR: Int) {
+            // Bit-perfect leaves the speed setting out; Automix still stretches the tempo during a blend.
+            val bp = bitPerfectNow()
+            val wantTempo = tempoNow()
+            if (rate != dec.rate || outRate != outR) {
+                rate = dec.rate
+                outRate = outR
+            }
+            if (abs(wantTempo - 1.0) > 1e-6 && stretch == null) stretch = TimeStretch(2, rate)
+            stretch?.tempo = wantTempo
+            tempo = wantTempo
+            val p = if (bp) 1.0 else pitch.toDouble()
+            val inR = rate * p
+            if (abs(inR - outR) > 1e-6) {
+                val r = resampler ?: Resampler(2).also { resampler = it }
+                r.setRates(inR, outR.toDouble())
+            } else resampler?.let { r ->
+                // No longer needed (back at the song's own rate): let what it holds out, then go straight through.
+                r.drain()
+                while (true) {
+                    val k = r.pull(tmp, tmp.size / 2, 0)
+                    if (k <= 0) break
+                    fifo.push(tmp, k)
+                }
+                resampler = null
+            }
+        }
+
+        private fun tempoNow(): Double {
+            val user = if (bitPerfectNow()) 1.0 else (speed / pitch).toDouble()
+            if (easeLeft > 0) {
+                val t = 1.0 - easeLeft.toDouble() / easeTotal
+                return (easeFrom + (1.0 - easeFrom) * t) * user
+            }
+            return automixTempo * user
+        }
+
+        /** Automix stretch for this song (1 = none). */
+        var automixTempo = 1.0
+
+        fun easeBack(frames: Int) {
+            easeFrom = automixTempo
+            automixTempo = 1.0
+            easeTotal = frames
+            easeLeft = frames
+        }
+
+        private fun pullOut(dst: FloatArray, at: Int, max: Int): Int {
+            var n = fifo.pull(dst, max, at)
+            if (n < max) {
+                val r = resampler
+                val s = stretch
+                n += when {
+                    r != null -> r.pull(dst, max - n, at + n)
+                    s != null -> s.pull(dst, max - n, at + n)
+                    else -> 0
+                }
+            }
+            return n
+        }
+
+        private fun feed(src: FloatArray, n: Int) {
+            val s = stretch
+            val r = resampler
+            if (s != null) {
+                s.push(src, n)
+                if (r != null) {
+                    while (true) {
+                        val k = s.pull(tmp, tmp.size / 2, 0)
+                        if (k <= 0) break
+                        r.push(tmp, k)
+                    }
+                }
+            } else if (r != null) r.push(src, n) else fifo.push(src, n)
+        }
+
+        private fun drainStages() {
+            val s = stretch
+            val r = resampler
+            s?.drain()
+            if (s != null && r != null) {
+                while (true) {
+                    val k = s.pull(tmp, tmp.size / 2, 0)
+                    if (k <= 0) break
+                    r.push(tmp, k)
+                }
+            }
+            r?.drain()
+        }
+
+        /** The stretch is no longer needed at a song boundary: let what it holds out and go straight through again. */
+        private fun dropStretchIfIdle() {
+            val s = stretch ?: return
+            if (abs(tempoNow() - 1.0) > 1e-6 || easeLeft > 0) return
+            s.drain()
+            val r = resampler
+            while (true) {
+                val k = s.pull(tmp, tmp.size / 2, 0)
+                if (k <= 0) break
+                if (r != null) r.push(tmp, k) else fifo.push(tmp, k)
+            }
+            stretch = null
+        }
+
+        /** Swaps in the next song's decoder, keeping the filters' and stages' state: a seamless join. */
+        fun follow(next: Decoder) {
+            dec.close()
+            dec = next
+            seen = -1
+            drained = false
+            dropStretchIfIdle()
+        }
+
+        fun reset() {
+            fifo.clear()
+            stretch?.reset()
+            resampler?.reset()
+            chain.flush()
+            drained = false
+            easeLeft = 0
+        }
+
+        /**
+         * Renders up to [frames] frames at [outR] into [dst]. Returns frames made (0 while loading), or -1 when the
+         * song is over. [onEnd] is asked for the next song's decoder when the decoder runs out (null = none).
+         */
+        fun render(dst: FloatArray, frames: Int, outR: Int, onEnd: (rate: Int, channels: Int) -> Decoder?): Int {
+            if (!dec.opened) return if (dec.eof) -1 else 0
+            stages(outR)
+            altered = stretch != null || resampler != null
+            var made = 0
+            while (made < frames) {
+                val got = pullOut(dst, made, frames - made)
+                if (got > 0) {
+                    made += got
+                    if (easeLeft > 0) { easeLeft = max(0, easeLeft - got); stretch?.tempo = tempoNow(); tempo = tempoNow() }
+                    continue
+                }
+                if (drained) break
+                if (seen != soundVersion) configure()
+                val n = dec.read(inBuf, 4096)
+                if (n == 0) break
+                if (n < 0) {
+                    val next = onEnd(dec.rate, dec.channels)
+                    if (next != null) {
+                        follow(next)
+                        continue
+                    }
+                    drainStages()
+                    drained = true
+                    continue
+                }
+                chain.process(inBuf, dec.channels, n, proc)
+                if (chain.altered) altered = true
+                feed(proc, n)
+            }
+            if (made == 0 && drained) return -1
+            return made
+        }
+
+        /** The song position of the last frame made, in ms. */
+        fun songMs(): Double {
+            val r = rate.takeIf { it > 0 } ?: return dec.positionMs
+            var held = fifo.available.toDouble()
+            stretch?.let { held += it.latencyFrames }
+            return dec.positionMs - held * 1000.0 / r
+        }
+
+        fun close() = dec.close()
+    }
+
+    private val automixFallbackHz = 250f
+
+    private fun bitPerfectNow(): Boolean = sound.bitPerfect && (out?.mode == "exclusive" || out?.mode == "direct")
+
+    // ------------------------------------------------------------------ the app's calls
 
     override fun setListener(listener: AudioEngine.Listener) { this.listener = listener }
 
     override fun play(item: EngineItem, startMs: Long, autoPlay: Boolean) {
         synchronized(lock) {
-            current?.close()
-            next?.close()
-            next = null
-            nextItem = null
-            current = Decoder(item, startMs)
+            cur?.close(); incoming?.close(); nextDec?.close()
+            incoming = null; blend = null; blendView = null; nextDec = null; nextItem = null; nextPlan = null
+            cur = Lane(Decoder(item, startMs))
+            audibleKey = item.key
+            audiblePos = startMs.toDouble()
+            audibleDur = item.durationMs
+            marks.clear(); events.clear()
+            out?.let { it.flush(); written = it.framesPlayed() }
             paused = !autoPlay
-            line?.let { it.stop(); it.flush(); if (autoPlay) it.start() }
-            dsp.reset()
+            if (autoPlay) out?.start() else out?.stop()
+            lock.notifyAll()
         }
     }
 
-    override fun setNext(item: EngineItem?) {
+    override fun setNext(item: EngineItem?, plan: AutomixCore.Plan?) {
         synchronized(lock) {
-            if (next?.item?.key == item?.key && next?.item?.url == item?.url) return
-            next?.close()
-            next = null
+            val same = nextItem?.key == item?.key && nextItem?.url == item?.url
+            if (same) {
+                if (plan?.nextStart != nextPlan?.nextStart) { nextDec?.close(); nextDec = null }
+                nextPlan = plan
+                return
+            }
+            nextDec?.close()
+            nextDec = null
             nextItem = item
+            nextPlan = plan
         }
     }
 
-    override fun pause() { paused = true; line?.stop() }
-    override fun resume() { if (current != null) { paused = false; line?.start() } }
+    override fun pause() {
+        paused = true
+        synchronized(lock) { if (voice == null || voice?.paused == true) out?.stop() }
+    }
+
+    override fun resume() {
+        synchronized(lock) {
+            if (cur == null) return
+            paused = false
+            out?.start()
+            lock.notifyAll()
+        }
+    }
 
     override fun seek(ms: Long) {
         synchronized(lock) {
-            val c = current ?: return
-            line?.let { val was = it.isRunning; it.stop(); it.flush(); if (was || !paused) it.start() }
-            c.seek(ms)
-            dsp.reset()
+            // Skipping or seeking in the middle of a blend ends it: the song you're on plays on its own, at its tempo.
+            if (blend != null) endBlendLocked()
+            val c = cur ?: return
+            c.dec.seek(ms)
+            c.reset()
+            c.automixTempo = 1.0
+            out?.let { it.flush(); written = it.framesPlayed() }
+            marks.clear()
+            events.clear()
+            audiblePos = ms.toDouble()
         }
     }
 
     override fun stop() {
         synchronized(lock) {
-            current?.close(); current = null
-            next?.close(); next = null
-            nextItem = null
+            cur?.close(); incoming?.close(); nextDec?.close()
+            cur = null; incoming = null; blend = null; blendView = null; nextDec = null; nextItem = null; nextPlan = null
+            voice?.done?.invoke(); voice = null
             paused = true
-            line?.let { it.stop(); it.flush() }
+            out?.let { it.stop(); it.flush(); written = it.framesPlayed() }
+            marks.clear(); events.clear()
         }
     }
 
-    override fun isPlaying() = !paused && current != null
+    override fun isPlaying() = !paused && cur != null
 
-    override fun positionMs(): Long {
-        val c = current ?: return 0
-        val l = line
-        val pending = if (l != null) (l.bufferSize - l.available()) / (CH * 2) else 0
-        return ((c.framesRead.get() - pending).coerceAtLeast(0)) * 1000 / RATE
+    override fun positionMs(): Long = audiblePos.toLong().coerceAtLeast(0)
+    override fun durationMs(): Long = audibleDur
+    override fun setVolume(volume: Float) { this.volume = volume.coerceIn(0f, 1f) }
+    override fun setSound(sound: SoundSettings) { this.sound = sound; soundVersion++ }
+    override fun setSpeed(speed: Float, pitch: Float) { this.speed = speed.coerceIn(0.5f, 2f); this.pitch = pitch.coerceIn(0.5f, 2f) }
+    override fun setDuck(level: Float) { duckTarget = level.coerceIn(0f, 1f) }
+    override fun blend(): BlendState? = blendView
+    override fun endBlend() { synchronized(lock) { if (blend != null) endBlendLocked() } }
+    override fun outputInfo(): String = info
+    override fun outputs(): List<OutputDevice> = Outputs.devices()
+    override fun setOutput(mode: OutputMode) { if (mode != this.mode) { this.mode = mode; reopen = true } }
+
+    override fun spectrum(out: FloatArray): Boolean = synchronized(spectrum) { spectrum.levels(out, System.currentTimeMillis()) }
+
+    /** The real format of the song playing, for the quality tag. */
+    fun sourceFormat(): SourceFormat? = synchronized(lock) { (incoming ?: cur)?.dec?.format }
+
+    // ------------------------------------------------------------------ the DJ's voice
+
+    private inner class Voice(val pcm: FloatArray, val rate: Int, val start: () -> Unit, val done: () -> Unit) {
+        val resampler = Resampler(2)
+        var pos = 0
+        var paused = false
+        var started = false
+        private val tmp = FloatArray(block * 2)
+
+        /** Adds the voice to [dst]; returns false when it's over. */
+        fun mixInto(dst: FloatArray, frames: Int, outR: Int): Boolean {
+            if (paused) return true
+            var made = 0
+            if (rate == outR) {
+                val n = min(frames, pcm.size / 2 - pos)
+                for (i in 0 until n * 2) dst[i] += pcm[pos * 2 + i]
+                pos += n
+                return pos * 2 < pcm.size
+            }
+            resampler.setRates(rate.toDouble(), outR.toDouble())
+            while (made < frames) {
+                val k = resampler.pull(tmp, frames - made, 0)
+                for (i in 0 until k * 2) dst[made * 2 + i] += tmp[i]
+                made += k
+                if (made >= frames) break
+                if (pos * 2 >= pcm.size) {
+                    if (k == 0) { resampler.drain(); if (resampler.available() == 0) return false }
+                    continue
+                }
+                val n = min(1024, pcm.size / 2 - pos)
+                resampler.push(pcm, n, pos)
+                pos += n
+            }
+            return true
+        }
     }
 
-    override fun durationMs(): Long = current?.durationMs ?: 0
-    override fun setVolume(volume: Float) { this.volume = volume; dspDirty = true }
-    override fun setEq(eq: EqSettings) { this.eq = eq; dspDirty = true }
-    override fun setCrossfade(seconds: Int) { crossfadeSec = seconds }
+    override fun playVoice(stereo: FloatArray, rate: Int, onStart: () -> Unit, onDone: () -> Unit) {
+        synchronized(lock) {
+            voice?.done?.invoke()
+            voice = Voice(stereo, rate, onStart, onDone)
+            if (out != null) out?.start()
+            lock.notifyAll()
+        }
+    }
+
+    override fun stopVoice() { synchronized(lock) { voice?.let { voice = null; it.done() } } }
+    override fun pauseVoice() { synchronized(lock) { voice?.paused = true } }
+    override fun resumeVoice() { synchronized(lock) { voice?.paused = false; lock.notifyAll() } }
+
+    // ------------------------------------------------------------------ the mixer
+
+    private fun desiredRate(c: Lane): Int {
+        if (c.wantRate == 0) c.wantRate = Outputs.rateFor(mode, c.dec.rate)
+        return c.wantRate
+    }
+
+    /** Opens (or reopens) the output for the song in [c]. False if no output could be opened. */
+    private fun ensureOutput(c: Lane): Boolean {
+        val want = desiredRate(c)
+        val o = out
+        if (o != null && o.rate == want && !reopen) return true
+        reopen = false
+        o?.let { it.drain(); it.close() }
+        // Everything written has been heard: tell the app about it now.
+        while (events.isNotEmpty()) runCatching { events.removeFirst().second() }
+        out = null
+        val fresh = Outputs.open(mode, want) ?: return false
+        out = fresh
+        written = 0
+        marks.clear()
+        if (!paused) fresh.start()
+        return true
+    }
+
+    private fun takeNext(startMs: Long): Decoder? {
+        val item = nextItem ?: return null
+        val d = nextDec?.takeIf { it.item.key == item.key } ?: Decoder(item, startMs)
+        nextDec = null
+        return d
+    }
+
+    private fun preload(c: Lane) {
+        val item = nextItem ?: return
+        if (nextDec != null) return
+        val plan = nextPlan
+        val lead = if (plan != null) (c.dec.durationMs - plan.switchAt).coerceAtLeast(0) + 25_000 else 30_000
+        if (c.dec.remainingMs < lead) nextDec = Decoder(item, plan?.nextStart ?: 0)
+    }
+
+    private fun startBlend(c: Lane, plan: AutomixCore.Plan, rate: Int) {
+        val item = nextItem ?: return
+        val dec = takeNext(plan.nextStart) ?: return
+        val lane = Lane(dec)
+        lane.wantRate = rate
+        lane.automixTempo = plan.ratio.toDouble()
+        // Started late (a seek past the start of the blend): blend over what's left of the song.
+        val left = (c.dec.durationMs - c.songMs()).toLong().takeIf { c.dec.durationMs > 0 } ?: plan.fadeMs
+        val frames = max(1L, minOf(plan.fadeMs, left.coerceAtLeast(800)) * rate / 1000)
+        val b = Blend(plan, written, frames, c.key, item.key)
+        if (plan.style == "echo") c.chain.fxEchoMs = if (plan.beatPeriod > 0f) plan.beatPeriod / 2f else automixFallbackHz
+        blend = b
+        incoming = lane
+        nextItem = null
+        nextPlan = null
+        val key = item.key
+        events.addLast(written to { listener?.onAdvanced(key) })
+    }
+
+    private fun endBlendLocked() {
+        val inc = incoming
+        cur?.close()
+        if (inc != null) {
+            inc.chain.resetFx()
+            cur = inc
+            inc.automixTempo = 1.0
+        }
+        incoming = null
+        blend = null
+        blendView = null
+    }
+
+    private fun finishBlend(rate: Int) {
+        val inc = incoming ?: return
+        cur?.close()
+        inc.chain.resetFx()
+        // After a beat-matched blend the new song eases back to its own tempo over eight seconds.
+        if (abs(inc.automixTempo - 1.0) > 1e-6) inc.easeBack(rate * 8)
+        cur = inc
+        incoming = null
+        blend = null
+        blendView = null
+    }
+
+    private fun mixLoop() {
+        var failedAt = 0L
+        while (running) {
+            try {
+                var frames = 0
+                var exact = true
+                var o: AudioOut? = null
+                synchronized(lock) {
+                    val c = cur
+                    val v0 = voice
+                    if ((c == null || paused) && v0 != null && !v0.paused) {
+                        // Only the voice (nothing playing, or the music paused).
+                        if (out == null) { if (Outputs.open(mode, 48_000)?.also { out = it; written = 0; marks.clear() } == null) { lock.wait(200); return@synchronized } }
+                        out?.start()
+                        val outR = out!!.rate
+                        mixA.fill(0f, 0, block * 2)
+                        val more = v0.mixInto(mixA, block, outR)
+                        if (!v0.started) { v0.started = true; events.addLast(written to v0.start) }
+                        if (!more) { voice = null; events.addLast(written + block to v0.done) }
+                        written += block
+                        frames = block
+                        exact = false
+                        o = out
+                        return@synchronized
+                    }
+                    if (c == null || paused) {
+                        if (paused && c != null) out?.stop()
+                        lock.wait(20)
+                        return@synchronized
+                    }
+                    if (!c.ready) { lock.wait(5); return@synchronized }
+                    if (reopen) c.wantRate = 0
+                    if (out == null || reopen || out?.rate != desiredRate(c)) {
+                        if (System.currentTimeMillis() - failedAt < 1500) { lock.wait(50); return@synchronized }
+                        if (!ensureOutput(c)) { failedAt = System.currentTimeMillis(); listener?.onError(c.key, "No sound output could be opened"); return@synchronized }
+                    }
+                    val outR = out!!.rate
+                    preload(c)
+                    // Automix: time to start blending into the next song?
+                    val plan = nextPlan
+                    if (plan != null && blend == null && nextItem != null && c.songMs() >= plan.switchAt) {
+                        startBlend(c, plan, outR)
+                    }
+                    mixA.fill(0f, 0, block * 2)
+                    var got = c.render(mixA, block, outR) { r, ch -> if (nextPlan == null) takeNextIfReady(r, ch) else null }
+                    var songMs = c.songMs()
+                    var key = c.key
+                    var tempo = c.tempo
+                    var dur = c.dec.durationMs
+                    val b = blend
+                    val inc = incoming
+                    if (b != null && inc != null) {
+                        // The blend: both songs, with the style's volumes and effects.
+                        val x0 = ((written - b.startFrame).toFloat() / b.frames).coerceIn(0f, 1f)
+                        val x1 = ((written + block - b.startFrame).toFloat() / b.frames).coerceIn(0f, 1f)
+                        AutomixCore.mixAt(b.plan.style, x0, b.mix)
+                        val in0 = b.mix.inVol; val out0 = b.mix.outVol
+                        AutomixCore.mixAt(b.plan.style, x1, b.mix)
+                        val in1 = b.mix.inVol; val out1 = b.mix.outVol
+                        c.chain.fxLowCut = b.mix.outLowCut
+                        c.chain.fxHighpassHz = b.mix.outHighpassHz
+                        c.chain.fxEchoSend = b.mix.outEchoSend
+                        c.chain.fxDry = b.mix.outDry
+                        inc.chain.fxLowCut = b.mix.inLowCut
+                        mixB.fill(0f, 0, block * 2)
+                        val gotIn = inc.render(mixB, block, outR) { _, _ -> null }
+                        if (got < 0) got = 0
+                        for (f in 0 until block) {
+                            val t = f.toFloat() / block
+                            val vo = out0 + (out1 - out0) * t
+                            val vi = in0 + (in1 - in0) * t
+                            mixA[f * 2] = mixA[f * 2] * vo + mixB[f * 2] * vi
+                            mixA[f * 2 + 1] = mixA[f * 2 + 1] * vo + mixB[f * 2 + 1] * vi
+                        }
+                        got = block
+                        exact = false
+                        songMs = inc.songMs(); key = inc.key; tempo = inc.tempo; dur = inc.dec.durationMs
+                        blendView = BlendState(b.fromKey, b.toKey, x1, b.plan.style, b.plan.beatMatched, b.plan.fadeMs)
+                        if (x1 >= 1f || gotIn < 0) finishBlend(outR)
+                    } else if (got < 0) {
+                        // The song is over and nothing followed in the same lane.
+                        c.dec.error?.let { err -> val k = c.key; events.addLast(written to { listener?.onError(k, err) }) }
+                        val next = takeNext(0)
+                        c.close()
+                        if (next != null) {
+                            val lane = Lane(next)
+                            cur = lane
+                            val k = next.item.key
+                            events.addLast(written to { listener?.onAdvanced(k) })
+                        } else {
+                            cur = null
+                            paused = true
+                            events.addLast(written to { listener?.onEnded() })
+                        }
+                        got = 0
+                    } else if (got == 0) {
+                        lock.wait(3)
+                    }
+                    frames = got
+                    if (frames <= 0) return@synchronized
+                    if (c.altered || (incoming?.altered == true)) exact = false
+                    // Volume (and the duck under the DJ's voice), glided so nothing clicks.
+                    val bp = bitPerfectNow()
+                    val vol = if (bp) 1f else volume.pow(2)
+                    val step = 4f / outR
+                    var any = false
+                    for (f in 0 until frames) {
+                        if (volNow != vol) { volNow = if (abs(vol - volNow) <= step) vol else volNow + if (vol > volNow) step else -step }
+                        if (duckNow != duckTarget) { duckNow = if (abs(duckTarget - duckNow) <= step) duckTarget else duckNow + if (duckTarget > duckNow) step else -step }
+                        val g = volNow * duckNow
+                        if (g != 1f) {
+                            any = true
+                            mixA[f * 2] *= g
+                            mixA[f * 2 + 1] *= g
+                        }
+                    }
+                    if (any) exact = false
+                    voice?.let { v ->
+                        mixV.fill(0f, 0, frames * 2)
+                        val more = v.mixInto(mixV, frames, outR)
+                        if (!v.started && !v.paused) { v.started = true; events.addLast(written to v.start) }
+                        for (i in 0 until frames * 2) mixA[i] += mixV[i] * volNow
+                        exact = false
+                        if (!more) { voice = null; events.addLast(written + frames to v.done) }
+                    }
+                    if (!exact) {
+                        // Two songs or a voice on top can add up past full scale: a gentle safety clip.
+                        for (i in 0 until frames * 2) {
+                            val v = mixA[i]
+                            if (v > 0.98f) mixA[i] = 0.98f + 0.02f * kotlin.math.tanh((v - 0.98f) / 0.02f)
+                            else if (v < -0.98f) mixA[i] = -0.98f - 0.02f * kotlin.math.tanh((-v - 0.98f) / 0.02f)
+                        }
+                    }
+                    written += frames
+                    marks.addLast(Mark(written, key, songMs, tempo, dur))
+                    while (marks.size > 400) marks.removeFirst()
+                    info = describe(c, out!!)
+                    o = out
+                }
+                val output = o
+                if (output == null || frames <= 0) continue
+                output.write(mixA, frames, exact)
+                synchronized(spectrum) {
+                    var i = 0
+                    while (i < frames) {
+                        spectrum.push((mixA[i * 2] + mixA[i * 2 + 1]) * 0.5f)
+                        i += 2
+                    }
+                    spectrum.sampleRate = output.rate / 2
+                    spectrum.lastPush = System.currentTimeMillis()
+                }
+                track(output)
+            } catch (e: Throwable) {
+                Thread.sleep(100)
+            }
+        }
+    }
+
+    private fun takeNextIfReady(rate: Int, channels: Int): Decoder? {
+        val item = nextItem ?: return null
+        val d = nextDec ?: return null
+        if (!d.opened || d.item.key != item.key || d.rate != rate || d.channels != channels) return null
+        nextDec = null
+        nextItem = null
+        nextPlan = null
+        events.addLast(written to { listener?.onAdvanced(item.key) })
+        return d
+    }
+
+    /** Works out what the speakers are playing now, and fires the events they've reached. */
+    private fun track(o: AudioOut) {
+        val played = o.framesPlayed()
+        val fire = ArrayList<() -> Unit>()
+        synchronized(lock) {
+            while (events.isNotEmpty() && events.first().first <= played) fire += events.removeFirst().second
+            while (marks.size > 1 && marks[1].frame <= played) marks.removeFirst()
+            val m = marks.firstOrNull { it.frame >= played } ?: marks.lastOrNull()
+            if (m != null) {
+                val behind = (m.frame - played).coerceAtLeast(0)
+                audibleKey = m.key
+                audiblePos = m.songMs - behind * 1000.0 / o.rate * m.tempo
+                audibleDur = m.durationMs
+            }
+        }
+        fire.forEach { runCatching { it() } }
+    }
+
+    private fun describe(c: Lane, o: AudioOut): String {
+        val f = c.dec.format ?: return ""
+        fun khz(r: Int) = if (r % 1000 == 0) "${r / 1000} kHz" else "${r / 100 / 10.0} kHz"
+        val src = if (f.lossless) "${f.codec} ${f.bits}-bit ${khz(f.rate)}" else "${f.codec} ${if (f.kbps > 0) "${f.kbps} kbps" else khz(f.rate)}"
+        val untouched = !c.altered && volume >= 0.999f
+        val path = when {
+            o.rate != f.rate -> "resampled to ${khz(o.rate)}"
+            untouched && o.mode != "shared" -> "bit-perfect"
+            untouched -> "untouched at ${khz(o.rate)}"
+            else -> "${khz(o.rate)} ${o.bits}-bit"
+        }
+        val m = when (o.mode) { "exclusive" -> ", exclusive"; "direct" -> ", direct to the device"; else -> "" }
+        return "$src → $path$m"
+    }
 
     fun shutdown() {
         running = false
         stop()
-        runCatching { line?.close() }
-    }
-
-    private fun openLine(): SourceDataLine {
-        val fmt = AudioFormat(RATE.toFloat(), 16, CH, true, false)
-        val l = AudioSystem.getSourceDataLine(fmt)
-        l.open(fmt, RATE * CH * 2 / 5) // 200 ms
-        return l
-    }
-
-    private fun mix() {
-        val block = 1024 * CH
-        val a = FloatArray(block)
-        val b = FloatArray(block)
-        val bytes = ByteArray(block * 2)
-        while (running) {
-            try {
-                if (line == null) line = openLine().also { if (!paused) it.start() }
-                val l = line!!
-                val cur = synchronized(lock) { current?.takeIf { !paused } }
-                if (cur == null) {
-                    Thread.sleep(10)
-                    continue
-                }
-
-                if (dspDirty) { dspDirty = false; dsp.configure(eq, 0f, volume) }
-                // Start the next song early: in time to crossfade, and well before the end for gapless playback.
-                val cf = crossfadeSec * 1000L
-                synchronized(lock) {
-                    val ni = nextItem
-                    if (next == null && ni != null && cur.remainingMs < maxOf(30_000L, cf + 15_000L)) next = Decoder(ni, 0)
-                }
-                val n = cur.read(a, block)
-                if (n < 0) {
-                    advance(cur)
-                    continue
-                }
-                if (n == 0) { Thread.sleep(5); continue }
-                val ga = cur.gain
-                for (i in 0 until n) a[i] *= ga
-
-                val nx = next
-                if (cf > 0 && nx != null && cur.durationMs > cf * 2 && cur.remainingMs <= cf) {
-                    // Crossfade: equal-power curves, the next song rising as this one falls.
-                    val got = nx.read(b, n)
-                    if (got > 0) {
-                        val gb = nx.gain
-                        val frames = n / CH
-                        for (fr in 0 until frames) {
-                            val left = (cur.remainingMs - fr * 1000L / RATE).coerceIn(0, cf)
-                            val p = 1.0 - left.toDouble() / cf
-                            val fa = cos(p * PI / 2).toFloat()
-                            val fb = sin(p * PI / 2).toFloat()
-                            for (c in 0 until CH) {
-                                val i = fr * CH + c
-                                a[i] = a[i] * fa + (if (i < got) b[i] * gb * fb else 0f)
-                            }
-                        }
-                    }
-                }
-                dsp.process(a, n)
-                for (i in 0 until n) {
-                    val s = (a[i] * 32767f).roundToInt().coerceIn(-32768, 32767)
-                    bytes[i * 2] = s.toByte()
-                    bytes[i * 2 + 1] = (s shr 8).toByte()
-                }
-                l.write(bytes, 0, n * 2)
-            } catch (e: Throwable) {
-                Thread.sleep(200)
-            }
-        }
-    }
-
-    /** The current song ran out: go straight on to the next one (no gap), or stop. */
-    private fun advance(ended: Decoder) {
-        var moved: String? = null
-        var done = false
-        synchronized(lock) {
-            if (current !== ended) return
-            ended.close()
-            val ni = nextItem
-            if (ni != null) {
-                current = next ?: Decoder(ni, 0)
-                next = null
-                nextItem = null
-                moved = ni.key
-            } else {
-                current = null
-                paused = true
-                done = true
-            }
-        }
-        ended.error?.let { listener?.onError(ended.item.key, it) }
-        moved?.let { listener?.onAdvanced(it) }
-        if (done) listener?.onEnded()
+        synchronized(lock) { runCatching { out?.close() }; out = null }
+        Outputs.shutdown()
     }
 }
