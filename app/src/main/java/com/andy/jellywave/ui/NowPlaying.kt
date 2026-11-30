@@ -128,6 +128,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
@@ -158,22 +159,77 @@ import kotlin.math.abs
 
 /** Pulls a color out of the cover art for the background, like Poweramp does. */
 @Composable
-fun rememberArtColor(art: String?): Color {
+fun rememberArtColor(art: String?): Color = rememberArtColors(art).first
+
+/**
+ * Two colors from the cover: its vivid one (what the background is tinted with) and a second, clearly different
+ * one when it has one (otherwise the first again). Worked out once per cover and remembered.
+ */
+@Composable
+fun rememberArtColors(art: String?): Pair<Color, Color> {
     val ctx = LocalContext.current
-    var color by remember { mutableStateOf(JW.accent.copy(alpha = 0.5f)) }
+    val fallback = JW.accent.copy(alpha = 0.5f)
+    var colors by remember { mutableStateOf(art?.let { a -> artColorCache[a]?.let { Color(it.first) to Color(it.second) } } ?: (fallback to fallback)) }
     LaunchedEffect(art, Settings.dynamicColors) {
         if (art == null || !Settings.dynamicColors) {
-            color = JW.accent.copy(alpha = 0.5f)
+            colors = fallback to fallback
             return@LaunchedEffect
         }
+        artColorCache[art]?.let { colors = Color(it.first) to Color(it.second); return@LaunchedEffect }
         val model = Library.artModel(art, 200) ?: return@LaunchedEffect
         val req = ImageRequest.Builder(ctx).data(model).allowHardware(false).size(160).build()
         val bmp = (ctx.imageLoader.execute(req).drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
         val p = withContext(Dispatchers.Default) { androidx.palette.graphics.Palette.from(bmp).generate() }
         val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.dominantSwatch ?: p.mutedSwatch ?: return@LaunchedEffect
-        color = Color(sw.rgb)
+        val first = Color(sw.rgb)
+        val second = secondColor(first, listOfNotNull(p.lightVibrantSwatch, p.darkVibrantSwatch, p.mutedSwatch, p.lightMutedSwatch, p.dominantSwatch).map { Color(it.rgb) })
+        synchronized(artColorCache) { if (artColorCache.size > 200) artColorCache.clear(); artColorCache[art] = first.toArgb() to second.toArgb() }
+        colors = first to second
     }
-    return animateColorAsState(color, tween(600), label = "artColor").value
+    val a = animateColorAsState(colors.first, tween(600), label = "artColor").value
+    val b = animateColorAsState(colors.second, tween(600), label = "artColor2").value
+    return a to b
+}
+
+private val artColorCache = HashMap<String, Pair<Int, Int>>()
+
+/** Hue (0–360) and saturation (0–1) of a color. */
+private fun hueSat(c: Color): Pair<Float, Float> {
+    val max = maxOf(c.red, c.green, c.blue)
+    val min = minOf(c.red, c.green, c.blue)
+    val d = max - min
+    if (d <= 0f) return 0f to 0f
+    val h = when (max) {
+        c.red -> 60f * (((c.green - c.blue) / d) % 6f)
+        c.green -> 60f * ((c.blue - c.red) / d + 2f)
+        else -> 60f * ((c.red - c.green) / d + 4f)
+    }
+    return ((h + 360f) % 360f) to (if (max == 0f) 0f else d / max)
+}
+
+/** How far apart two colors are round the color wheel, in degrees. */
+private fun hueGap(a: Color, b: Color): Float {
+    val d = abs(hueSat(a).first - hueSat(b).first) % 360f
+    return if (d > 180f) 360f - d else d
+}
+
+/** Of a cover's colors, a second one to go with [first]: a clearly different hue that isn't grey, if it has one. */
+private fun secondColor(first: Color, others: List<Color>): Color =
+    others.firstOrNull { hueGap(it, first) >= 35f && hueSat(it).second > 0.25f } ?: first
+
+/**
+ * The waveform's two colors from the cover's: lifted when dark so they show on the dark player (like the cover's
+ * border and the play button), and apart enough to read as a sweep from one to the other.
+ */
+internal fun waveColors(c: Pair<Color, Color>): Pair<Color, Color> {
+    fun lift(x: Color): Color {
+        val o = x.copy(alpha = 1f)
+        return if (o.luminance() < 0.25f) lerp(o, Color.White, 0.45f) else o
+    }
+    val a = lift(c.first)
+    var b = lift(c.second)
+    if (hueGap(a, b) < 20f && abs(a.luminance() - b.luminance()) < 0.12f) b = lerp(a, Color.White, 0.4f)
+    return a to b
 }
 
 /**
@@ -634,6 +690,9 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
     val report by rememberUpdatedState(onScrub)
     LaunchedEffect(scrub) { report(scrub) }
     val played = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    // The song's own colors (from its cover, like the background and the visualizer), sweeping along the waveform.
+    val song = PlayerUi.current
+    val colors = waveColors(rememberArtColors(song?.let { it.art ?: com.andy.jellywave.ArtLookup.urlFor(it) }))
     val onChange: (Float) -> Unit = { dragging = true; value = it }
     val onDone: () -> Unit = {
         val ms = (value * dur).toLong()
@@ -643,15 +702,15 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
     }
     Column {
         if (wave != null) {
-            WaveBar(wave, shown, if (dragging) played else null, onChange, onDone, from, morph, Settings.visualizer)
+            WaveBar(wave, shown, if (dragging) played else null, onChange, onDone, from, morph, Settings.visualizer, colors)
         } else {
             Slider(
                 value = shown,
                 onValueChange = onChange,
                 onValueChangeFinished = onDone,
                 colors = SliderDefaults.colors(
-                    thumbColor = if (dragging) JW.accent else JW.text,
-                    activeTrackColor = if (dragging) JW.accent else JW.text,
+                    thumbColor = if (dragging) colors.first else JW.text,
+                    activeTrackColor = if (dragging) colors.first else JW.text,
                     inactiveTrackColor = JW.text.copy(alpha = 0.2f),
                 ),
             )
@@ -659,10 +718,10 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Text(
                 formatTime(shownMs), fontSize = 12.sp, modifier = Modifier.weight(1f),
-                color = if (dragging) JW.accent else JW.dim, fontWeight = if (dragging) FontWeight.Bold else null,
+                color = if (dragging) colors.first else JW.dim, fontWeight = if (dragging) FontWeight.Bold else null,
             )
             if (blendLabel != null && morph < 1f) {
-                Text(blendLabel, fontSize = 11.sp, color = JW.accent.copy(alpha = (1f - morph * morph).coerceIn(0.3f, 1f)), fontWeight = FontWeight.SemiBold,
+                Text(blendLabel, fontSize = 11.sp, color = colors.first.copy(alpha = (1f - morph * morph).coerceIn(0.3f, 1f)), fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 8.dp))
             }
             Text("-" + formatTime((dur - shownMs).coerceAtLeast(0)), fontSize = 12.sp, color = JW.dim)
@@ -671,8 +730,8 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
 }
 
 /**
- * The seek bar drawn as the song's waveform. Tap or drag anywhere on it. Played bars are in the accent color (a soft
- * gradient), what's still to come is grey. While playing, the bars ripple gently and the ones around the playhead
+ * The seek bar drawn as the song's waveform. Tap or drag anywhere on it. Played bars sweep from the song's first
+ * color to its second (from its cover: [colors]) along the bar, what's still to come is grey. While playing, the bars ripple gently and the ones around the playhead
  * pulse with the music (bass in the middle, highs toward the edges) with a soft glow. During a blend, the old song's
  * waveform slides away to the left as the new one comes in from the right. While you drag ([playing] is where the
  * song really is), the stretch between there and your finger turns white, with a line at your finger.
@@ -680,7 +739,7 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
 @Composable
 private fun WaveBar(
     wave: FloatArray, progress: Float, playing: Float?, onChange: (Float) -> Unit, onDone: () -> Unit,
-    from: FloatArray? = null, morph: Float = 1f, live: Boolean = false,
+    from: FloatArray? = null, morph: Float = 1f, live: Boolean = false, colors: Pair<Color, Color> = JW.accent to JW.accent,
 ) {
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
@@ -700,8 +759,7 @@ private fun WaveBar(
     // whole height (blocky, with no room left to move), and every song keeps headroom for the pulse.
     val shaped = remember(wave) { LiveViz.shape(wave) }
     val shapedFrom = remember(from) { from?.let { LiveViz.shape(it) } }
-    val accent = JW.accent
-    val bright = lerp(accent, Color.White, 0.35f)
+    val (c1, c2) = colors
     val rest = Color.White.copy(alpha = 0.22f)
     Canvas(
         Modifier.fillMaxWidth().height(56.dp).padding(vertical = 4.dp).pointerInput(Unit) {
@@ -720,7 +778,8 @@ private fun WaveBar(
         val t = clock
         @Suppress("UNUSED_VARIABLE") val vizTick = LiveViz.frame
         val mid = size.height / 2f
-        val played = Brush.verticalGradient(listOf(bright, accent, bright), startY = 0f, endY = size.height)
+        val played = Brush.horizontalGradient(listOf(c1, c2), startX = 0f, endX = size.width)
+        fun colorAt(x: Float) = lerp(c1, c2, (x / size.width).coerceIn(0f, 1f))
         val bass = (levels[0] + levels[1] + levels[2]) / 3f
         // Blend: the old waveform moves out to the left while the new one slides in behind it.
         val p = if (from != null && morph < 1f) morph * morph * (3f - 2f * morph) else 1f
@@ -734,7 +793,7 @@ private fun WaveBar(
             val headX = shiftX + headFrac * size.width
             // Bars stay under 82% of the height, so the playhead line is always the tallest thing here.
             val maxH = size.height * 0.82f
-            // Past the playhead, the orange fades into grey over a short stretch.
+            // Past the playhead, the color fades into grey over a short stretch.
             val fadeW = size.width * 0.06f
             for (i in 0 until n) {
                 val x = shiftX + i * w + w / 2f
@@ -760,17 +819,17 @@ private fun WaveBar(
                 val hh = (h * grow).coerceIn(w * 0.6f, maxH)
                 val top = Offset(x, mid - hh / 2f)
                 val bottom = Offset(x, mid + hh / 2f)
-                // A bar counts as played once the playhead reaches its left edge, so the orange always meets the line.
+                // A bar counts as played once the playhead reaches its left edge, so the color always meets the line.
                 val isPlayed = if (isNew) (x - w / 2f) <= headX else true
-                if (glow > 0.12f && isPlayed && isNew) drawLine(accent.copy(alpha = (0.3f * glow * fade).coerceAtMost(0.25f)), top, bottom, strokeWidth = w * 1.8f, cap = StrokeCap.Round)
+                if (glow > 0.12f && isPlayed && isNew) drawLine(colorAt(x).copy(alpha = (0.3f * glow * fade).coerceAtMost(0.25f)), top, bottom, strokeWidth = w * 1.8f, cap = StrokeCap.Round)
                 when {
-                    !isNew -> drawLine(accent.copy(alpha = 0.55f * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
+                    !isNew -> drawLine(c2.copy(alpha = 0.55f * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
                     playing != null && f > minOf(playing, progress) && f <= maxOf(playing, progress) ->
                         drawLine(Color.White.copy(alpha = fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
                     isPlayed -> drawLine(played, top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round, alpha = fade)
                     playing == null && x - headX < fadeW -> {
                         val k = ((x - headX) / fadeW).coerceIn(0f, 1f)
-                        val c = lerp(accent.copy(alpha = 0.85f), rest, k * k)
+                        val c = lerp(colorAt(x).copy(alpha = 0.85f), rest, k * k)
                         drawLine(c.copy(alpha = c.alpha * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
                     }
                     else -> drawLine(rest.copy(alpha = rest.alpha * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
