@@ -1,5 +1,15 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+
+import androidx.compose.foundation.gestures.detectTapGestures
+
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+
+import androidx.compose.foundation.hoverable
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
+
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -296,7 +306,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             TastePicker()
             ServerSetup()
             UpdatePrompt()
-            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 140.dp else 88.dp))
+            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 170.dp else 88.dp))
             DebugControl.Hook(nav) { playerOpen = it }
             }
         }
@@ -447,7 +457,7 @@ private fun DesktopPlayerBar(playerOpen: Boolean, onOpen: () -> Unit) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().height(128.dp).background(JW.surface)
+        Modifier.fillMaxWidth().height(158.dp).background(JW.surface)
             .background(Brush.horizontalGradient(listOf(lerp(JW.surface, tint, 0.34f), lerp(JW.surface, tint, 0.08f), JW.surface)))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -473,7 +483,8 @@ private fun DesktopPlayerBar(playerOpen: Boolean, onOpen: () -> Unit) {
             }
         }
         // The controls and the seek bar.
-        Column(Modifier.weight(1.25f).widthIn(max = 640.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The controls and waveform sit a little down from the bar's top edge, with room around them.
+        Column(Modifier.weight(1.25f).widthIn(max = 640.dp).padding(top = 14.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconButton(onClick = PlayerUi::toggleShuffle) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = PlayerUi::previous) { Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(28.dp)) }
@@ -513,13 +524,49 @@ private fun DesktopPlayerBar(playerOpen: Boolean, onOpen: () -> Unit) {
                 vol = if (vol > 0f) 0f else 0.8f
                 DesktopPlayback.setUserVolume(vol)
             }) { Icon(if (vol <= 0f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, "Volume", tint = JW.dim, modifier = Modifier.size(20.dp)) }
-            Slider(
-                value = vol,
-                onValueChange = { vol = it; DesktopPlayback.setUserVolume(it) },
-                modifier = Modifier.width(110.dp).height(20.dp),
-                colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.text.copy(alpha = 0.8f), inactiveTrackColor = JW.text.copy(alpha = 0.18f)),
-            )
+            VolumeSlider(vol, Modifier.width(112.dp)) { vol = it; DesktopPlayback.setUserVolume(it) }
         }
+    }
+}
+
+/**
+ * The volume: a slim track that fills as it goes up, with a small knob that grows under the mouse. Click or drag
+ * anywhere on it, or use the mouse wheel over it.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun VolumeSlider(value: Float, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    var dragging by remember { mutableStateOf(false) }
+    val lit = hovered || dragging
+    val change by androidx.compose.runtime.rememberUpdatedState(onChange)
+    val current by androidx.compose.runtime.rememberUpdatedState(value)
+    androidx.compose.foundation.Canvas(
+        modifier.height(28.dp)
+            .hoverable(hover)
+            .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll) { e ->
+                val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (dy != 0f) change((current - dy * 0.05f).coerceIn(0f, 1f))
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { o -> change((o.x / size.width).coerceIn(0f, 1f)) }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> dragging = true; change((o.x / size.width).coerceIn(0f, 1f)) },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                ) { ch, _ -> change((ch.position.x / size.width).coerceIn(0f, 1f)) }
+            },
+    ) {
+        val h = 4.dp.toPx()
+        val y = size.height / 2
+        val r = androidx.compose.ui.geometry.CornerRadius(h / 2)
+        val x = size.width * value.coerceIn(0f, 1f)
+        drawRoundRect(JW.text.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(size.width, h), r)
+        drawRoundRect(if (lit) JW.accent else JW.text.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(x, h), r)
+        drawCircle(JW.text, radius = (if (lit) 6.5f else 5f).dp.toPx(), center = androidx.compose.ui.geometry.Offset(x.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx()), y))
     }
 }
 

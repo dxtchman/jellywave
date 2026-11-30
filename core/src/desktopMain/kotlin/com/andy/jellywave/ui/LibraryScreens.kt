@@ -1,5 +1,7 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.foundation.layout.aspectRatio
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -532,27 +534,30 @@ private fun GenresTab(tracks: List<Track>) {
             items(list.size, key = { list[it].first.id }) { i ->
                 val (g, ts) = list[i]
                 val face = faces[g.id]
-                Box(
-                    Modifier.padding(6.dp).fillMaxWidth().height(104.dp).clip(RoundedCornerShape(14.dp))
+                // The card keeps its shape and everything on it grows with it, so wide windows get bigger cards
+                // rather than thin strips.
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier.padding(6.dp).fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(14.dp))
                         .background(Brush.linearGradient(listOf(Color(g.c1), Color(g.c2))))
                         .clickable { nav.push(Route.GenreR(g.id)) },
                 ) {
+                    val k = (maxWidth / 156.dp).coerceIn(1f, 2.2f)
                     if (face != null) {
                         // Tilted in the corner, like the genre cards in other music apps.
                         Art(
                             photos[face.first.lowercase()] ?: face.second.art,
-                            Modifier.align(Alignment.BottomEnd).offset(x = 14.dp, y = 10.dp).size(76.dp)
+                            Modifier.align(Alignment.BottomEnd).offset(x = 14.dp * k, y = 10.dp * k).size(76.dp * k)
                                 .graphicsLayer { rotationZ = 22f },
-                            corner = 6.dp,
-                            size = 200,
+                            corner = 6.dp * k,
+                            size = if (k > 1.4f) 400 else 200,
                             track = face.second,
                         )
                     }
-                    Column(Modifier.fillMaxSize().padding(12.dp)) {
-                        Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2,
+                    Column(Modifier.fillMaxSize().padding(12.dp * k)) {
+                        Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp * k, lineHeight = 20.sp * k, maxLines = 2,
                             modifier = Modifier.fillMaxWidth(0.72f))
                         Spacer(Modifier.weight(1f))
-                        Text("${"%,d".format(ts.size)} songs", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                        Text("${"%,d".format(ts.size)} songs", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp * k)
                     }
                 }
             }

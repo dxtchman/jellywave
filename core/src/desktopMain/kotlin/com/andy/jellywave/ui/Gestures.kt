@@ -161,7 +161,8 @@ fun SwipeToRemove(onRemove: () -> Unit, content: @Composable () -> Unit) {
             }
         },
     ) {
-        Box(Modifier.background(JW.surface)) { content() }
+        // See-through while it rests (so lists keep the page's colors), solid only while it's being swiped over the red.
+        Box(Modifier.background(if (state.dismissDirection == SwipeToDismissBoxValue.Settled) Color.Transparent else JW.surface)) { content() }
     }
 }
 

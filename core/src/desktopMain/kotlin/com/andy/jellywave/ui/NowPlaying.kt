@@ -1,5 +1,7 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+
 import androidx.compose.ui.draw.drawWithCache
 
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1172,10 +1174,14 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                     val active = i == current
                     val size = if (!synced) 18.sp else if (sing) 28.sp else 24.sp
                     val isPicked = i in picked
+                    val lineHover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val lineHovered by lineHover.collectIsHoveredAsState()
                     val rowMod = Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (isPicked) JW.accent.copy(alpha = 0.28f) else Color.Transparent)
                         .combinedClickable(
+                            interactionSource = lineHover,
+                            indication = null,
                             onClick = {
                                 if (picking) { if (isPicked) picked.remove(i) else if (picked.size < 8 && line.text.isNotBlank()) picked.add(i) }
                                 else if (synced) PlayerUi.seekTo(line.timeMs)
@@ -1195,6 +1201,7 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                             color = when {
                                 !synced || isPicked -> JW.text
                                 active -> if (scrubbing) JW.accent else JW.text
+                                lineHovered -> JW.text.copy(alpha = 0.85f)
                                 i < current -> JW.text.copy(alpha = 0.35f)
                                 else -> JW.text.copy(alpha = if (sing) 0.42f else 0.5f)
                             },
@@ -1393,18 +1400,32 @@ private fun QueueSheet() {
             }
             TextButton(onClick = PlayerUi::clearUpcoming) { Text("Clear") }
         }
-        HorizontalDivider(Modifier.padding(top = 8.dp), color = JW.surface2)
+        HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 4.dp), color = JW.text.copy(alpha = 0.08f))
         // Opens with the song that's playing fully in view at the top (it used to open part-scrolled under the header).
         LaunchedEffect(Unit) { state.scrollToItem(0) }
-        LazyColumn(state = state, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+        LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
             itemsIndexed(local, key = { _, w -> "q$w" }) { i, w ->
                 val t = Library.get(keys.getOrNull(w)) ?: return@itemsIndexed
                 val isCur = w == cur
                 val dragging = reorder.isDragging(i)
+                val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val hovered by hover.collectIsHoveredAsState()
                 val row: @Composable () -> Unit = {
+                    // See-through, so the player's cover color shows behind the list like everywhere else; the song
+                    // playing and the one under the mouse are lifted a little, without the flat grey box.
                     Row(
-                        Modifier.fillMaxWidth().background(if (isCur) JW.accent.copy(alpha = 0.12f) else JW.surface)
-                            .clickable { PlayerUi.jumpTo(w) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 1.dp).clip(RoundedCornerShape(10.dp))
+                            .background(
+                                when {
+                                    dragging -> JW.surface2
+                                    isCur -> Color.White.copy(alpha = 0.10f)
+                                    hovered -> Color.White.copy(alpha = 0.05f)
+                                    else -> Color.Transparent
+                                },
+                            )
+                            .clickable(interactionSource = hover, indication = null) { PlayerUi.jumpTo(w) }
+                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Art(t.art, Modifier.size(42.dp), corner = 6.dp, size = 150)
@@ -1423,6 +1444,15 @@ private fun QueueSheet() {
                     if (isCur || reorder.draggingIndex != null) row() else SwipeToRemove(onRemove = { PlayerUi.removeAt(w) }) { row() }
                 }
             }
+        }
+        androidx.compose.foundation.VerticalScrollbar(
+            androidx.compose.foundation.rememberScrollbarAdapter(state),
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp),
+            style = androidx.compose.foundation.ScrollbarStyle(
+                minimalHeight = 32.dp, thickness = 6.dp, shape = RoundedCornerShape(3.dp), hoverDurationMillis = 250,
+                unhoverColor = JW.text.copy(alpha = 0.22f), hoverColor = JW.text.copy(alpha = 0.5f),
+            ),
+        )
         }
     }
 }
