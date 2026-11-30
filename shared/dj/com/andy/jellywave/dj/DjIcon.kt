@@ -1,21 +1,31 @@
 package com.andy.jellywave.dj
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * The DJ Deck's icon: a DJ turntable seen from above, with the record on its platter, the tone arm resting on it
- * and the pitch fader in the corner (Material's icons have none). It's drawn in lines like the other icons, and
- * takes the tint it's given.
+ * The DJ Deck's icon: a two-deck DJ controller (like Pioneer's DDJ series) seen from above, with two jog wheels and
+ * the mixer between them: two channel faders and the crossfader. Solid, like the icons next to it; the details
+ * are cut out of it (even-odd fill), and it takes the tint it's given. Material's icons have no DJ controller.
  */
 val DjDeckIcon: ImageVector by lazy {
-    val ink = SolidColor(Color.Black)
+    fun PathBuilder.box(x0: Float, y0: Float, x1: Float, y1: Float, r: Float) {
+        moveTo(x0 + r, y0)
+        lineTo(x1 - r, y0)
+        arcTo(r, r, 0f, false, true, x1, y0 + r)
+        lineTo(x1, y1 - r)
+        arcTo(r, r, 0f, false, true, x1 - r, y1)
+        lineTo(x0 + r, y1)
+        arcTo(r, r, 0f, false, true, x0, y1 - r)
+        lineTo(x0, y0 + r)
+        arcTo(r, r, 0f, false, true, x0 + r, y0)
+        close()
+    }
     fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
         moveTo(cx - r, cy)
         arcToRelative(r, r, 0f, true, true, 2 * r, 0f)
@@ -23,30 +33,19 @@ val DjDeckIcon: ImageVector by lazy {
         close()
     }
     ImageVector.Builder("DjDeck", 24.dp, 24.dp, 24f, 24f).apply {
-        // The deck.
-        path(stroke = ink, strokeLineWidth = 1.7f, strokeLineJoin = StrokeJoin.Round) {
-            moveTo(4.5f, 4f)
-            lineTo(19.5f, 4f)
-            arcTo(2.5f, 2.5f, 0f, false, true, 22f, 6.5f)
-            lineTo(22f, 17.5f)
-            arcTo(2.5f, 2.5f, 0f, false, true, 19.5f, 20f)
-            lineTo(4.5f, 20f)
-            arcTo(2.5f, 2.5f, 0f, false, true, 2f, 17.5f)
-            lineTo(2f, 6.5f)
-            arcTo(2.5f, 2.5f, 0f, false, true, 4.5f, 4f)
-            close()
-        }
-        // The record, and its label.
-        path(stroke = ink, strokeLineWidth = 1.6f) { circle(10f, 12f, 5.6f) }
-        path(fill = ink) { circle(10f, 12f, 1.6f) }
-        // The tone arm: its pivot, then down and in onto the record.
-        path(stroke = ink, strokeLineWidth = 1.3f) { circle(18.3f, 7.3f, 1.2f) }
-        path(stroke = ink, strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-            moveTo(18.3f, 8.5f); lineTo(18.3f, 13.4f); lineTo(14.4f, 15.6f)
-        }
-        // The pitch fader.
-        path(stroke = ink, strokeLineWidth = 1.2f, strokeLineCap = StrokeCap.Round) {
-            moveTo(20.2f, 15.4f); lineTo(20.2f, 17.8f)
+        path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd) {
+            // The controller.
+            box(1f, 5f, 23f, 19f, 3f)
+            // The jog wheels: a gap round each, the wheel, and its middle.
+            for (cx in listOf(6.4f, 17.6f)) {
+                circle(cx, 12f, 4.2f)
+                circle(cx, 12f, 3.0f)
+                circle(cx, 12f, 1.0f)
+            }
+            // The mixer: two channel faders and the crossfader under them.
+            box(10.75f, 8f, 11.65f, 13.6f, 0.45f)
+            box(12.35f, 8f, 13.25f, 13.6f, 0.45f)
+            box(10.6f, 15.3f, 13.4f, 16.3f, 0.5f)
         }
     }.build()
 }
