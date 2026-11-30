@@ -39,6 +39,7 @@ open class WidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val p = Engine.player
+        val current = { Library.init(context); Library.get(p?.currentMediaItem?.mediaId) }
         when (intent.action) {
             Widget.ACTION_TOGGLE -> {
                 if (p != null && p.mediaItemCount > 0) {
@@ -53,7 +54,21 @@ open class WidgetProvider : AppWidgetProvider() {
             }
             Widget.ACTION_NEXT -> p?.seekToNext()
             Widget.ACTION_PREV -> p?.seekToPrevious()
+            Widget.ACTION_LIKE -> current()?.let { Library.toggleFavorite(it) }
+            Widget.ACTION_DISLIKE -> current()?.let {
+                if (YourTaste.isDisliked(it)) YourTaste.allow(it)
+                else { YourTaste.dislike(it); if (p?.hasNextMediaItem() == true) p.seekToNext() }
+            }
+            Widget.ACTION_SHUFFLE -> p?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+            Widget.ACTION_REPEAT -> p?.let {
+                it.repeatMode = when (it.repeatMode) {
+                    androidx.media3.common.Player.REPEAT_MODE_OFF -> androidx.media3.common.Player.REPEAT_MODE_ALL
+                    androidx.media3.common.Player.REPEAT_MODE_ALL -> androidx.media3.common.Player.REPEAT_MODE_ONE
+                    else -> androidx.media3.common.Player.REPEAT_MODE_OFF
+                }
+            }
         }
+        if (intent.action in setOf(Widget.ACTION_LIKE, Widget.ACTION_DISLIKE, Widget.ACTION_SHUFFLE, Widget.ACTION_REPEAT)) Widget.refresh(context)
     }
 }
 
@@ -66,6 +81,10 @@ object Widget {
     const val ACTION_TOGGLE = "com.andy.jellywave.widget.TOGGLE"
     const val ACTION_NEXT = "com.andy.jellywave.widget.NEXT"
     const val ACTION_PREV = "com.andy.jellywave.widget.PREV"
+    const val ACTION_LIKE = "com.andy.jellywave.widget.LIKE"
+    const val ACTION_DISLIKE = "com.andy.jellywave.widget.DISLIKE"
+    const val ACTION_SHUFFLE = "com.andy.jellywave.widget.SHUFFLE"
+    const val ACTION_REPEAT = "com.andy.jellywave.widget.REPEAT"
 
     private enum class Shape(val layout: Int) { BAR(R.layout.widget_player), SQUARE(R.layout.widget_square), ROUND(R.layout.widget_round), LARGE(R.layout.widget_large), PILL(R.layout.widget_pill) }
 
@@ -132,7 +151,7 @@ object Widget {
         v.setInt(R.id.w_play_bg, "setColorFilter", c.accent)
         v.setOnClickPendingIntent(R.id.w_play, action(ctx, ACTION_TOGGLE, 1))
         val open = PendingIntent.getActivity(
-            ctx, 4, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            ctx, 4, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.OPEN, "player"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         v.setOnClickPendingIntent(R.id.w_art, open)
@@ -164,7 +183,38 @@ object Widget {
             v.setOnClickPendingIntent(R.id.w_next, action(ctx, ACTION_NEXT, 2))
             v.setOnClickPendingIntent(R.id.w_prev, action(ctx, ACTION_PREV, 3))
         }
+        if (shape == Shape.BAR || shape == Shape.LARGE) {
+            val liked = t != null && Library.isFavorite(t)
+            v.setImageViewResource(R.id.w_like, if (liked) androidx.media3.session.R.drawable.media3_icon_heart_filled else androidx.media3.session.R.drawable.media3_icon_heart_unfilled)
+            v.setInt(R.id.w_like, "setColorFilter", if (liked) c.accent else c.text)
+            v.setContentDescription(R.id.w_like, if (liked) "Remove from liked songs" else "Like")
+            v.setOnClickPendingIntent(R.id.w_like, action(ctx, ACTION_LIKE, 5))
+        }
         if (shape == Shape.LARGE) {
+            val p = Engine.player
+            val disliked = t != null && YourTaste.isDisliked(t)
+            v.setImageViewResource(R.id.w_dislike, if (disliked) androidx.media3.session.R.drawable.media3_icon_thumb_down_filled else androidx.media3.session.R.drawable.media3_icon_thumb_down_unfilled)
+            v.setInt(R.id.w_dislike, "setColorFilter", if (disliked) c.accent else c.text)
+            v.setContentDescription(R.id.w_dislike, if (disliked) "Play this again" else "Don't play this")
+            v.setOnClickPendingIntent(R.id.w_dislike, action(ctx, ACTION_DISLIKE, 6))
+            val shuffle = p?.shuffleModeEnabled == true
+            v.setInt(R.id.w_shuffle, "setColorFilter", if (shuffle) c.accent else c.subtext)
+            v.setContentDescription(R.id.w_shuffle, if (shuffle) "Shuffle on" else "Shuffle off")
+            v.setOnClickPendingIntent(R.id.w_shuffle, action(ctx, ACTION_SHUFFLE, 7))
+            val repeat = p?.repeatMode ?: androidx.media3.common.Player.REPEAT_MODE_OFF
+            v.setImageViewResource(R.id.w_repeat, if (repeat == androidx.media3.common.Player.REPEAT_MODE_ONE) androidx.media3.session.R.drawable.media3_icon_repeat_one else androidx.media3.session.R.drawable.media3_icon_repeat_all)
+            v.setInt(R.id.w_repeat, "setColorFilter", if (repeat == androidx.media3.common.Player.REPEAT_MODE_OFF) c.subtext else c.accent)
+            v.setContentDescription(R.id.w_repeat, when (repeat) { androidx.media3.common.Player.REPEAT_MODE_ONE -> "Repeat this song"; androidx.media3.common.Player.REPEAT_MODE_ALL -> "Repeat all"; else -> "Repeat off" })
+            v.setOnClickPendingIntent(R.id.w_repeat, action(ctx, ACTION_REPEAT, 8))
+            // More options: opens the app on the playing song's menu (add to playlist, go to album, share…).
+            v.setInt(R.id.w_more, "setColorFilter", c.subtext)
+            v.setOnClickPendingIntent(
+                R.id.w_more,
+                PendingIntent.getActivity(
+                    ctx, 9, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.OPEN, "menu"),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             v.setTextViewText(R.id.w_album, t?.album ?: "")
             v.setTextColor(R.id.w_album, c.subtext)
             v.setTextColor(R.id.w_time, c.subtext)

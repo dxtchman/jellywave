@@ -66,4 +66,16 @@ class LyricsTest {
         assertEquals("19.2M fans", ArtistInfo.fansText(19_203_251))
         assertEquals("10K fans", ArtistInfo.fansText(9_684))
     }
+
+    @Test fun creditLinesAreNotLyrics() {
+        listOf("作词 : 周杰伦", "作曲：方文山", "Lyrics by: Chester Bennington", "Written by Mike Shinoda", "Composed by: Hans Zimmer",
+            "Produced by Rick Rubin", "© 2014 Interscope Records", "Lyrics provided by SomeSite").forEach {
+            org.junit.Assert.assertTrue(it, Lyrics.isCredit(it))
+        }
+        listOf("Written in the stars", "I wrote these words for you", "Music is my life tonight", "Hurt, hurt, ayy", "Tell me about your day").forEach {
+            org.junit.Assert.assertFalse(it, Lyrics.isCredit(it))
+        }
+        val lines = Lyrics.parse("[00:00.00]作词 : 周杰伦\n[00:01.00]作曲 : 周杰伦\n[00:12.30]Tell me about your day\n[00:15.00]If you tell me one thing")
+        org.junit.Assert.assertEquals(listOf("Tell me about your day", "If you tell me one thing"), lines.map { it.text })
+    }
 }

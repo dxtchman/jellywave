@@ -86,6 +86,26 @@ object PcVoice {
     private val http by lazy { Server.http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build() }
     private val json = "application/json".toMediaType()
 
+    /**
+     * Each voice's version on the PC (changes when its clip is replaced). Part of the key lines are saved under,
+     * so a remade voice isn't heard in lines saved from before.
+     */
+    @Volatile private var versions: Map<String, Long> = runCatching {
+        JSONObject(Settings.prefs.getString("pc_voice_versions", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getLong(it) } }
+    }.getOrDefault(emptyMap())
+
+    private fun vk(voice: String) = "$voice@${versions[voice] ?: 0}"
+
+    private fun learnVersions(arr: org.json.JSONArray) {
+        val m = (0 until arr.length()).map { arr.getJSONObject(it) }.associate { it.getString("id") to it.optLong("v", 0) }
+        if (m != versions) {
+            versions = m
+            Settings.prefs.edit().putString("pc_voice_versions", JSONObject(m as Map<*, *>).toString()).apply()
+            synchronized(cache) { cache.clear() }
+            readyKeys.clear()
+        }
+    }
+
     /** On, signed in, online, and the PC answered recently. */
     fun usable() = Server.signedIn && Server.hasCompanion && !Settings.offline && System.currentTimeMillis() > downUntil
 
@@ -122,12 +142,25 @@ object PcVoice {
         }
     }
 
+    private val slow by lazy { Server.http.newBuilder().readTimeout(75, TimeUnit.SECONDS).callTimeout(80, TimeUnit.SECONDS).build() }
+
+    /** Asks the PC's AI to rewrite a DJ line (djwriter.py). The line to use, or null when the PC can't be asked. Blocking. */
+    fun writeLine(body: JSONObject): String? {
+        if (!usable()) return null
+        return runCatching {
+            val req = Request.Builder().url(url("dj/write")).header("Authorization", Server.authHeader())
+                .post(body.toString().toRequestBody(json)).build()
+            slow.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body!!.string()).optString("line").ifBlank { null } else null }
+        }.getOrNull()
+    }
+
     /** Loads the list of voices on the PC, for the voice screen. */
     fun refresh() {
         status = "Checking your PC…"
         net.execute {
             try {
                 val arr = JSONObject(String(call("voices"))).getJSONArray("voices")
+                learnVersions(arr)
                 val list = (0 until arr.length()).map { arr.getJSONObject(it).let { o -> Voice(o.getString("id"), o.getString("name")) } }
                 downUntil = 0
                 main.post { voices = list; status = "" }
@@ -141,6 +174,9 @@ object PcVoice {
     fun warm() {
         if (!usable()) return
         net.execute { runCatching { call("warm", JSONObject()) } }
+        net.execute { runCatching { learnVersions(JSONObject(String(call("voices"))).getJSONArray("voices")) } }
+        // And the PC's sentence listener (requests, "make a playlist"): it takes ~9 s to wake after 10 quiet minutes.
+        net.execute { runCatching { call("sound/text", JSONObject().put("texts", org.json.JSONArray(listOf("warm up")))) } }
     }
 
     /** Lines already made, kept on the phone (the DJ's openers come back often). */
@@ -151,7 +187,7 @@ object PcVoice {
     private val readyKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private fun request(text: String, voice: String): Future<Wav.Pcm> = synchronized(cache) {
-        val key = "$voice|$text"
+        val key = "${vk(voice)}|$text"
         cache[key]?.takeUnless { it.isDone && runCatching { it.get() }.isFailure }
             ?: net.submit(Callable {
                 val f = diskFile(key)
@@ -170,7 +206,7 @@ object PcVoice {
 
     /** True when this line is already on the phone or made, so it can be said right away. */
     fun ready(text: String): Boolean {
-        val key = "${Settings.djPcVoice}|$text"
+        val key = "${vk(Settings.djPcVoice)}|$text"
         if (key in readyKeys) return true
         val ok = synchronized(cache) { cache[key]?.let { it.isDone && runCatching { it.get() }.isSuccess } == true } || diskFile(key).exists()
         if (ok) readyKeys += key
@@ -179,7 +215,7 @@ object PcVoice {
 
     /** How long a line that's ready lasts, in milliseconds (0 when it isn't ready yet). */
     fun lengthMs(text: String): Long {
-        val f = synchronized(cache) { cache["${Settings.djPcVoice}|$text"] } ?: return 0
+        val f = synchronized(cache) { cache["${vk(Settings.djPcVoice)}|$text"] } ?: return 0
         if (!f.isDone) return 0
         val pcm = runCatching { f.get() }.getOrNull() ?: return 0
         return pcm.samples.size * 1000L / pcm.sampleRate.coerceAtLeast(1)
@@ -216,11 +252,15 @@ object PcVoice {
                 null
             }
             if (pcm == null) {
+                android.util.Log.i("JW-DJ", "no line from the PC in time: $lastError")
                 tellUnavailable()
                 main.post { done(false) }
             } else {
                 main.post {
-                    if (!stillWanted()) return@post done(false)
+                    if (!stillWanted()) {
+                        android.util.Log.i("JW-DJ", "dropped a line: it was ready too late for its song (${text.length} chars)")
+                        return@post done(false)
+                    }
                     onStart()
                     Speaker.play(pcm.samples, pcm.sampleRate, done)
                 }

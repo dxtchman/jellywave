@@ -1,6 +1,8 @@
 package com.andy.jellywave.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -76,9 +78,14 @@ private val personalKinds = setOf("daylist", "onrepeat", "picks", "daily", "genr
 @Composable
 fun ForYouTab() {
     val nav = LocalNav.current
-    // The daylist changes with the time of day: rebuild when the part of the day changes.
-    val part by produceState(dayPart()) { while (true) { delay(60_000); value = dayPart() } }
-    val mixes by remember(part) { derivedStateOf { Mixes.build() } }
+    // The daylist changes with the time of day, and every mix is made fresh every 4 hours (midnight, 4, 8, noon,
+    // 4 pm, 8 pm): rebuild when either changes.
+    val part by produceState("${dayPart()}|${Mixes.slot()}") { while (true) { delay(60_000); value = "${dayPart()}|${Mixes.slot()}" } }
+    // Built off the main thread: building every mix for 20k songs on it froze the app (tapping the heart, which
+    // changes the favorites the mixes depend on, took seconds to respond).
+    val mixKey = listOf(part, com.andy.jellywave.Library.playCounts.size, com.andy.jellywave.Library.jfFavorites.size + com.andy.jellywave.Library.localFavorites.size, com.andy.jellywave.Library.visible().size,
+        com.andy.jellywave.TasteProfile.version, com.andy.jellywave.YourTaste.version, com.andy.jellywave.Analysis.count / 25)
+    val mixes by produceState(Mixes.cached(), mixKey) { value = withContext(Dispatchers.Default) { Mixes.build() } }
     val personal = mixes.filter { it.kind in personalKinds }
     val moods = mixes.filter { it.kind == "mood" }
     val decades = mixes.filter { it.kind == "decade" }
@@ -176,16 +183,23 @@ private fun DjCard(onPlaylist: (String) -> Unit) {
                     )
                 }
             }
-            Text(
-                if (Dj.active) "Now playing: ${Dj.setLabel.ifBlank { "your mix" }}"
-                else "Your music with a host who knows your listening, talking between songs like a real DJ. Or ask for anything below.",
-                color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-            )
+            androidx.compose.animation.AnimatedContent(
+                targetState = Dj.working,
+                transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)) },
+                label = "dj status",
+            ) { working ->
+                if (working) DjWorking(Dj.workingLabel)
+                else Text(
+                    if (Dj.active) "Now playing: ${Dj.setLabel.ifBlank { "your mix" }}"
+                    else "Your music with a host who knows your listening, talking between songs like a real DJ. Or ask for anything below.",
+                    color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (Dj.active) {
                     Button(onClick = { PlayerUi.djSwitch() }, enabled = !Dj.working, colors = white) {
-                        Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Switching…" else "Switch it up")
+                        Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working && Dj.workingLabel.startsWith("Switching")) "Switching…" else "Switch it up")
                     }
                     Button(onClick = { Dj.stop() }, colors = glass) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop") }
                 } else {
@@ -230,6 +244,28 @@ private fun DjCard(onPlaylist: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** The DJ at work: bars rising and falling in a wave, with what it's doing. */
+@Composable
+private fun DjWorking(label: String) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "dj working")
+    val phase by t.animateFloat(
+        initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "phase",
+    )
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(22.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            repeat(5) { i ->
+                val h: Float = 0.35f + 0.65f * ((kotlin.math.sin((phase - i * 0.9f).toDouble()).toFloat() + 1f) / 2f)
+                Box(Modifier.width(4.dp).height(20.dp * h).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.55f + 0.45f * h)))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(label.ifBlank { "Working on it…" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

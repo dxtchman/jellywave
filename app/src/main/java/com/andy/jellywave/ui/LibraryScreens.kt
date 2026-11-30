@@ -96,6 +96,7 @@ import com.andy.jellywave.ArtistAbout
 import com.andy.jellywave.ArtistInfo
 import com.andy.jellywave.Taste
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
@@ -155,11 +156,21 @@ fun HomeScreen() {
                 Icon(if (com.andy.jellywave.CastDevices.castingTo != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast, "Devices", tint = if (com.andy.jellywave.CastDevices.castingTo != null) JW.accent else JW.text)
             }
             IconButton(onClick = { nav.push(Route.StatsR) }) { Icon(Icons.Rounded.BarChart, "Stats") }
-            IconButton(onClick = { nav.push(Route.Search) }) { Icon(Icons.Rounded.Search, "Search") }
             IconButton(onClick = { nav.push(Route.SettingsR) }) { Icon(Icons.Rounded.Settings, "Settings") }
         }
 
         SourceChips()
+
+        // Search, right where you look for things: between where songs come from and the tabs.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(44.dp)
+                .clip(RoundedCornerShape(22.dp)).background(JW.surface2).clickable { nav.push(Route.Search) }.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, "Search", tint = JW.dim, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Songs, albums, artists", color = JW.dim, fontSize = 15.sp)
+        }
 
         if (Settings.offline) {
             Row(
@@ -220,6 +231,7 @@ private fun SourceChips() {
                 selected = Settings.sourceFilter == i,
                 onClick = { Settings.sourceFilter = i },
                 label = { Text(label) },
+                leadingIcon = if (i == 2) ({ ServerLogo(Server.kind, Modifier.size(16.dp)) }) else null,
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = JW.accent.copy(alpha = 0.22f), selectedLabelColor = JW.text),
             )
         }
@@ -459,28 +471,85 @@ private fun FoldersTab(tracks: List<Track>) {
     }
 }
 
+/** Artist photos from the media server (name in lower case → image), asked for once per app run. */
+private object ArtistPhotos {
+    @Volatile private var all: Map<String, String>? = null
+    suspend fun get(): Map<String, String> = all ?: runCatching { com.andy.jellywave.Server.api.artistImages() }.getOrNull()
+        ?.also { if (it.isNotEmpty()) all = it }.orEmpty()
+}
+
+private fun mainArtist(t: Track) = t.artistOrAlbumArtist.split(", ", "; ", " & ", " feat", " ft.").first().trim()
+
+/**
+ * One artist per genre for its card: someone you've played in it lately, or one of its biggest artists in your
+ * library. A different one every 4 hours (with the mixes: midnight, 4, 8, noon, 4 pm, 8 pm).
+ */
+private fun genreFaces(list: List<Pair<com.andy.jellywave.mix.GenreFamilies.Family, List<Track>>>): Map<String, Pair<String, Track>> {
+    val since = System.currentTimeMillis() / 1000 - 30 * 86400L
+    val lately = HashMap<String, Int>()
+    for (p in com.andy.jellywave.PlayLog.all()) if (p.at >= since) Library.get(p.key)?.let { lately.merge(mainArtist(it).lowercase(), 1, Int::plus) }
+    val counts = Library.playCounts
+    val slot = com.andy.jellywave.Mixes.slot()
+    val out = HashMap<String, Pair<String, Track>>()
+    for ((g, ts) in list) {
+        val byArtist = ts.groupBy { mainArtist(it) }.filterKeys { it.isNotBlank() && !it.equals("various artists", true) }
+        if (byArtist.isEmpty()) continue
+        val recent = byArtist.keys.filter { (lately[it.lowercase()] ?: 0) > 0 }.sortedByDescending { lately[it.lowercase()] }.take(5)
+        val biggest = byArtist.entries.sortedByDescending { (_, songs) -> songs.size + songs.sumOf { counts[it.key] ?: 0 } }.map { it.key }.take(6)
+        val pool = (recent + biggest).distinct()
+        val name = pool[kotlin.random.Random(slot * 31 + g.id.hashCode()).nextInt(pool.size)]
+        val songs = byArtist.getValue(name)
+        out[g.id] = name to (songs.firstOrNull { it.art != null } ?: songs.first())
+    }
+    return out
+}
+
 @Composable
 private fun GenresTab(tracks: List<Track>) {
     val nav = LocalNav.current
     // Familiar genres (Hip-Hop & Rap, House, Trance…) instead of every raw tag: tags in real libraries are a mess
-    // ("Dance;Dance-Pop;Drum And Bass;…" as one genre). Sorted off the main thread.
-    val families by androidx.compose.runtime.produceState<List<Pair<com.andy.jellywave.mix.GenreFamilies.Family, List<Track>>>?>(null, tracks) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.andy.jellywave.Genres.byFamily(tracks) }
+    // ("Dance;Dance-Pop;Drum And Bass;…" as one genre). Sorted off the main thread, with an artist for each card.
+    val slot = com.andy.jellywave.Mixes.slot()
+    val families by androidx.compose.runtime.produceState<Pair<List<Pair<com.andy.jellywave.mix.GenreFamilies.Family, List<Track>>>, Map<String, Pair<String, Track>>>?>(null, tracks, slot) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fams = com.andy.jellywave.Genres.byFamily(tracks)
+            fams to genreFaces(fams)
+        }
     }
-    val list = families
+    val photos by androidx.compose.runtime.produceState(emptyMap<String, String>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ArtistPhotos.get() }
+    }
+    val list = families?.first
+    val faces = families?.second.orEmpty()
     when {
         list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
         list.isEmpty() -> EmptyState("No genres", "Your songs don't have genre tags yet.")
         else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
             items(list.size, key = { list[it].first.id }) { i ->
                 val (g, ts) = list[i]
+                val face = faces[g.id]
                 Box(
-                    Modifier.padding(6.dp).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(14.dp))
+                    Modifier.padding(6.dp).fillMaxWidth().height(104.dp).clip(RoundedCornerShape(14.dp))
                         .background(Brush.linearGradient(listOf(Color(g.c1), Color(g.c2))))
-                        .clickable { nav.push(Route.GenreR(g.id)) }.padding(12.dp),
+                        .clickable { nav.push(Route.GenreR(g.id)) },
                 ) {
-                    Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.align(Alignment.TopStart))
-                    Text("${ts.size} songs", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart))
+                    if (face != null) {
+                        // Tilted in the corner, like the genre cards in other music apps.
+                        Art(
+                            photos[face.first.lowercase()] ?: face.second.art,
+                            Modifier.align(Alignment.BottomEnd).offset(x = 14.dp, y = 10.dp).size(76.dp)
+                                .graphicsLayer { rotationZ = 22f },
+                            corner = 6.dp,
+                            size = 200,
+                            track = face.second,
+                        )
+                    }
+                    Column(Modifier.fillMaxSize().padding(12.dp)) {
+                        Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2,
+                            modifier = Modifier.fillMaxWidth(0.72f))
+                        Spacer(Modifier.weight(1f))
+                        Text("${"%,d".format(ts.size)} songs", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -892,16 +961,31 @@ fun SearchScreen() {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val all by remember { derivedStateOf { Library.visible() } }
     val query = q.trim().lowercase()
-    val songs = remember(query, all) {
-        if (query.length < 2) emptyList() else all.filter {
-            it.title.lowercase().contains(query) || it.artist.lowercase().contains(query) || it.album.lowercase().contains(query)
-        }.sortedBy { if (it.title.lowercase().startsWith(query)) 0 else 1 }.take(200)
+    // Every word of the search, anywhere in title, artist and album ("numb linkin park" finds Numb by Linkin
+    // Park), ignoring case, accents and punctuation. Songs whose title matches come first.
+    val words = remember(query) { searchWords(query) }
+    val hay = remember(all) { all.associateWith { searchNorm("${it.title} ${it.artist} ${it.albumArtist} ${it.album}") } }
+    val songs = remember(words, hay) {
+        if (query.length < 2 || words.isEmpty()) emptyList() else all.filter { t -> val h = hay[t]!!; words.all { h.contains(it) } }
+            .sortedBy { t ->
+                val title = searchNorm(t.title)
+                val q2 = words.joinToString(" ")
+                when {
+                    title == q2 -> 0
+                    title.startsWith(q2) -> 1
+                    words.all { title.contains(it) } -> 2
+                    words.any { title.contains(it) } -> 3
+                    else -> 4
+                }
+            }.take(200)
     }
-    val albums = remember(query, all) {
-        if (query.length < 2) emptyList() else Library.albums(all.filter { it.album.lowercase().contains(query) || it.albumArtist.lowercase().contains(query) }).take(30)
+    val albums = remember(words, all) {
+        if (query.length < 2 || words.isEmpty()) emptyList()
+        else Library.albums(all.filter { t -> val h = searchNorm("${t.album} ${t.albumArtist}"); words.all { h.contains(it) } }).take(30)
     }
-    val artists = remember(query, all) {
-        if (query.length < 2) emptyList() else Library.artists(all).filter { it.name.lowercase().contains(query) }.take(20)
+    val artists = remember(words, all) {
+        if (query.length < 2 || words.isEmpty()) emptyList()
+        else Library.artists(all).filter { a -> val h = searchNorm(a.name); words.all { h.contains(it) } }.take(20)
     }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
@@ -955,3 +1039,10 @@ fun PlaylistAddIcon() = Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null)
 
 @Composable
 fun LibraryIcon() = Icon(Icons.Rounded.LibraryMusic, null)
+
+/** Search text: lowercase, accents and punctuation removed ("Beyoncé!" -> "beyonce"). */
+fun searchNorm(s: String): String =
+    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase()
+        .replace("&", " and ").replace(Regex("[^a-z0-9]+"), " ").trim()
+
+fun searchWords(q: String): List<String> = searchNorm(q).split(' ').filter { it.isNotBlank() }

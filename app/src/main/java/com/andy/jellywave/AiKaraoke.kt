@@ -162,7 +162,7 @@ object AiKaraoke {
             timing = timing + t.key
             try {
                 // The web server limits how much can be sent; for long lyrics the PC uses its own copy.
-                val send = plain.takeIf { it.toByteArray().size < 7000 }
+                val send = plain.takeIf { it.isNotBlank() && it.toByteArray().size < 7000 }
                 val r = await("lyrics", t, { if (send != null) put("lyrics", send) }) {}
                 val lrc = r?.optString("lrc").orEmpty()
                 if (Lyrics.hasWordTimes(lrc)) done(lrc)
@@ -195,11 +195,11 @@ object AiKaraoke {
         stemsFor = t.key
         if (Engine.casting || Engine.bitPerfect || t.source == Source.PODCAST) { status = ""; return }
         if (isStems(Engine.player?.currentMediaItem)) { status = "AI vocals ✓"; prefetchNext(); return }
-        if (stemsBroken) { status = "Basic vocal filter (AI vocals didn't play on this phone)"; return }
-        if (!usable()) { status = "Basic vocal filter (your PC isn't reachable)"; return }
+        if (stemsBroken) { status = "Sing mode isn't available on this song (AI vocals didn't play on this phone)"; return }
+        if (!usable()) { status = "Sing mode needs your PC (it isn't reachable)"; return }
         stemsJob = scope.launch {
-            status = "Separating vocals on your PC…"
-            val r = await("stems", t, {}) { p -> status = "Separating vocals on your PC… ${(p * 100).toInt()}%" }
+            status = "Getting this song ready for Sing mode… about 30 seconds"
+            val r = await("stems", t, {}) { p -> status = "Getting this song ready for Sing mode… ${(p * 100).toInt()}%" }
             val file = r?.optString("file").orEmpty()
             if (file.isEmpty()) {
                 status = if (t.source == Source.LOCAL && uploadsBlocked) "Basic vocal filter (this song isn't on your server)"
@@ -275,7 +275,7 @@ object AiKaraoke {
         p.play()
         readyFiles.remove(item.mediaId)
         stemsBroken = true
-        status = "Basic vocal filter (AI vocals didn't play on this phone)"
+        status = "Sing mode isn't available on this song (AI vocals didn't play on this phone)"
         return true
     }
 }

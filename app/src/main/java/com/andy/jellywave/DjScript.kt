@@ -98,7 +98,7 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
     fun between(previous: Song, next: Song, m: Moment): String? {
         val f = fact(next, m, allowBio = true) ?: return null
         val back = if (r.nextInt(100) < 35) backAnnounce(previous) else null
-        val up = pick("mid-next", listOf("Here's ${song(next)}.", "This is ${song(next)}.", "Up next, ${artist(next)}.", "${song(next)}."))
+        val up = pick("mid-next", listOf("Here's ${artist(next)}.", "This is ${title(next)}.", "Up next, ${artist(next)}.", "Here we go."))
         return fit(listOfNotNull(back, f), up, MID_CHARS)
     }
 
@@ -114,21 +114,20 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
 
     /** When you tap "Switch it up". */
     fun switchUp(s: Set, m: Moment): String {
-        val opener = pick("switch", listOf("Alright, switching it up.", "Not feeling it? Let's try something else.", "Okay, new direction.", "Say less. Changing lanes."))
+        val opener = pick("switch", listOf("Alright, switching it up.", "Not feeling it? [chuckle] Okay, let's try something else.", "Okay, new direction.", "Say less. Changing lanes."))
         return fit(listOf(opener, why(s, m)), firstUp(s.songs.first()), SET_CHARS)
     }
 
     /** When you ask the DJ for something. [understood] is what the request was taken to mean ("chill • 1990s"). */
-    fun request(asked: String, understood: String, s: Set, closest: Boolean): String {
-        val opener = if (closest) {
+    fun request(asked: String, understood: String, s: Set, closest: Boolean, acknowledged: Boolean = false): String {
+        val opener = if (acknowledged && !closest) "" else if (closest) {
             pick("req-closest", listOf("I don't have exactly that, but here's the closest I've got in your library.", "Nothing fits that perfectly, so here's what comes closest."))
         } else {
-            pick("req", listOf("You got it.", "Coming right up.", "Good call.", "On it."))
+            pick("req", listOf("Oh, you got it.", "Coming right up.", "Ooh, good call.", "Okay, on it."))
         }
-        val what = understood.split(" • ").filter { it.isNotBlank() && !it.startsWith("nothing fit") && it != "matched by sound" && !it.startsWith("about ") }
-            .map { it.trim('“', '”', '"') }.take(3)
+        val phrase = describeAsk(understood)
         val middle = when {
-            what.isNotEmpty() -> "Here's some ${listJoin(what)}."
+            phrase.isNotEmpty() -> "Here's some $phrase."
             else -> "Here's what I picked for \"${asked.take(60)}\"."
         }
         return fit(listOf(opener, middle), firstUp(s.songs.first()), SET_CHARS)
@@ -136,9 +135,9 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
 
     /** The next set of a request that's still going ("more melodic EDM"). */
     fun requestMore(understood: String, s: Set, m: Moment): String {
-        val what = understood.split(" • ").filter { it.isNotBlank() && !it.startsWith("nothing fit") && it != "matched by sound" && !it.startsWith("about ") }.take(2)
-        val more = if (what.isEmpty()) pick("req-more0", listOf("Keeping that going.", "More of what you asked for.", "Staying in that lane."))
-        else pick("req-more", listOf("More ${listJoin(what)} coming up.", "Keeping the ${listJoin(what)} going.", "Staying with ${listJoin(what)}."))
+        val phrase = describeAsk(understood)
+        val more = if (phrase.isEmpty()) pick("req-more0", listOf("Keeping that going.", "More of what you asked for.", "Staying in that lane."))
+        else pick("req-more", listOf("More $phrase coming up.", "Keeping the $phrase going.", "Staying with the $phrase."))
         val extra = fact(s.songs.first(), m, allowBio = true)?.takeIf { r.nextInt(100) < 50 }
         return fit(listOfNotNull(more, extra), firstUp(s.songs.first()), SET_CHARS)
     }
@@ -154,14 +153,14 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
         val topYear = s.songs.mapNotNull { it.topYear.takeIf { y -> y in 1990 until m.year } }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
         return when (s.kind) {
             "onrepeat" -> pick("why-onrepeat", listOf(
-                "Let's start with some songs you've had on repeat lately.",
-                "You've been playing these a lot, so let's run them back.",
-                "Here are a few you can't stop playing right now.",
+                "Okay, so, these are the ones you've had on repeat lately.",
+                "You've been playing these a lot, so... let's run 'em back.",
+                "Alright, the songs you just can't stop playing right now.",
             ))
             "picks" -> pick("why-picks", listOf(
-                "Going back to some of your top artists now.",
-                "A few from artists you told me you love.",
-                "Your favorite artists, coming right up.",
+                "Let's go back to some of your top artists.",
+                "A few from the artists you told me you love.",
+                "Okay, your favorite artists, coming right up.",
             ))
             "daily" -> pick("why-daily", listOf(
                 "Switching to your $title. ${s.subtitle.substringBefore(',').ifBlank { "A bit of everything" }} and more.",
@@ -170,31 +169,31 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
             ))
             "mood" -> pick("why-mood", listOf(
                 "Time for a ${title.lowercase()} moment${if (time.isNotEmpty()) " $time" else ""}.",
-                "Let's change the vibe. ${title} coming up.",
+                "Let's change the vibe a little.",
                 "I'm feeling something ${title.lowercase().removeSuffix(" mix")} right now.",
             ))
             "genre" -> pick("why-genre", listOf(
-                "Let's get into some $noMix.",
-                "Turning it over to $noMix for a few.",
+                "Let's get into some $noMix for a bit.",
+                "Alright, $noMix for a few.",
                 "Some ${v}$noMix, because you've been playing a lot of it.",
             ))
             "rediscover" -> if (topYear != null) pick("why-rediscover-y", listOf(
-                "Let's go back to $topYear. You had these on heavy rotation back then.",
-                "Throwback to $topYear, when these were all over your listening.",
+                "Okay, let's go back to $topYear. You had these on heavy rotation back then.",
+                "Throwback to $topYear, when these were all over your listening. [chuckle] Remember?",
                 "I'm taking you back to $topYear for a few. You might remember these.",
             )) else pick("why-rediscover", listOf(
                 "Here's some stuff you haven't heard in a while.",
-                "Digging into the archives now. You used to play these a lot.",
+                "Digging into the archives now... you used to play these a lot.",
                 "A few songs you loved and then kind of forgot about.",
             ))
             "fresh" -> pick("why-fresh", listOf(
-                "Some fresh finds in your library you haven't played yet.",
-                "New stuff now. Give these a shot.",
+                "Some fresh finds now, stuff in your library you haven't played yet.",
+                "Okay, new stuff. Give these a shot.",
                 "Let's try a few songs you haven't gotten to yet.",
             ))
             "favorites" -> pick("why-favorites", listOf(
                 "Straight from your liked songs.",
-                "A few of your favorites, because you deserve it.",
+                "A few of your favorites, because... why not.",
                 "Your liked songs, back to back.",
             ))
             "decade" -> pick("why-decade", listOf(
@@ -202,7 +201,7 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
                 "Let's go back to the $noMix for a bit.",
                 "Taking it back to the $noMix.",
             ))
-            "shuffle" -> "Here's a little bit of everything."
+            "shuffle" -> "Here's a little bit of everything, honestly."
             else -> if (title.isNotBlank()) "Next up, some $title." else "Here's what's next."
         } + if (vibe.isNotEmpty() && s.kind in setOf("onrepeat", "picks", "rediscover", "fresh", "favorites") && r.nextInt(100) < 40) {
             " " + pick("vibe", listOf("Keeping it $vibe.", "Something a little $vibe.", "These ones are on the $vibe side."))
@@ -216,27 +215,27 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
         val a = artist(f)
         if (f.topYear in 1990 until m.year && f.topYearPlays >= 8) {
             options += "top:${f.title}" to pick("f-top", listOf(
-                "Back in ${f.topYear} you played $t ${f.topYearPlays} times.",
-                "In ${f.topYear}, this was one of your most played. ${f.topYearPlays} plays that year alone.",
+                "Back in ${f.topYear} you played this ${f.topYearPlays} times. [chuckle] So yeah, I think you like it.",
+                "In ${f.topYear} this was one of your most played... ${f.topYearPlays} plays, just that year.",
             ))
         }
         if (f.plays >= 20) {
             options += "plays:${f.title}" to pick("f-plays", listOf(
                 "You've played this one ${f.plays} times, so I know you're into it.",
-                "${f.plays} plays and counting on this one.",
+                "${f.plays} plays and counting on this one. [chuckle]",
             ))
         }
         if (f.lastPlayedDays >= 180 && f.plays >= 3) {
             val span = if (f.lastPlayedDays >= 730) "${f.lastPlayedDays / 365} years" else if (f.lastPlayedDays >= 365) "over a year" else "about ${f.lastPlayedDays / 30} months"
             options += "gone:${f.title}" to pick("f-gone", listOf(
-                "You haven't played this in $span.",
+                "You haven't played this one in $span, so... let's fix that.",
                 "It's been $span since you last heard this one.",
             ))
         }
         if (f.plays == 0 && f.addedDays in 0..45) {
             options += "new:${f.title}" to pick("f-new", listOf(
-                "This one just landed in your library and you haven't played it yet.",
-                "Brand new to your library. First listen.",
+                "This one just landed in your library, and you haven't played it yet.",
+                "Brand new to your library. First listen, let's see what you think.",
             ))
         } else if (f.plays == 0 && f.artistPlays >= 25) {
             options += "unplayed:${f.title}" to "You play a lot of $a, but you've never played this one."
@@ -251,15 +250,15 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
         }
         if (f.fans in 1..25_000) {
             options += "small:${f.artist}" to pick("f-small", listOf(
-                "$a is still pretty underground, so you're ahead of the curve here.",
-                "Not a lot of people know $a yet. You're early.",
+                "$a is still pretty underground, so you're kind of ahead of the curve here.",
+                "Not a lot of people know $a yet. You're early on this one.",
             ))
         } else if (f.fans >= 8_000_000) {
-            options += "big:${f.artist}" to pick("f-big", listOf("$a needs no introduction.", "One of the biggest artists out there, $a."))
+            options += "big:${f.artist}" to pick("f-big", listOf("$a, honestly, needs no introduction.", "One of the biggest artists out there right now."))
         }
         if (f.liked && f.plays < 20) options += "liked:${f.title}" to "It's one of your liked songs."
         if (allowBio && f.bio.isNotBlank() && f.artist !in saidBios) {
-            options += "bio:${f.artist}" to pick("f-bio", listOf("Quick background: ${f.bio}", "Little bit about them: ${f.bio}", "Fun fact: ${f.bio}"))
+            options += "bio:${f.artist}" to pick("f-bio", listOf("Quick bit of background... ${f.bio}", "Little bit about them: ${f.bio}", "Fun fact, ${f.bio}"))
         }
         val fresh = options.filter { it.first !in saidFacts }
         if (fresh.isEmpty()) return null
@@ -276,16 +275,16 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
         if (artists.size < 2) return null
         return pick("lineup", listOf(
             "Coming up, we've got ${listJoin(artists)}.",
-            "Stick around for ${listJoin(artists)}.",
-            "Later in this set: ${listJoin(artists)}.",
+            "Stick around, ${listJoin(artists)} are coming up too.",
+            "And later on, ${listJoin(artists)}.",
         ))
     }
 
     private fun backAnnounce(p: Song): String =
-        pick("back", listOf("That was ${song(p)}.", "${song(p)}, love that one.", "That was ${artist(p)}."))
+        pick("back", listOf("That was ${artist(p)}, ${title(p)}.", "${title(p)}... love that one.", "Mm, that was ${artist(p)}.", "${artist(p)} there, still hits."))
 
     private fun firstUp(f: Song): String =
-        pick("first", listOf("Here's ${song(f)}.", "Starting with ${song(f)}.", "Up first, ${song(f)}.", "Let's go. ${song(f)}.", "First up, ${artist(f)} with ${title(f)}."))
+        pick("first", listOf("Here's ${artist(f)} with ${title(f)}.", "Starting you off with ${title(f)}, from ${artist(f)}.", "Up first, ${song(f)}.", "Let's go. This is ${title(f)}.", "Kicking it off with ${artist(f)}."))
 
     // ------------------------------------------------------------------ helpers
 
@@ -331,6 +330,22 @@ class DjScript(seed: Long = System.currentTimeMillis()) {
             .replace(Regex("\\s+-\\s+.*(remaster|edit|version|mix|live|mono|stereo).*$", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s+(feat\\.?|ft\\.?|featuring)\\s.*$", RegexOption.IGNORE_CASE), "")
             .trim().ifEmpty { s }
+
+        private val sayGenre = mapOf("edm" to "EDM", "rnb" to "R&B", "r&b" to "R&B", "hip hop" to "hip-hop", "dnb" to "drum and bass", "lo fi" to "lo-fi", "lofi" to "lo-fi", "k pop" to "K-pop")
+
+        /**
+         * What a request was understood as, said the way a person would: describing words first, then the genre,
+         * then the rest ("edm • “melodic” • 1990s" -> "melodic EDM from the 1990s").
+         */
+        fun describeAsk(understood: String): String {
+            val parts = understood.split(" • ").map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("nothing fit") && it != "matched by sound" && !it.startsWith("about ") }
+            val words = parts.filter { it.startsWith("“") || it.startsWith("\"") }.map { it.trim('“', '”', '"') }
+            val decades = parts.filter { Regex("^\\d{4}s?$|^\\d{4}–\\d{4}$").matches(it) }
+            val others = parts.filter { it !in decades && !(it.startsWith("“") || it.startsWith("\"")) }
+            val genre = others.map { sayGenre[it.lowercase()] ?: it }
+            val core = (words + genre).take(4).joinToString(" ")
+            return (core + if (decades.isNotEmpty()) " from the ${decades.first()}" else "").trim()
+        }
 
         /** "A, B, C" artists as you'd say them: the first two, joined with "and". */
         fun speakArtist(s: String): String {

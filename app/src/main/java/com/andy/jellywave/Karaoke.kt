@@ -17,7 +17,10 @@ object Karaoke {
         private set
 
     /** How loud the vocals are in sing mode, 0 (gone) to 1 (as recorded). */
-    var vocals by mutableStateOf(Settings.prefs.getFloat("karaoke_vocals", 0.15f))
+    var vocals by mutableStateOf(
+        // The voice fully out by default (it used to leave 15% in as a guide, which sounded like the voice leaking).
+        Settings.prefs.getFloat("karaoke_vocals", 0f).let { if (it == 0.15f && !Settings.prefs.getBoolean("karaoke_vocals_moved", false)) 0f else it },
+    )
         private set
 
     /** What the audio thread uses: 1 = untouched. */
@@ -33,7 +36,7 @@ object Karaoke {
 
     fun changeVocals(v: Float) {
         vocals = v.coerceIn(0f, 1f)
-        Settings.prefs.edit().putFloat("karaoke_vocals", vocals).apply()
+        Settings.prefs.edit().putFloat("karaoke_vocals", vocals).putBoolean("karaoke_vocals_moved", true).apply()
         apply()
     }
 

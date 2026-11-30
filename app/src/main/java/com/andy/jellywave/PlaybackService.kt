@@ -30,6 +30,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -57,6 +60,12 @@ object Engine {
     @Volatile var sleepVol = 1f
     /** Asks the service to re-apply the volume (after [sleepVol] changes). */
     @Volatile var volumeChanged: (() -> Unit)? = null
+    /** Called just before another account is signed in: stops the music and saves the queue as the last account's. */
+    @Volatile var leaveAccount: (() -> Unit)? = null
+    /** Redraws the heart, thumbs down, shuffle and repeat buttons in the notification, lock screen and widgets. */
+    @Volatile var buttonsChanged: (() -> Unit)? = null
+    /** Has the DJ say something right now, over the music (ducked), e.g. "You got it" when you ask for something. */
+    @Volatile var djSay: ((String) -> Unit)? = null
 }
 
 @UnstableApi
@@ -134,7 +143,7 @@ class PlaybackService : MediaLibraryService() {
 
         val open = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.OPEN, "player"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
@@ -143,6 +152,19 @@ class PlaybackService : MediaLibraryService() {
         Engine.player = player
         Engine.reconfigure = { main.post { reconfigureOutput() } }
         Engine.volumeChanged = { main.post { applyVolume() } }
+        Engine.buttonsChanged = { main.post { refreshButtons() } }
+        Engine.leaveAccount = {
+            val run = {
+                saveQueue()
+                cancelCrossfade()
+                Speaker.stop()
+                player.stop()
+                player.clearMediaItems()
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) run() else main.post { run() }
+        }
+        refreshButtons()
+        Engine.djSay = { text -> main.post { if (Settings.djVoice) speak(text) } }
         main.post(crossfadeTick)
         main.post(lyricTick)
         Widget.refresh(this)
@@ -166,6 +188,7 @@ class PlaybackService : MediaLibraryService() {
         Engine.player = null
         Engine.reconfigure = null
         Engine.volumeChanged = null
+        Engine.djSay = null
         if (Engine.casting) { Engine.casting = false; LocalServer.stop() }
         runCatching { BitPerfect.clear(this) }
         OutputRoute.stop()
@@ -225,6 +248,7 @@ class PlaybackService : MediaLibraryService() {
             lastKey?.let { prev -> Library.get(prev)?.let { pt -> if (Resume.isLongForm(pt)) Resume.save(prev, lastPos, pt.durationMs) } }
             lastKey = mediaItem?.mediaId
             startedAt = System.currentTimeMillis() / 1000
+            refreshButtons()
             Library.get(mediaItem?.mediaId)?.let { t ->
                 if (Resume.isLongForm(t)) {
                     val r = Resume.get(t.key)
@@ -251,17 +275,41 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            // You skipped or seeked in the middle of a blend: the blend ends right there, so the song you picked plays
+            // at once, at full volume and normal speed (it used to keep fading the old song out over the new one).
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                android.util.Log.i("JW-Automix", "seek: ${oldPosition.mediaItemIndex}→${newPosition.mediaItemIndex} fading=$fading ours=$transitionSeek")
+                if (transitionSeek) transitionSeek = false
+                else if (fading) endBlendNow()
+            }
+            // Skipped while the DJ is talking: the DJ stops right away and the music comes back up.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+                Speaker.stop()
+                if (duckVol < 1f) unduck()
+            }
+            // A song was left or ended: tell the taste model how much of it was heard and whether it was skipped.
+            val oldKey = oldPosition.mediaItem?.mediaId
+            if (oldKey != null && oldKey != newPosition.mediaItem?.mediaId &&
+                (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION || reason == Player.DISCONTINUITY_REASON_SEEK)
+            ) {
+                val dur = Library.get(oldKey)?.durationMs ?: 0L
+                YourTaste.listened(oldKey, oldPosition.positionMs, dur, userLeft = reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION && !fadingInto(newPosition))
+            }
             // After a seek, the large widget's running clock needs a new starting point.
             if (reason == Player.DISCONTINUITY_REASON_SEEK) Widget.refresh(this@PlaybackService)
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) Preload.update(this@PlaybackService, player)
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                Preload.update(this@PlaybackService, player)
+                // Our own new shuffle order changes the timeline too; that isn't a new queue.
+                if (settingMixOrder) settingMixOrder = false else queueVersion++
+            }
         }
 
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = Preload.update(this@PlaybackService, player)
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { Preload.update(this@PlaybackService, player); refreshButtons(); queueVersion++ }
 
-        override fun onRepeatModeChanged(repeatMode: Int) = Preload.update(this@PlaybackService, player)
+        override fun onRepeatModeChanged(repeatMode: Int) { Preload.update(this@PlaybackService, player); refreshButtons() }
 
         override fun onTracksChanged(tracks: Tracks) {
             if (Engine.bitPerfect) {
@@ -288,6 +336,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // Pausing pauses the DJ too (not while the song is just buffering), and playing picks it back up.
+            if (isPlaying) Speaker.resume() else if (!player.playWhenReady) Speaker.pause()
             lastPos = player.currentPosition
             reportedId?.let { id -> val pos = lastPos; io.launch { Server.api.reportProgress(id, pos, !isPlaying) } }
             main.removeCallbacks(tick)
@@ -375,12 +425,84 @@ class PlaybackService : MediaLibraryService() {
     private var planned: Plan? = null
 
     /** A transition that has been lined up: where to switch, how long to blend, and (for beat-matching) how. */
-    private class Plan(val instance: String, val switchAt: Long, val fadeMs: Long, val ratio: Float, val nextStart: Long, val beatPeriod: Float)
+    private class Plan(val instance: String, val switchAt: Long, val fadeMs: Long, val ratio: Float, val nextStart: Long, val beatPeriod: Float, val style: String = "blend", val automix: Boolean = false)
+
+    // ---------- Automix: songs in an order that mixes ----------
+
+    private var pickedFor: String? = null
+
+    /**
+     * Automix in a playlist (not shuffled, not the DJ, not one album): when the next song won't blend with this one,
+     * the best-blending song from the next dozen comes forward to play next. Once per song, early, before the blend
+     * is planned. Albums play in order; shuffle, radio and the DJ already go in mixing order.
+     */
+    private fun pickNextThatMixes(instance: String, curKey: String) {
+        if (pickedFor == instance) return
+        pickedFor = instance
+        if (!Settings.beatmatch || !Settings.automixPick || player.shuffleModeEnabled || Dj.active) return
+        val cur = player.currentMediaItemIndex
+        val n = player.mediaItemCount
+        if (cur + 2 >= n) return
+        val upcoming = (cur + 1 until minOf(n, cur + 13)).map { it to player.getMediaItemAt(it).mediaId }
+        val here = Library.get(curKey) ?: return
+        val albums = upcoming.mapNotNull { Library.get(it.second)?.albumKey }.toSet() + here.albumKey
+        if (albums.size <= 1) return
+        val a = Automix.bpmOf(curKey) ?: return
+        val reach = kotlin.math.ln(1 + Settings.automixStretch.coerceIn(2, 16) / 100.0)
+        Automix.bpmOf(upcoming[0].second)?.let { if (Automix.distance(a, it) <= reach) return }
+        val best = upcoming.drop(1).mapNotNull { (i, k) -> Automix.bpmOf(k)?.let { i to Automix.distance(a, it) } }
+            .filter { it.second <= reach }.minByOrNull { it.second } ?: return
+        player.moveMediaItem(best.first, cur + 1)
+        android.util.Log.i("JW-Automix", "next song swapped for one that blends (from ${best.first - cur} ahead, ${"%.1f".format(best.second * 100)}% tempo apart)")
+    }
+
+    private var queueVersion = 0
+    private var mixCheck = 0
+    private var mixOrderFor = ""
+    private var settingMixOrder = false
+    private val mixWorker = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "jw-mixorder").apply { isDaemon = true } }
+
+    /**
+     * Shuffle with Automix and "Pick songs that mix": the songs still to come go in an order where neighbours have
+     * close tempos (what's been played stays where it was). Redone when the queue or the settings change.
+     */
+    private fun applyMixOrder() {
+        val want = player.shuffleModeEnabled && Settings.beatmatch && Settings.automixPick && !Dj.active && player.mediaItemCount >= 3
+        val id = if (want) "$queueVersion|${player.mediaItemCount}" else ""
+        if (id == mixOrderFor) return
+        mixOrderFor = id
+        if (!want) return
+        val n = player.mediaItemCount
+        val cur = player.currentMediaItemIndex
+        val keys = Array(n) { player.getMediaItemAt(it).mediaId }
+        val played = ArrayList<Int>()
+        val tl = player.currentTimeline
+        var i = cur
+        while (played.size < n) {
+            i = tl.getPreviousWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+            if (i == C.INDEX_UNSET) break
+            played.add(0, i)
+        }
+        mixWorker.execute {
+            val done = played.toHashSet().apply { add(cur) }
+            val rest = (0 until n).filter { it !in done }.map { it.toString() }
+            val ordered = Automix.order(listOf(cur.toString()) + rest, { s -> Automix.bpmOf(keys[s.toInt()]) }, cur.toString()).map { it.toInt() }
+            val full = (played + ordered).toIntArray()
+            main.post {
+                if (full.size == player.mediaItemCount && player.currentMediaItemIndex == cur && player.shuffleModeEnabled) {
+                    settingMixOrder = true
+                    player.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(full, System.nanoTime()))
+                    android.util.Log.i("JW-Automix", "queue in mixing order (${full.size} songs)")
+                }
+            }
+        }
+    }
 
     /** Checks several times a second whether it's time to start blending into the next song. */
     private val crossfadeTick = object : Runnable {
         override fun run() {
             main.postDelayed(this, 100)
+            if (++mixCheck % 10 == 0) applyMixOrder()
             if (fading || !player.isPlaying || Engine.casting) return
             val cur = player.currentMediaItem ?: return
             val instance = "${player.currentMediaItemIndex}:${cur.mediaId}"
@@ -396,8 +518,12 @@ class PlaybackService : MediaLibraryService() {
                 Library.get(cur.mediaId)?.let { seed ->
                     val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
                     val original = items.filterNot(Radio::isRadio).mapNotNull { Library.get(it.mediaId) }
-                    val more = Radio.more(radio, original, seed, items.map { it.mediaId }.toHashSet())
-                        .mapNotNull { Library.mediaItemFor(it.key)?.let(Radio::mark) }
+                    val found = Radio.more(radio, original, seed, items.map { it.mediaId }.toHashSet())
+                    // Automix: radio songs in an order that blends, starting from the song playing now.
+                    val ordered = if (Settings.beatmatch && Settings.automixPick) {
+                        Automix.order(listOf(seed.key) + found.map { it.key }, Automix::bpmOf, seed.key).drop(1).mapNotNull { k -> found.firstOrNull { it.key == k } }
+                    } else found
+                    val more = ordered.mapNotNull { Library.mediaItemFor(it.key)?.let(Radio::mark) }
                     if (more.isNotEmpty()) player.addMediaItems(more)
                 }
             }
@@ -410,6 +536,7 @@ class PlaybackService : MediaLibraryService() {
             // The DJ talks like Spotify's: over the last seconds of this song and on into the start of the next.
             if (djTalkOver(instance, cur, pos, dur)) return
             if (player.repeatMode == Player.REPEAT_MODE_ONE || !player.hasNextMediaItem() || Engine.bitPerfect) return
+            if (pos < dur - 45_000) pickNextThatMixes(instance, cur.mediaId)
             val nextItem = player.getMediaItemAt(player.nextMediaItemIndex)
             val plan = planned?.takeIf { it.instance == instance } ?: makePlan(instance, cur, nextItem, dur)?.also { planned = it } ?: return
             val speed = player.playbackParameters.speed
@@ -440,13 +567,21 @@ class PlaybackService : MediaLibraryService() {
         if (djWantsTalk(next.mediaId)) return null
         val a = Analysis.get(cur.mediaId)
         val b = Analysis.get(next.mediaId)
-        // Beat-matched DJ transition: line up the beats, match the tempo, blend over 16 beats.
-        if (Dj.active && Settings.beatmatch && a != null && b != null && a.period > 200f && b.period > 200f) {
+        // Automix: line up the beats, match the tempo, blend over 16 beats. In DJ sets and in everything else you
+        // play (not inside one album unless crossfading albums is on: albums and live sets are made seamless; never
+        // audiobooks or podcasts).
+        val ct = Library.get(cur.mediaId)
+        val nt = Library.get(next.mediaId)
+        val spoken = listOf(ct, nt).any { it != null && (Library.isAudiobook(it) || it.source == Source.PODCAST) }
+        val sameAlbum = ct != null && nt != null && ct.albumKey == nt.albumKey
+        val automix = Settings.beatmatch && !spoken && (Dj.active || !sameAlbum || Settings.crossfadeSameAlbum)
+        if (automix && a != null && b != null && a.period > 200f && b.period > 200f) {
             var ratio = b.period / a.period
             while (ratio > 1.45f) ratio /= 2f
             while (ratio < 0.69f) ratio *= 2f
-            if (ratio in 0.92f..1.08f) {
-                val fade = (16 * a.period).toLong()
+            val stretch = 1f + Settings.automixStretch.coerceIn(2, 16) / 100f
+            if (ratio in (1f / stretch)..stretch) {
+                val fade = (Settings.automixBeats.coerceIn(4, 64) * a.period).toLong()
                 val last = dur - fade - 1500
                 if (last > 30_000) {
                     val bar = 4 * a.period
@@ -454,12 +589,17 @@ class PlaybackService : MediaLibraryService() {
                     val switchAt = (a.phase + k * bar).toLong()
                     if (switchAt > player.currentPosition + 4000) {
                         val nextStart = (((b.phase % b.period) + b.period) % b.period).toLong()
-                        return Plan(instance, switchAt, fade, ratio, nextStart, a.period)
+                        val style = Automix.pickStyle(cur.mediaId, next.mediaId, beatMatched = true)
+                        android.util.Log.i("JW-Automix", "beat-matched blend planned: ${"%.1f".format(60000 / a.period)}→${"%.1f".format(60000 / b.period)} BPM, tempo x${"%.3f".format(ratio)}, $style, ${fade} ms, at ${switchAt} of $dur")
+                        return Plan(instance, switchAt, fade, ratio, nextStart, a.period, style, automix = true)
                     }
                 }
             }
         }
-        val sec = if (Dj.active && Settings.crossfadeSec == 0) 6 else Settings.crossfadeSec
+        // Songs that don't beat-match still blend when Automix is on (6 seconds, in the chosen style), and in the DJ;
+        // otherwise it's the crossfade setting (off = back to back).
+        val sec = if ((Dj.active || automix) && Settings.crossfadeSec == 0) 6 else Settings.crossfadeSec
+        if (automix) android.util.Log.i("JW-Automix", "no beat match (${a?.period?.let { "%.0f".format(60000 / it) } ?: "?"}→${b?.period?.let { "%.0f".format(60000 / it) } ?: "?"} BPM): ${if (sec > 0) "$sec s blend" else "back to back"}")
         if (sec <= 0 || dur < sec * 2000L + 5000) return null
         if (!Settings.crossfadeSameAlbum && !Dj.active) {
             val x = Library.get(cur.mediaId)?.albumKey
@@ -468,7 +608,7 @@ class PlaybackService : MediaLibraryService() {
         }
         val switchAt = dur - sec * 1000L
         if (switchAt <= player.currentPosition + 3500) return null
-        return Plan(instance, switchAt, sec * 1000L, 1f, 0L, 0f)
+        return Plan(instance, switchAt, sec * 1000L, 1f, 0L, 0f, if (automix) Automix.pickStyle(cur.mediaId, next.mediaId, beatMatched = false) else "blend", automix = automix)
     }
 
     private fun startTransition(plan: Plan) {
@@ -482,6 +622,16 @@ class PlaybackService : MediaLibraryService() {
         fadeVol = 0f
         applyVolume()
         val base = PlaybackParameters(Settings.speed, Settings.pitch)
+        // The style of this blend, and the waveforms merging on the player screen.
+        val style = plan.style
+        Eq.processor.resetFx()
+        tailProcessor.resetFx()
+        if (style == "echo") tailProcessor.fxEchoMs = (if (plan.beatPeriod > 0f) plan.beatPeriod / 2f else 250f)
+        val fromKey = player.currentMediaItem?.mediaId.orEmpty()
+        val toKey = player.getMediaItemAt(player.nextMediaItemIndex).mediaId
+        Automix.now = Automix.Transition(fromKey, toKey, android.os.SystemClock.elapsedRealtime(), plan.fadeMs, style, plan.automix)
+        android.util.Log.i("JW-Automix", "blend started: $style, ${plan.fadeMs} ms, beat-matched=${plan.beatPeriod > 0f}")
+        transitionSeek = true
         if (plan.ratio != 1f) {
             player.seekTo(player.nextMediaItemIndex, plan.nextStart)
             player.playbackParameters = PlaybackParameters(plan.ratio * base.speed, base.pitch)
@@ -490,20 +640,42 @@ class PlaybackService : MediaLibraryService() {
             player.seekToNextMediaItem()
         }
         fadeStep = 0
-        val steps = (plan.fadeMs / 100).toInt().coerceAtLeast(1)
+        // 40 ms steps: volumes and the transition effects glide rather than step.
+        val steps = (plan.fadeMs / 40).toInt().coerceAtLeast(1)
         main.post(object : Runnable {
             override fun run() {
                 if (!fading) return
                 fadeStep++
                 val x = (fadeStep.toFloat() / steps).coerceIn(0f, 1f)
-                fadeVol = sin(x * PI / 2).toFloat()
+                val (inVol, outVol) = when (style) {
+                    // The new song comes in without its bass; halfway, the basses swap over on the beat.
+                    "bassswap" -> {
+                        val swap = ((x - 0.45f) / 0.1f).coerceIn(0f, 1f)
+                        Eq.processor.fxLowCut = 1f - swap
+                        tailProcessor.fxLowCut = swap
+                        (x / 0.35f).coerceIn(0f, 1f) to 1f - ((x - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                    }
+                    // A high-pass sweeps up through the old song as it fades.
+                    "filter" -> {
+                        tailProcessor.fxHighpassHz = (30.0 * Math.pow(2000.0 / 30.0, x.toDouble())).toFloat()
+                        sin(x * PI / 2).toFloat() to cos(x * PI / 2).toFloat()
+                    }
+                    // The old song drops out into an echo of its last beats, which dies away under the new one.
+                    "echo" -> {
+                        tailProcessor.fxEchoSend = if (x < 0.22f) 1f else 0f
+                        tailProcessor.fxDry = 1f - (x / 0.2f).coerceIn(0f, 1f)
+                        sin(x * PI / 2).toFloat() to 1f
+                    }
+                    else -> sin(x * PI / 2).toFloat() to cos(x * PI / 2).toFloat()
+                }
+                fadeVol = inVol
                 applyVolume()
-                t.volume = (cos(x * PI / 2).toFloat() * duckVol * Engine.sleepVol).coerceIn(0f, 1f)
+                t.volume = (outVol * duckVol * Engine.sleepVol).coerceIn(0f, 1f)
                 if (x >= 1f) {
                     finishCrossfade()
                     if (plan.ratio != 1f) easeTempo(plan.ratio * base.speed, base)
                 } else {
-                    main.postDelayed(this, 100)
+                    main.postDelayed(this, 40)
                 }
             }
         })
@@ -536,15 +708,31 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** Set while the blend itself moves to the next song, so that move isn't taken for you skipping. */
+    private var transitionSeek = false
+
+    private fun endBlendNow() {
+        android.util.Log.i("JW-Automix", "you skipped mid-blend: ended it")
+        armedFor = null
+        finishCrossfade()
+        player.playbackParameters = PlaybackParameters(Settings.speed, Settings.pitch)
+    }
+
     private fun finishCrossfade() {
         fading = false
         planned = null
+        Eq.processor.resetFx()
+        tailProcessor.resetFx()
+        Automix.now = null
         tail?.let { it.stop(); it.clearMediaItems() }
         fadeVol = 1f
         applyVolume()
     }
 
-    private fun cancelCrossfade() {
+    /** True when the player moved on by itself in a blend (a crossfade or DJ transition), not because of the user. */
+    private fun fadingInto(@Suppress("UNUSED_PARAMETER") p: Player.PositionInfo) = fading
+
+        private fun cancelCrossfade() {
         armedFor = null
         planned = null
         if (fading) finishCrossfade() else tail?.let { if (it.mediaItemCount > 0) { it.stop(); it.clearMediaItems() } }
@@ -685,7 +873,10 @@ class PlaybackService : MediaLibraryService() {
     // ---------- DJ ----------
 
     @Volatile private var djFilling = false
+    private var djPrevKey: String? = null
     private var talkedFor: String? = null
+    /** The song the DJ already introduced by talking over the end of the one before (no second line for it). */
+    private var talkedInto: String? = null
 
     private fun djWantsTalk(nextKey: String) = Dj.active && Settings.djVoice && PcVoice.usable() && Dj.intros.containsKey(nextKey)
 
@@ -714,7 +905,9 @@ class PlaybackService : MediaLibraryService() {
         val lead = (len - intro * 0.85).toLong().coerceIn(2_500L, 9_000L)
         if (left > lead) return false
         talkedFor = instance
+        talkedInto = nextKey
         Dj.intros.remove(nextKey)
+        android.util.Log.i("JW-DJ", "talk-over: ${left} ms left in this song, line ${len} ms, next intro ${intro} ms")
         if (armedFor == instance && !fading) cancelCrossfade()
         val curKey = cur.mediaId
         speak(line, stillWanted = {
@@ -738,9 +931,27 @@ class PlaybackService : MediaLibraryService() {
             // whole short track) is what a real DJ never does.
             val window = ((Dj.introMs[key] ?: 0L) - 1_500L).coerceIn(7_000L, 20_000L)
             val wanted = { player.currentMediaItem?.mediaId == key && player.currentPosition < window }
+            val first = Dj.firstSongPending
+            Dj.firstSongPending = false
+            // A new set starts when the set name changes (or it's the first song of the session).
+            val newSet = first || (djPrevKey != null && Dj.labels[key] != Dj.labels[djPrevKey])
+            djPrevKey = key
+            val ready = line != null && PcVoice.ready(line)
+            val introduced = key == talkedInto
+            if (introduced) talkedInto = null
             when {
-                opener != null && line != null -> speak(opener, wanted) { speak(line, wanted) }
-                opener != null -> speak(opener, wanted)
+                introduced -> {}
+                // The song's own line is on the phone: say it right now.
+                ready -> speak(line!!, wanted)
+                // Not ready at its moment: never silence where the DJ should talk. An always-ready line now
+                // (a greeting to start, a set change between sets); mid-set comments are simply skipped.
+                newSet -> {
+                    val fb = Dj.fallback(opening = first)
+                    if (fb != null) {
+                        android.util.Log.i("JW-DJ", "own line not ready: said a ready one instead")
+                        speak(fb) { unduck() }
+                    } else if (line != null) speak(line, wanted)
+                }
                 line != null -> speak(line, wanted)
             }
         }
@@ -761,7 +972,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun speak(text: String, stillWanted: () -> Boolean = { true }, then: (() -> Unit)? = null) {
+        val asked = System.currentTimeMillis()
         DjVoice.speak(text, stillWanted, onStart = {
+            android.util.Log.i("JW-DJ", "talking (${text.length} chars) ${System.currentTimeMillis() - asked} ms after asked, song at ${player.currentPosition} ms of ${player.duration}")
             duckVol = 0.25f
             applyVolume()
         }) {
@@ -811,7 +1024,96 @@ class PlaybackService : MediaLibraryService() {
         return ImmutableList.copyOf(list.subList(from, (from + size).coerceAtMost(list.size)))
     }
 
+    // ------------------------------------------------------------------ heart, thumbs down, shuffle, repeat
+
+    private val cmdLike = SessionCommand("jw.like", android.os.Bundle.EMPTY)
+    private val cmdDislike = SessionCommand("jw.dislike", android.os.Bundle.EMPTY)
+    private val cmdShuffle = SessionCommand("jw.shuffle", android.os.Bundle.EMPTY)
+    private val cmdRepeat = SessionCommand("jw.repeat", android.os.Bundle.EMPTY)
+
+    /**
+     * The extra buttons beside play, previous and next. The phone's media controls (notification and lock screen)
+     * show the first two (thumbs down on the left, heart on the right); Android Auto and watches can show them all.
+     */
+    private fun buttons(): List<CommandButton> {
+        val t = Library.get(player.currentMediaItem?.mediaId)
+        val liked = t != null && Library.isFavorite(t)
+        val disliked = t != null && YourTaste.isDisliked(t)
+        return listOf(
+            CommandButton.Builder(if (disliked) CommandButton.ICON_THUMB_DOWN_FILLED else CommandButton.ICON_THUMB_DOWN_UNFILLED)
+                .setDisplayName(if (disliked) "Play this again" else "Don't play this").setSessionCommand(cmdDislike).build(),
+            CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                .setDisplayName(if (liked) "Remove from liked songs" else "Like").setSessionCommand(cmdLike).build(),
+            CommandButton.Builder(if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+                .setDisplayName(if (player.shuffleModeEnabled) "Shuffle on" else "Shuffle off").setSessionCommand(cmdShuffle).build(),
+            CommandButton.Builder(
+                when (player.repeatMode) { Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE; Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL; else -> CommandButton.ICON_REPEAT_OFF },
+            ).setDisplayName(when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "Repeat this song"; Player.REPEAT_MODE_ALL -> "Repeat all"; else -> "Repeat off" })
+                .setSessionCommand(cmdRepeat).build(),
+        )
+    }
+
+    private var shownButtons = ""
+
+    private fun refreshButtons() {
+        val session = session ?: return
+        val b = buttons()
+        val id = b.joinToString { "${it.displayName}" } + player.currentMediaItem?.mediaId
+        if (id == shownButtons) return
+        shownButtons = id
+        session.setCustomLayout(b)
+        Widget.refresh(this)
+    }
+
+    /** A tap on one of [buttons] (from the notification, lock screen, a watch or the car). */
+    private fun onButton(action: String): Boolean {
+        val t = Library.get(player.currentMediaItem?.mediaId)
+        when (action) {
+            "jw.like" -> t?.let { Library.toggleFavorite(it) }
+            "jw.dislike" -> t?.let {
+                if (YourTaste.isDisliked(it)) YourTaste.allow(it)
+                else { YourTaste.dislike(it); if (player.hasNextMediaItem()) player.seekToNext() }
+            }
+            "jw.shuffle" -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+            "jw.repeat" -> player.repeatMode = when (player.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+            else -> return false
+        }
+        shownButtons = ""
+        refreshButtons()
+        return true
+    }
+
     private inner class LibraryCallback : MediaLibrarySession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(cmdLike).add(cmdDislike).add(cmdShuffle).add(cmdRepeat).build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .setCustomLayout(ImmutableList.copyOf(buttons()))
+                .build()
+        }
+
+        override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+            if (playerCommand == Player.COMMAND_SEEK_TO_NEXT || playerCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ||
+                playerCommand == Player.COMMAND_SEEK_TO_PREVIOUS || playerCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) {
+                android.util.Log.i("JW-Automix", "command $playerCommand from ${controller.packageName}: index ${player.currentMediaItemIndex}/${player.mediaItemCount}, hasNext=${player.hasNextMediaItem()}, fading=$fading")
+            }
+            return super.onPlayerCommandRequest(session, controller, playerCommand)
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: android.os.Bundle,
+        ): ListenableFuture<SessionResult> =
+            if (onButton(customCommand.customAction)) Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            else super.onCustomCommand(session, controller, customCommand, args)
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -928,16 +1230,16 @@ object Queue {
 
     fun save(keys: List<String>, index: Int, positionMs: Long) {
         Settings.prefs.edit()
-            .putString("q_keys", keys.joinToString("\n"))
-            .putInt("q_index", index)
-            .putLong("q_pos", positionMs)
+            .putString(Servers.pk("q_keys"), keys.joinToString("\n"))
+            .putInt(Servers.pk("q_index"), index)
+            .putLong(Servers.pk("q_pos"), positionMs)
             .apply()
     }
 
     fun load(): Saved {
         val p = Settings.prefs
-        val keys = p.getString("q_keys", "")!!.split('\n').filter { it.isNotEmpty() }
-        return Saved(keys, p.getInt("q_index", 0), p.getLong("q_pos", 0L))
+        val keys = p.getString(Servers.pk("q_keys"), "")!!.split('\n').filter { it.isNotEmpty() }
+        return Saved(keys, p.getInt(Servers.pk("q_index"), 0), p.getLong(Servers.pk("q_pos"), 0L))
     }
 }
 

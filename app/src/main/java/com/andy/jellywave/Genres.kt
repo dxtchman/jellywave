@@ -37,8 +37,10 @@ object Genres {
     /** Families per song for [tracks] (normally Library.visible()). Blocking the first time for a new library. */
     fun of(tracks: List<Track> = Library.visible()): Map<String, Set<String>> {
         val i = index
-        if (i != null && (i.source === tracks || i.source.size == tracks.size && i.families.size >= tracks.size)) return i.families
-        return build(tracks).also { index = it }.families
+        // One index for the whole library: asking about a few songs (a mix, a request) looks them up in it.
+        if (i != null && (i.source === tracks || tracks.all { i.families.containsKey(it.key) })) return i.families
+        val all = Library.visible().let { v -> if (v.size >= tracks.size) v else tracks }
+        return build(all).also { index = it }.families
     }
 
     /** What's ready without working (empty until the first [of]). */

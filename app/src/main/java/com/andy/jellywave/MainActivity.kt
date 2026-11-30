@@ -4,6 +4,7 @@ import kotlinx.coroutines.launch
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Library.init(this)
+        opened(intent)
         setContent {
             JellywaveTheme {
                 Surface(color = JW.bg) { App() }
@@ -74,13 +76,34 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // The DJ starts instantly: wake the PC's voice and have a session ready while you look around.
         PcVoice.warm()
-        com.andy.jellywave.ui.UiState.scope.launch { kotlinx.coroutines.delay(4_000); Dj.prepare() }
+        com.andy.jellywave.ui.UiState.scope.launch {
+            kotlinx.coroutines.delay(4_000)
+            YourTaste.rebuild()
+            Dj.prepare()
+            Dj.prepareFallbacks()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Files.autoBackup() }
+        }
         PlayerUi.connect(this)
     }
 
     override fun onStop() {
         super.onStop()
         PlayerUi.release()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+    }
+
+    /** The notification and widgets open the player ("player") or the playing song's options ("menu"). */
+    private fun opened(i: Intent?) {
+        i?.getStringExtra(OPEN)?.let { UiState.pendingOpen = it }
+        i?.removeExtra(OPEN)
+    }
+
+    companion object {
+        const val OPEN = "jw_open"
     }
 }
 
@@ -112,6 +135,8 @@ fun App() {
         if (Server.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L && !Settings.offline) Library.sync()
         else Library.whenLoaded { TasteProfile.check() }
     }
+
+    LaunchedEffect(UiState.pendingOpen) { if (UiState.pendingOpen != null) playerOpen = true }
 
     val nav = remember {
         Nav(
@@ -152,8 +177,11 @@ fun App() {
                             is Route.SmartR -> SmartScreen(route.kind)
                             Route.Search -> SearchScreen()
                             Route.SettingsR -> SettingsScreen()
+                            is Route.SettingsPageR -> com.andy.jellywave.ui.SettingsPage(route.page)
+                            Route.TasteR -> com.andy.jellywave.ui.TasteScreen()
                             Route.EqR -> EqScreen()
                             Route.AutoEqR -> com.andy.jellywave.ui.AutoEqScreen()
+                            Route.RoomTuneR -> com.andy.jellywave.ui.RoomTuneScreen()
                             is Route.MixR -> MixScreen(route.id)
                             is Route.PromptR -> com.andy.jellywave.ui.PromptScreen(route.text)
                             Route.VoiceR -> VoiceScreen()

@@ -274,15 +274,28 @@ object Servers {
     fun newId(): String = "s" + java.util.UUID.randomUUID().toString().replace("-", "").take(8)
 
     private fun apply(a: ServerAccount?) {
+        val changed = Settings.serverAccount != a?.id.orEmpty() || Settings.userId != a?.userId.orEmpty()
+        // The last person's music stops and their queue is saved as theirs, before anything switches over.
+        if (changed) Engine.leaveAccount?.invoke()
         Settings.server = a?.url.orEmpty()
         Settings.token = a?.token.orEmpty()
         Settings.userId = a?.userId.orEmpty()
-        Settings.userName = a?.userName ?: Settings.userName
+        Settings.userName = a?.userName.orEmpty()
         Settings.serverName = a?.serverName.orEmpty()
         Settings.serverKind = (a?.kind ?: ServerKind.JELLYFIN).name
         Settings.serverNs = a?.ns.orEmpty()
         Settings.plexMachine = a?.machineId.orEmpty()
         Settings.serverAccount = a?.id.orEmpty()
+        if (changed) {
+            // Nothing of one person's carries over to the next: their DJ, taste and history are their own.
+            History.accountChanged()
+            TasteProfile.accountChanged()
+            YourTaste.accountChanged()
+            Dj.accountChanged()
+            Podcasts.init()
+            Library.reloadAccount()
+            PlayerUi.accountChanged()
+        }
     }
 
     /**

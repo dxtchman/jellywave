@@ -25,5 +25,7 @@
         </FrameLayout>
         <ImageButton android:id="@+id/w_next" android:layout_width="40dp" android:layout_height="44dp"
             android:background="@android:color/transparent" android:contentDescription="Next" android:src="@drawable/ic_w_next" />
+        <ImageButton android:id="@+id/w_like" android:layout_width="38dp" android:layout_height="44dp"
+            android:background="@android:color/transparent" android:contentDescription="Like" android:src="@drawable/media3_icon_heart_unfilled" />
     </LinearLayout>
 </FrameLayout>

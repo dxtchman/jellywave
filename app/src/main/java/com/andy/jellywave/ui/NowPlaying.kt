@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -38,6 +39,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ThumbDownOffAlt
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -49,6 +56,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
@@ -103,6 +111,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -113,6 +128,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -247,13 +263,24 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val nav = LocalNav.current
     val t = PlayerUi.current
     val tint = rememberArtColor(t?.art ?: t?.let { com.andy.jellywave.ArtLookup.urlFor(it) })
+    // The page's own colour (from the cover) for the cover border and the play button, lifted on dark covers.
+    val vizColor = remember(tint) {
+        val c = tint.copy(alpha = 1f)
+        if (androidx.core.graphics.ColorUtils.calculateLuminance(c.toArgb()) < 0.25) lerp(c, Color.White, 0.45f) else c
+    }
     var showLyrics by remember { mutableStateOf(Settings.lyricsOpen) }
+    // One reading of the music for the waveform, the cover's border and the play button.
+    LiveVizDriver((Settings.visualizer || Settings.vizPulse) && !com.andy.jellywave.Engine.casting)
     var lyricLines by remember(t?.key) { mutableStateOf<List<LyricLine>?>(null) }
     LaunchedEffect(t?.key, Lyrics.updated) { if (t != null) lyricLines = Lyrics.load(t) }
     var wave by remember(t?.key) { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(t?.key, Settings.waveform) { wave = if (t != null && Settings.waveform) Waveforms.load(t) else null }
     var sheet by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(UiState.pendingOpen) {
+        if (UiState.pendingOpen == "menu" && t != null) menu = true
+        UiState.pendingOpen = null
+    }
     // Where your finger is on the seek bar while you drag it; the lyrics follow it.
     var scrubMs by remember(t?.key) { mutableStateOf<Long?>(null) }
 
@@ -303,15 +330,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", modifier = Modifier.size(30.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        when {
-                            com.andy.jellywave.Dj.active -> "DJ • " + com.andy.jellywave.Dj.setLabel.uppercase()
-                            t.source == Source.JELLYFIN -> (if (com.andy.jellywave.Server.owns(t)) com.andy.jellywave.Server.label.uppercase() else "SERVER") + if (com.andy.jellywave.Downloads.has(t.id)) " • DOWNLOADED" else " • STREAMING"
-                            else -> "ON THIS PHONE"
-                        },
-                        fontSize = 11.sp, letterSpacing = 1.5.sp, color = JW.dim,
-                    )
-                    Text(t.album, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // The tag, with the song's format and bitrate added ("JELLYFIN • STREAMING • FLAC • 1,008 KBPS").
+                    val quality by androidx.compose.runtime.produceState("", t.key) { value = com.andy.jellywave.Quality.of(t) }
+                    val tag = when {
+                        com.andy.jellywave.Dj.active -> "DJ" + com.andy.jellywave.Dj.setLabel.takeIf { it.isNotBlank() }?.let { " • " + it.uppercase() }.orEmpty()
+                        t.source == Source.JELLYFIN -> (if (com.andy.jellywave.Server.owns(t)) com.andy.jellywave.Server.label.uppercase() else "SERVER") + if (com.andy.jellywave.Downloads.has(t.id)) " • DOWNLOADED" else " • STREAMING"
+                        else -> "ON THIS PHONE"
+                    }
+                    // Where it's from on one line, how it's stored on the next (never wrapping in the middle).
+                    Text(tag, fontSize = 11.sp, letterSpacing = 1.2.sp, color = JW.dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(quality.uppercase().ifBlank { " " }, fontSize = 10.sp, letterSpacing = 1.2.sp, color = JW.faint, maxLines = 1,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
                 IconButton(onClick = { nav.push(Route.DevicesR) }) {
                     Icon(Icons.Rounded.Cast, "Cast and devices", tint = if (com.andy.jellywave.Engine.casting) JW.accent else JW.text)
@@ -328,10 +358,22 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize())
                     } else {
                         var drag by remember { mutableFloatStateOf(0f) }
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            // A square that always fits the space it has (a little under full width, so the lyric
+                            // preview gets room): never cropped, never over the buttons below, and the same size
+                            // while the lyrics fade in and out.
+                            val pulse = Settings.vizPulse
+                            val side = minOf(maxWidth * 0.88f, maxHeight) - (if (pulse) 28.dp else 0.dp)
+                            if (pulse) ArtVizBorder(side, vizColor, Modifier.size(side + 28.dp))
                             Art(
                                 t.art,
-                                Modifier.fillMaxWidth().aspectRatio(1f)
+                                Modifier.size(side)
+                                    .pointerInput("viz") {
+                                        detectTapGestures(onLongPress = {
+                                            Settings.vizPulse = !Settings.vizPulse
+                                            Library.toast(if (Settings.vizPulse) "Cover and play button visualizer on" else "Cover and play button visualizer off")
+                                        })
+                                    }
                                     .pointerInput(t.key) {
                                         detectHorizontalDragGestures(
                                             onDragEnd = {
@@ -350,30 +392,81 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
-            if (Settings.visualizer && !showLyrics) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // The visualizer lives inside the waveform now; songs without one still get the bars.
+            if (Settings.visualizer && !showLyrics && wave == null) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
+            // Sing on the left, Switch it up on the right, in the same spot with or without the lyrics. Turning Sing on
+            // from the cover opens the lyrics (that's where you sing along).
+            SingControls(onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true } })
+            Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(t.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
+                    run {
+                        Text(
+                            t.album.ifBlank { " " },
+                            fontSize = 15.sp,
+                            color = JW.text.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { onClose(); nav.push(Route.AlbumR(t.albumKey)) },
+                        )
+                    }
                     Text(
                         t.artist,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         color = JW.dim,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) },
+                        modifier = Modifier.clickable { onClose(); nav.push(Route.ArtistR(t.artistOrAlbumArtist)) },
+                    )
+                }
+                // Thumbs down (never again in the DJ, mixes or radio) next to the heart, both centered between the
+                // title and album lines.
+                Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
+                IconButton(onClick = {
+                    if (disliked) {
+                        com.andy.jellywave.YourTaste.allow(t)
+                        Library.toast("It can come up again")
+                    } else {
+                        com.andy.jellywave.YourTaste.dislike(t)
+                        Library.toast("Got it: it won't come up in the DJ, mixes or radio")
+                        com.andy.jellywave.PlayerUi.next()
+                    }
+                }, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this",
+                        tint = if (disliked) JW.accent else JW.text, modifier = Modifier.size(26.dp),
                     )
                 }
                 val fav = Library.isFavorite(t)
-                IconButton(onClick = { Library.toggleFavorite(t) }) {
-                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.text)
+                IconButton(onClick = { Library.toggleFavorite(t) }, modifier = Modifier.size(56.dp)) {
+                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.text, modifier = Modifier.size(34.dp))
+                }
                 }
             }
 
             val ll = lyricLines
-            if (!showLyrics && ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) {
-                LyricPreview(ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
+            if (!showLyrics) {
+                Box(Modifier.fillMaxWidth().height(70.dp)) {
+                    if (ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) LyricPreview(ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
+                }
             }
-            SeekBar(pos, dur, wave) { scrubMs = it }
+            // During an Automix blend the waveform morphs from the old song's shape into the new one's.
+            val blend = com.andy.jellywave.Automix.now
+            val fromWave by androidx.compose.runtime.produceState<FloatArray?>(null, blend?.fromKey) {
+                value = blend?.fromKey?.let { com.andy.jellywave.Library.get(it) }?.let { runCatching { Waveforms.load(it) }.getOrNull() }
+            }
+            val morph by androidx.compose.runtime.produceState(1f, blend) {
+                val b = blend
+                if (b == null) { value = 1f; return@produceState }
+                while (true) {
+                    val p = ((android.os.SystemClock.elapsedRealtime() - b.startedAt).toFloat() / b.ms.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    value = p
+                    if (p >= 1f) break
+                    delay(33)
+                }
+            }
+            SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }) { scrubMs = it }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = PlayerUi::toggleShuffle) {
@@ -382,36 +475,37 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconButton(onClick = PlayerUi::previous, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(40.dp))
                 }
-                FilledIconButton(
-                    onClick = PlayerUi::toggle,
-                    modifier = Modifier.size(76.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = JW.text, contentColor = JW.bg),
-                ) {
-                    if (PlayerUi.buffering && !PlayerUi.isPlaying) CircularProgressIndicator(Modifier.size(30.dp), color = JW.bg, strokeWidth = 3.dp)
-                    else Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", modifier = Modifier.size(44.dp))
-                }
+                PlayBubble(vizColor)
                 IconButton(onClick = PlayerUi::next, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(40.dp))
                 }
                 // Tap: repeat off / all / one. Hold: choose a radio mode.
                 val radioOn = Settings.radioMode != "off"
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).combinedClickable(
-                        onClick = PlayerUi::cycleRepeat,
-                        onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); sheet = "radio" },
-                    ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        when {
-                            radioOn -> Icons.Rounded.Radio
-                            PlayerUi.repeat == Player.REPEAT_MODE_ONE -> Icons.Rounded.RepeatOne
-                            else -> Icons.Rounded.Repeat
-                        },
-                        if (radioOn) "Radio: ${com.andy.jellywave.Radio.title(Settings.radioMode)}" else "Repeat",
-                        tint = if (radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF) JW.accent else JW.dim,
-                    )
+                // A small "hold" under the button (outside the round button, whose clip would cut it off).
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                            onClick = PlayerUi::cycleRepeat,
+                            onLongClick = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                sheet = "radio"
+                            },
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            when {
+                                radioOn -> Icons.Rounded.Radio
+                                PlayerUi.repeat == Player.REPEAT_MODE_ONE -> Icons.Rounded.RepeatOne
+                                else -> Icons.Rounded.Repeat
+                            },
+                            if (radioOn) "Radio: ${com.andy.jellywave.Radio.title(Settings.radioMode)}" else "Repeat",
+                            tint = if (radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF) JW.accent else JW.dim,
+                        )
+                    }
+                    // Always there: holding opens what plays after the queue (radio and more).
+                    Text("hold", fontSize = 10.sp, color = JW.dim, modifier = Modifier.align(Alignment.BottomCenter).offset(y = 14.dp))
                 }
             }
 
@@ -421,6 +515,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 ActionButton(Icons.Rounded.Equalizer, "EQ", com.andy.jellywave.Eq.enabled) { nav.push(Route.EqR) }
                 ActionButton(Icons.Rounded.Timer, sleepLabel(), SleepTimer.active) { sheet = "sleep" }
                 ActionButton(Icons.Rounded.Speed, if (PlayerUi.speed != 1f) "%.2fx".format(PlayerUi.speed) else "Speed", PlayerUi.speed != 1f || PlayerUi.pitch != 1f) { sheet = "speed" }
+                // Automix on or off, right here (also in Settings → Playback and sound).
+                // Tap: on or off. Hold: style, length and the other Automix options.
+                ActionButton(Icons.Rounded.AllInclusive, "Automix", Settings.beatmatch, onLongClick = { sheet = "automix" }) {
+                    Settings.beatmatch = !Settings.beatmatch
+                    com.andy.jellywave.Library.toast(if (Settings.beatmatch) "Automix on (hold the button for styles and options)" else "Automix off")
+                }
                 ActionButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", false) { sheet = "queue" }
             }
         }
@@ -433,6 +533,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 "queue" -> QueueSheet()
                 "sleep" -> SleepSheet { sheet = null }
                 "radio" -> RadioSheet { sheet = null }
+                "automix" -> Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 24.dp)) {
+                    Text("Automix", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    AutomixOptions()
+                }
                 else -> SpeedSheet()
             }
         }
@@ -487,9 +591,10 @@ private fun sleepLabel(): String {
 }
 
 @Composable
-private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(
-        Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        Modifier.clip(CircleShape).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, label, tint = if (on) JW.accent else JW.text, modifier = Modifier.size(22.dp))
@@ -498,7 +603,7 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 @Composable
-private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, onScrub: (Long?) -> Unit = {}) {
+private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? = null, morph: Float = 1f, blendLabel: String? = null, onScrub: (Long?) -> Unit = {}) {
     var dragging by remember { mutableStateOf(false) }
     var value by remember { mutableFloatStateOf(0f) }
     // After a seek, keep showing where you let go until the player has actually moved there.
@@ -533,7 +638,7 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, onScrub: (Long?) ->
     }
     Column {
         if (wave != null) {
-            WaveBar(wave, shown, if (dragging) played else null, onChange, onDone)
+            WaveBar(wave, shown, if (dragging) played else null, onChange, onDone, from, morph, Settings.visualizer)
         } else {
             Slider(
                 value = shown,
@@ -551,21 +656,50 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, onScrub: (Long?) ->
                 formatTime(shownMs), fontSize = 12.sp, modifier = Modifier.weight(1f),
                 color = if (dragging) JW.accent else JW.dim, fontWeight = if (dragging) FontWeight.Bold else null,
             )
+            if (blendLabel != null && morph < 1f) {
+                Text(blendLabel, fontSize = 11.sp, color = JW.accent.copy(alpha = (1f - morph * morph).coerceIn(0.3f, 1f)), fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp))
+            }
             Text("-" + formatTime((dur - shownMs).coerceAtLeast(0)), fontSize = 12.sp, color = JW.dim)
         }
     }
 }
 
 /**
- * The seek bar drawn as the song's waveform. Tap or drag anywhere on it. While you drag ([playing] is where the
- * song really is), the part between there and your finger lights up in the accent color, with a line at your finger.
+ * The seek bar drawn as the song's waveform. Tap or drag anywhere on it. Played bars are in the accent color (a soft
+ * gradient), what's still to come is grey. While playing, the bars ripple gently and the ones around the playhead
+ * pulse with the music (bass in the middle, highs toward the edges) with a soft glow. During a blend, the old song's
+ * waveform slides away to the left as the new one comes in from the right. While you drag ([playing] is where the
+ * song really is), the stretch between there and your finger turns white, with a line at your finger.
  */
 @Composable
-private fun WaveBar(wave: FloatArray, progress: Float, playing: Float?, onChange: (Float) -> Unit, onDone: () -> Unit) {
+private fun WaveBar(
+    wave: FloatArray, progress: Float, playing: Float?, onChange: (Float) -> Unit, onDone: () -> Unit,
+    from: FloatArray? = null, morph: Float = 1f, live: Boolean = false,
+) {
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
+    val bands = LiveViz.BANDS
+    val levels = LiveViz.levels
+    val moving = PlayerUi.isPlaying
+    // The ripple's clock (~30 frames a second while playing); the music itself comes from [LiveViz].
+    var clock by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(moving) {
+        while (moving) {
+            clock = (System.nanoTime() / 1_000_000_000.0).toFloat() % 1000f
+            delay(33)
+        }
+    }
+    @Suppress("UNUSED_VARIABLE") val tick = LiveViz.frame
+    // Each song's bars scaled to its own quietest and loudest parts: loud, heavily mastered songs no longer fill the
+    // whole height (blocky, with no room left to move), and every song keeps headroom for the pulse.
+    val shaped = remember(wave) { LiveViz.shape(wave) }
+    val shapedFrom = remember(from) { from?.let { LiveViz.shape(it) } }
+    val accent = JW.accent
+    val bright = lerp(accent, Color.White, 0.35f)
+    val rest = Color.White.copy(alpha = 0.22f)
     Canvas(
-        Modifier.fillMaxWidth().height(52.dp).padding(vertical = 4.dp).pointerInput(Unit) {
+        Modifier.fillMaxWidth().height(56.dp).padding(vertical = 4.dp).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
@@ -578,33 +712,212 @@ private fun WaveBar(wave: FloatArray, progress: Float, playing: Float?, onChange
             }
         },
     ) {
-        val n = wave.size
-        val w = size.width / n
+        val t = clock
+        @Suppress("UNUSED_VARIABLE") val vizTick = LiveViz.frame
         val mid = size.height / 2f
-        for (i in 0 until n) {
-            val h = (wave[i] * size.height).coerceAtLeast(w * 0.6f)
-            val x = i * w + w / 2f
-            val f = (i + 0.5f) / n
-            val color = when {
-                playing == null -> if (f <= progress) JW.text else JW.text.copy(alpha = 0.25f)
-                f <= minOf(playing, progress) -> JW.text
-                f <= maxOf(playing, progress) -> JW.accent
-                else -> JW.text.copy(alpha = 0.25f)
+        val played = Brush.verticalGradient(listOf(bright, accent, bright), startY = 0f, endY = size.height)
+        val bass = (levels[0] + levels[1] + levels[2]) / 3f
+        // Blend: the old waveform moves out to the left while the new one slides in behind it.
+        val p = if (from != null && morph < 1f) morph * morph * (3f - 2f * morph) else 1f
+
+        fun drawWave(arr: FloatArray, shiftX: Float, fade: Float, isNew: Boolean, headFrac: Float) {
+            val n = arr.size
+            if (n == 0) return
+            val w = size.width / n
+            val head = (headFrac * n).toInt()
+            val zone = (n * 0.22f).toInt().coerceAtLeast(8)
+            val headX = shiftX + headFrac * size.width
+            // Bars stay under 82% of the height, so the playhead line is always the tallest thing here.
+            val maxH = size.height * 0.82f
+            // Past the playhead, the orange fades into grey over a short stretch.
+            val fadeW = size.width * 0.06f
+            for (i in 0 until n) {
+                val x = shiftX + i * w + w / 2f
+                if (x < -w || x > size.width + w) continue
+                val f = (i + 0.5f) / n
+                var h = arr[i] * size.height
+                var glow = 0f
+                if (moving) {
+                    // A wave travelling along the bars, every bar breathing with the bass…
+                    h *= 1f + 0.09f * kotlin.math.sin(i * 0.33f - t * 3.6f) + 0.16f * bass
+                    // …and the bars around the playhead jumping with the music (both songs, all through a blend).
+                    if (live && playing == null) {
+                        val d = abs(i - head)
+                        if (d < zone) {
+                            val near = 1f - d.toFloat() / zone
+                            val lv = levels[(d * bands / zone).coerceIn(0, bands - 1)] * near
+                            h *= 1f + 2.2f * lv
+                            glow = lv
+                        }
+                    }
+                }
+                val grow = if (playing != null) 1f + 0.35f * (1f - (abs(f - progress) * n / 3f)).coerceIn(0f, 1f) else 1f
+                val hh = (h * grow).coerceIn(w * 0.6f, maxH)
+                val top = Offset(x, mid - hh / 2f)
+                val bottom = Offset(x, mid + hh / 2f)
+                // A bar counts as played once the playhead reaches its left edge, so the orange always meets the line.
+                val isPlayed = if (isNew) (x - w / 2f) <= headX else true
+                if (glow > 0.12f && isPlayed && isNew) drawLine(accent.copy(alpha = (0.3f * glow * fade).coerceAtMost(0.25f)), top, bottom, strokeWidth = w * 1.8f, cap = StrokeCap.Round)
+                when {
+                    !isNew -> drawLine(accent.copy(alpha = 0.55f * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
+                    playing != null && f > minOf(playing, progress) && f <= maxOf(playing, progress) ->
+                        drawLine(Color.White.copy(alpha = fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
+                    isPlayed -> drawLine(played, top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round, alpha = fade)
+                    playing == null && x - headX < fadeW -> {
+                        val k = ((x - headX) / fadeW).coerceIn(0f, 1f)
+                        val c = lerp(accent.copy(alpha = 0.85f), rest, k * k)
+                        drawLine(c.copy(alpha = c.alpha * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
+                    }
+                    else -> drawLine(rest.copy(alpha = rest.alpha * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
+                }
             }
-            // Bars right under your finger grow a little, so you can see exactly where you are.
-            val grow = if (playing != null) 1f + 0.35f * (1f - (abs(f - progress) * n / 3f)).coerceIn(0f, 1f) else 1f
-            val hh = (h * grow).coerceAtMost(size.height)
-            drawLine(
-                color = color,
-                start = Offset(x, mid - hh / 2f),
-                end = Offset(x, mid + hh / 2f),
-                strokeWidth = w * 0.62f,
-                cap = StrokeCap.Round,
-            )
+        }
+
+        val newShift = if (p < 1f && from != null) (1f - p) * size.width else 0f
+        if (p < 1f && shapedFrom != null) {
+            // The old song (near its end) slides off to the left as the new one comes in from the right.
+            drawWave(shapedFrom, -p * size.width, 1f - p, isNew = false, headFrac = 0.97f)
+            drawWave(shaped, newShift, 0.35f + 0.65f * p, isNew = true, headFrac = progress)
+        } else {
+            drawWave(shaped, 0f, 1f, isNew = true, headFrac = progress)
         }
         if (playing != null) {
             val fx = progress * size.width
-            drawLine(JW.accent, Offset(fx, 0f), Offset(fx, size.height), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(fx, 0f), Offset(fx, size.height), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        } else {
+            // The playhead: a light line where the song is, taller than every bar, riding in with the new song.
+            val fx = newShift + progress * size.width
+            drawLine(Color(0xFFD9DBE3).copy(alpha = 0.85f + 0.15f * bass), Offset(fx, 1.dp.toPx()), Offset(fx, size.height - 1.dp.toPx()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        }
+    }
+}
+
+/**
+ * The music, read once for everything on the player that moves with it. [levels] lean on what changes (a beat, a
+ * drop) more than on how loud it is overall, so loud, heavily mastered songs still pulse instead of sitting at full.
+ */
+object LiveViz {
+    const val BANDS = 24
+    val levels = FloatArray(BANDS)
+    private val avg = FloatArray(BANDS)
+    private val raw = FloatArray(BANDS)
+    var frame by mutableIntStateOf(0)
+    val bass: Float get() = (levels[0] + levels[1] + levels[2]) / 3f
+    val energy: Float get() = levels.average().toFloat()
+
+    fun update(spectrum: FloatArray, moving: Boolean) {
+        for (i in 0 until BANDS) {
+            val v = if (moving) spectrum[i * spectrum.size / BANDS] else 0f
+            raw[i] = if (v > raw[i]) raw[i] * 0.35f + v * 0.65f else raw[i] * 0.85f + v * 0.15f
+            avg[i] = avg[i] * 0.97f + raw[i] * 0.03f
+            val punch = ((raw[i] - avg[i] * 0.8f) * 2.4f).coerceIn(0f, 1f)
+            levels[i] = (0.45f * raw[i] + 0.55f * punch).coerceIn(0f, 1f)
+        }
+        frame++
+    }
+
+    /** A waveform scaled to the song itself: 14% of the height at its quietest, 60% at its loudest. */
+    fun shape(w: FloatArray): FloatArray {
+        if (w.isEmpty()) return w
+        val sorted = w.sorted()
+        val lo = sorted[(sorted.size * 0.1).toInt().coerceIn(0, sorted.size - 1)]
+        val hi = sorted.last().coerceAtLeast(lo + 0.01f)
+        return FloatArray(w.size) { i -> 0.14f + 0.46f * ((w[i] - lo) / (hi - lo)).coerceIn(0f, 1f).let { Math.pow(it.toDouble(), 1.4).toFloat() } }
+    }
+}
+
+/** Keeps [LiveViz] reading the music while the player is open and something moves with it. */
+@Composable
+private fun LiveVizDriver(active: Boolean) {
+    val moving = PlayerUi.isPlaying
+    if (active) {
+        DisposableEffect(Unit) {
+            Viz.enabled = true
+            onDispose { Viz.enabled = false }
+        }
+    }
+    LaunchedEffect(active, moving) {
+        val tmp = FloatArray(36)
+        while (active && (moving || LiveViz.levels.any { it > 0.01f })) {
+            Viz.spectrum(tmp)
+            LiveViz.update(tmp, moving)
+            delay(33)
+        }
+    }
+}
+
+/** Bars all the way round the cover, moving with the music, and a soft glow that swells on the beat. */
+@Composable
+private fun ArtVizBorder(side: androidx.compose.ui.unit.Dp, color: Color, modifier: Modifier) {
+    val accent = color
+    Canvas(modifier) {
+        // Read in here, so every new reading of the music redraws the border.
+        @Suppress("UNUSED_VARIABLE") val tick = LiveViz.frame
+        val s = side.toPx()
+        val left = (size.width - s) / 2f
+        val top = (size.height - s) / 2f
+        val r = 18.dp.toPx()
+        val bass = LiveViz.bass
+        // The glow.
+        val glow = 2.dp.toPx() + 7.dp.toPx() * bass
+        drawRoundRect(accent.copy(alpha = 0.10f + 0.35f * bass), Offset(left - glow / 2, top - glow / 2),
+            androidx.compose.ui.geometry.Size(s + glow, s + glow), androidx.compose.ui.geometry.CornerRadius(r + glow / 2),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = glow))
+        // The bars: 18 a side, the spectrum mirrored all the way round so it joins up.
+        val per = 18
+        val total = per * 4
+        val gap = 4.dp.toPx()
+        val maxLen = 11.dp.toPx()
+        val stroke = (s - 2 * r) / per * 0.45f
+        for (k in 0 until total) {
+            val edge = k / per
+            val i = k % per
+            val f = (i + 0.5f) / per
+            val along = r + f * (s - 2 * r)
+            val m = (k * LiveViz.BANDS * 2 / total)
+            val band = if (m < LiveViz.BANDS) m else 2 * LiveViz.BANDS - 1 - m
+            val lv = LiveViz.levels[band.coerceIn(0, LiveViz.BANDS - 1)]
+            val len = 1.5.dp.toPx() + maxLen * lv
+            val (start, end) = when (edge) {
+                0 -> Offset(left + along, top - gap) to Offset(left + along, top - gap - len)
+                1 -> Offset(left + s + gap, top + along) to Offset(left + s + gap + len, top + along)
+                2 -> Offset(left + s - along, top + s + gap) to Offset(left + s - along, top + s + gap + len)
+                else -> Offset(left - gap, top + s - along) to Offset(left - gap - len, top + s - along)
+            }
+            drawLine(accent.copy(alpha = 0.35f + 0.65f * lv), start, end, strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** The play button: swells a little with the bass, with a soft ring around it. Long-press turns that off and on. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayBubble(color: Color) {
+    @Suppress("UNUSED_VARIABLE") val tick = LiveViz.frame
+    val pulse = Settings.vizPulse && PlayerUi.isPlaying
+    val bass = if (pulse) LiveViz.bass else 0f
+    val accent = color
+    Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+        if (pulse) {
+            Canvas(Modifier.fillMaxSize()) {
+                val rr = size.minDimension / 2f
+                drawCircle(accent.copy(alpha = 0.10f + 0.40f * bass), radius = rr * (0.84f + 0.16f * bass), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx() + 4.dp.toPx() * bass))
+            }
+        }
+        Box(
+            Modifier.size(76.dp).graphicsLayer { val k = 1f + 0.07f * bass; scaleX = k; scaleY = k }
+                .clip(CircleShape).background(lerp(JW.text, color, 0.16f))
+                .combinedClickable(
+                    onClick = PlayerUi::toggle,
+                    onLongClick = {
+                        Settings.vizPulse = !Settings.vizPulse
+                        Library.toast(if (Settings.vizPulse) "Cover and play button visualizer on" else "Cover and play button visualizer off")
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (PlayerUi.buffering && !PlayerUi.isPlaying) CircularProgressIndicator(Modifier.size(30.dp), color = JW.bg, strokeWidth = 3.dp)
+            else Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = JW.bg, modifier = Modifier.size(44.dp))
         }
     }
 }
@@ -616,10 +929,6 @@ private fun VizBars(modifier: Modifier) {
     val levels = remember { FloatArray(bands) }
     val tmp = remember { FloatArray(bands) }
     var frame by remember { mutableIntStateOf(0) }
-    DisposableEffect(Unit) {
-        Viz.enabled = true
-        onDispose { Viz.enabled = false }
-    }
     LaunchedEffect(Unit) {
         while (true) {
             Viz.spectrum(tmp)
@@ -672,15 +981,22 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
     val head by rememberPlayhead()
     val now = scrubMs ?: head
     val idx = lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS }
-    Text(
-        lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
-        color = if (scrubMs != null) JW.accent else JW.text.copy(alpha = 0.85f),
-        fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clickable(onClick = onOpen),
-    )
+    // The line being sung (up to two lines long) and, dimmer, the one after it.
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clickable(onClick = onOpen)) {
+        Text(
+            lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
+            color = if (scrubMs != null) JW.accent else JW.text.copy(alpha = 0.9f),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 22.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val next = lines.drop(idx + 1).firstOrNull { it.text.isNotBlank() }?.text
+        if (next != null) {
+            Text(next, color = JW.dim, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -703,6 +1019,15 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
         }
         else -> Column(modifier) {
             val synced = l.first().timeMs >= 0
+            if (t.key in com.andy.jellywave.Lyrics.aiKeys) {
+                // Nobody had these lyrics (or had the wrong ones): the PC wrote them by listening. Say so.
+                Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(JW.accent.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = JW.accent, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("AI transcribed", color = JW.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
             if (!synced && t.key in com.andy.jellywave.AiKaraoke.timing) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = JW.accent)
@@ -720,14 +1045,46 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
             // Picking lines to share: long-press a line to start, tap more, then share a card or the text.
             val picked = remember(l) { androidx.compose.runtime.mutableStateListOf<Int>() }
             val picking = picked.isNotEmpty()
-            LaunchedEffect(current) {
-                if (current >= 0) {
-                    // While you scrub the seek bar the lyrics jump along with your finger; otherwise they glide.
-                    if (scrubbing) state.scrollToItem((current - 2).coerceAtLeast(0))
-                    else state.animateScrollToItem((current - 2).coerceAtLeast(0))
+            // The line being sung stays in the middle, with lines above and below. Scrolling yourself stops the
+            // following (a button brings you back, or it picks up again after 8 seconds untouched).
+            var following by remember(l) { mutableStateOf(true) }
+            var touchedAt by remember { mutableStateOf(0L) }
+            LaunchedEffect(state) {
+                state.interactionSource.interactions.collect { i ->
+                    if (i is androidx.compose.foundation.interaction.DragInteraction.Start) following = false
+                    touchedAt = System.currentTimeMillis()
                 }
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(vertical = 40.dp)) {
+            LaunchedEffect(following, touchedAt) { if (!following) { delay(8_000); following = true } }
+            suspend fun centre(animate: Boolean) {
+                val idx = current
+                if (idx < 0) return
+                var item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
+                if (item == null) {
+                    state.scrollToItem(idx)
+                    item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx } ?: return
+                }
+                val info = state.layoutInfo
+                val delta = (item.offset + item.size / 2 - (info.viewportStartOffset + info.viewportEndOffset) / 2).toFloat()
+                // While you scrub the seek bar the lyrics jump along with your finger; otherwise they glide.
+                if (animate) state.animateScrollBy(delta, androidx.compose.animation.core.tween(450)) else state.scrollBy(delta)
+            }
+            LaunchedEffect(current, following) { if (following && current >= 0) centre(animate = !scrubbing) }
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val edge = maxHeight * 0.42f
+            LazyColumn(
+                Modifier.fillMaxSize()
+                    // Lines fade out toward the top and bottom edges.
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                        )
+                    },
+                state = state, contentPadding = PaddingValues(vertical = edge),
+            ) {
                 itemsIndexed(l) { i, line ->
                     val active = i == current
                     val size = if (!synced) 18.sp else if (sing) 28.sp else 24.sp
@@ -763,7 +1120,23 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                     }
                 }
             }
-            if (picking) ShareLyricsBar(t, picked.sorted().map { l[it].text }) { picked.clear() } else SingControls()
+            if (!following && current >= 0) {
+                val above = current < (state.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0)
+                val scope = rememberCoroutineScope()
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).clip(RoundedCornerShape(20.dp))
+                        .background(JW.surface2.copy(alpha = 0.95f))
+                        .clickable { following = true; scope.launch { centre(animate = true) } }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (above) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = JW.accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Back to the song", color = JW.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            }
+            if (picking) ShareLyricsBar(t, picked.sorted().map { l[it].text }) { picked.clear() }
         }
     }
 }
@@ -813,18 +1186,19 @@ private fun KaraokeLine(line: LyricLine, nextMs: Long?, now: State<Long>, size: 
 
 /** Sing mode and its vocals slider. */
 @Composable
-private fun SingControls() {
+private fun SingControls(onSing: () -> Unit = {}) {
     val status = com.andy.jellywave.AiKaraoke.status
     if (Karaoke.on && status.isNotEmpty()) {
         Text(status, color = JW.dim, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp))
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val sing = Karaoke.on
-        TextButton(onClick = Karaoke::toggle) {
+        TextButton(onClick = { val was = Karaoke.on; Karaoke.toggle(); if (!was) onSing() }) {
             Icon(Icons.Rounded.Mic, null, tint = if (sing) JW.accent else JW.dim, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
             Text("Sing", color = if (sing) JW.accent else JW.dim, fontWeight = if (sing) FontWeight.Bold else FontWeight.Medium)
         }
+        if (!sing) Spacer(Modifier.weight(1f))
         if (sing) {
             Icon(Icons.Rounded.MicOff, "Vocals off", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(0f) })
             Slider(
@@ -835,7 +1209,75 @@ private fun SingControls() {
             Icon(Icons.Rounded.Mic, "Vocals full", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(1f) })
             Spacer(Modifier.width(12.dp))
         }
+        if (com.andy.jellywave.Dj.active) {
+            // Switch it up, on the right of Sing, with the DJ's icon (in the player and in the lyrics).
+            SwitchItUpButton()
+        }
     }
+}
+
+/** Switch it up: tap for a different kind of set; hold to ask the DJ for anything. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SwitchItUpButton() {
+    var asking by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(Settings.prefs.getBoolean("held_switch", false)) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val working = com.andy.jellywave.Dj.working
+    val color = if (working) JW.accent.copy(alpha = 0.6f) else JW.accent
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(
+                onClick = { if (!working) com.andy.jellywave.PlayerUi.djSwitch() },
+                onLongClick = {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    if (!held) { held = true; Settings.prefs.edit().putBoolean("held_switch", true).apply() }
+                    asking = true
+                },
+            ).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.GraphicEq, null, tint = color, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (working && com.andy.jellywave.Dj.workingLabel.startsWith("Switching")) "Switching…" else "Switch it up",
+                color = color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+            )
+        }
+        // Like the repeat button: a small hint until it's been held once.
+        if (!held) Text("hold to ask", fontSize = 10.sp, color = JW.dim, modifier = Modifier.align(Alignment.BottomCenter).offset(y = 6.dp))
+    }
+    if (asking) AskDjDialog { asking = false }
+}
+
+/** "Ask the DJ for anything" from the player: the same as the box on For You. */
+@Composable
+private fun AskDjDialog(onDone: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val send = {
+        val t = text.trim()
+        if (t.isNotEmpty() && !com.andy.jellywave.Dj.working) com.andy.jellywave.PlayerUi.djRequest(t)
+        onDone()
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        icon = { Icon(Icons.Rounded.GraphicEq, null, tint = JW.accent) },
+        title = { Text("Ask the DJ") },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                text, { text = it },
+                placeholder = { Text("Anything: \"two hours of melodic edm\"", fontSize = 14.sp) },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        confirmButton = { TextButton(onClick = send, enabled = text.isNotBlank()) { Text("Play") } },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
 }
 
 @Composable

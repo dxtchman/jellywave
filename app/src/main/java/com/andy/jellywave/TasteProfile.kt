@@ -38,6 +38,8 @@ object TasteProfile {
     private var checking = false
     /** Set by "Run setup again": ask again once the (new) server's songs are in. */
     var askNext = false
+    /** The picker was opened by setup (first run or Run setup again): it starts with "Continue with Spotify". */
+    var fromSetup = false
     private var syncedForPicker = false
 
     private fun localKey(uid: String) = "taste_$uid"
@@ -68,6 +70,7 @@ object TasteProfile {
         if (!Server.signedIn || asking || checking) return
         if (askNext && Library.remote.isNotEmpty()) {
             askNext = false
+            fromSetup = true
             asking = true
             return
         }
@@ -97,6 +100,13 @@ object TasteProfile {
         }
     }
 
+    /** Another account is signed in: its own genre and artist picks, right away (nothing of the last person's). */
+    fun accountChanged() {
+        loadedFor = null
+        syncedForPicker = false
+        loadLocal()
+    }
+
     /** Opens the picker again (from Settings) to change the picks. */
     fun edit() {
         if (Server.signedIn) asking = true
@@ -105,6 +115,7 @@ object TasteProfile {
     /** Closes the picker. Skipping the first time counts as done, with nothing picked. */
     fun close(genres: List<String>?, artists: List<String>?) {
         asking = false
+        fromSetup = false
         val uid = Settings.userId
         if (!Server.signedIn) return
         if (genres == null || artists == null) {

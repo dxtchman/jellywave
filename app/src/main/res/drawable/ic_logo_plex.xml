@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plex's chevron (the mark in its logo and app icon), from the Plex logo on Simple Icons (simpleicons.org), in Plex gold. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group android:scaleX="2.7" android:scaleY="2.7" android:translateX="-39.49" android:translateY="-20.28">
+        <path android:fillColor="#FFEBAF00" android:pathData="M19.142 15.29h-2.39l2.247-3.332-2.247-3.335h2.39l2.248 3.335-2.248 3.332Z" />
+    </group>
+</vector>

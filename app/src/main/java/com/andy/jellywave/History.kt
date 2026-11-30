@@ -25,7 +25,10 @@ import java.util.zip.ZipInputStream
  * importers in shared/common Imports.kt), for Stats, Wrapped, the daylist and mixes.
  */
 object History {
-    private fun file() = File(Library.app.filesDir, "imported_listens.tsv")
+    private fun file() = File(Library.app.filesDir, Servers.pk("imported_listens.tsv"))
+
+    /** Another account is active: its own imported history is read next time. */
+    fun accountChanged() { imported = null }
 
     @Volatile private var imported: List<Listen>? = null
 
@@ -59,6 +62,8 @@ object History {
 
     /** What an import found, before anything is saved. */
     class Preview(val batch: ImportBatch, val result: ImportMatcher.Result) {
+        /** Where it came from, when the plays don't say (Spotify sign-in has playlists and likes but no plays). */
+        var from: String? = null
         val sources: Map<String, Int> get() = batch.listens.groupingBy { it.source }.eachCount()
     }
 

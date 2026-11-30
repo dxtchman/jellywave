@@ -86,8 +86,8 @@ object PlayerUi {
             }
             controller = c
             if (c.shuffleModeEnabled) c.shuffleModeEnabled = false
-            shuffle = Settings.prefs.getBoolean("shuffle_on", false)
-            unshuffled = Settings.prefs.getString("shuffle_orig", "")!!.split('\n').filter { it.isNotEmpty() }
+            shuffle = Settings.prefs.getBoolean(Servers.pk("shuffle_on"), false)
+            unshuffled = Settings.prefs.getString(Servers.pk("shuffle_orig"), "")!!.split('\n').filter { it.isNotEmpty() }
             c.addListener(listener)
             syncAll(c)
             if (c.mediaItemCount == 0 && Settings.resumeOnStart) Library.whenLoaded { if (c.mediaItemCount == 0) restore(c) }
@@ -143,7 +143,7 @@ object PlayerUi {
     private fun setShuffle(on: Boolean, original: List<String>) {
         shuffle = on
         unshuffled = original
-        Settings.prefs.edit().putBoolean("shuffle_on", on).putString("shuffle_orig", original.joinToString("\n")).apply()
+        Settings.prefs.edit().putBoolean(Servers.pk("shuffle_on"), on).putString(Servers.pk("shuffle_orig"), original.joinToString("\n")).apply()
     }
 
     // ---------- Actions ----------
@@ -155,7 +155,7 @@ object PlayerUi {
         c.shuffleModeEnabled = false
         if (shuffled) {
             val first = Random.nextInt(tracks.size)
-            val list = withRecommendations(listOf(tracks[first]) + tracks.filterIndexed { i, _ -> i != first }.shuffled())
+            val list = withRecommendations(listOf(tracks[first]) + mixShuffle(tracks.filterIndexed { i, _ -> i != first }, { it.key }, tracks[first].key))
             setShuffle(true, tracks.map { it.key })
             c.setMediaItems(list.map { item(it) }, 0, 0L)
         } else {
@@ -195,26 +195,35 @@ object PlayerUi {
     /** Starts the DJ. Its first sets are worked out off the main thread (a big library takes a moment). */
     fun startDj(request: String? = null) {
         com.andy.jellywave.ui.UiState.scope.launch {
+            Dj.workingLabel = if (request != null) "Finding ${request.trim().take(48)}…" else "Getting the DJ ready…"
             Dj.working = true
             val tracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Dj.begin(request) }.getOrDefault(emptyList()) }
             if (tracks.isEmpty()) { Dj.working = false; return@launch Library.toast("Add some music first, then the DJ can play it") }
             // The opening line is normally already on the phone (prepared in the background); if it's still being
             // made, give it a moment so the DJ talks from the first second.
-            val line = Dj.intros[tracks[0].key]
-            val until = System.currentTimeMillis() + 3_000
-            while (line != null && Settings.djVoice && PcVoice.usable() && !PcVoice.ready(line) && System.currentTimeMillis() < until) kotlinx.coroutines.delay(150)
+            // No waiting: if the opening line isn't on the phone, the DJ greets with an always-ready line instead.
+            Dj.firstSongPending = true
             Dj.working = false
             play(tracks, 0, shuffled = false, dj = true)
         }
     }
 
     /** "Switch it up" (like Spotify's DJ button): drops the rest of this set and jumps to a different kind of set. */
-    fun djSwitch() = djReplace { Dj.switchUp(controller?.currentMediaItem?.mediaId) }
+    fun djSwitch() {
+        // Read on the main thread: the media controller refuses calls from others (that made Switch it up fail
+        // without a word).
+        val current = controller?.currentMediaItem?.mediaId
+        Dj.workingLabel = "Switching it up…"
+        djReplace { Dj.switchUp(current) }
+    }
 
     /** Asks the DJ for something ("something chill from the 90s"): a set built from that sentence, right away. */
     fun djRequest(text: String) {
         if (text.isBlank()) return
         if (!Dj.active) return startDj(text)
+        // Answer right away (the words are made ahead), like a real DJ, while the set is put together.
+        Dj.ack().let { a -> if (PcVoice.ready(a)) Engine.djSay?.invoke(a) }
+        Dj.workingLabel = "Finding ${text.trim().take(48)}…"
         djReplace { Dj.request(text) }
     }
 
@@ -227,21 +236,26 @@ object PlayerUi {
         if (Dj.working) return
         Dj.working = true
         com.andy.jellywave.ui.UiState.scope.launch {
-            val set = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching(make).getOrDefault(emptyList()) }
-            if (set.isEmpty()) {
+            try {
+                val set = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching(make).getOrDefault(emptyList()) }
+                if (set.isEmpty()) return@launch Library.toast("The DJ couldn't find songs for that. Try saying it another way.")
+                // The line is usually made already (a spare set is kept ready); if not, the PC takes a second or two.
+                val line = Dj.intros[set[0].key]
+                val waitUntil = System.currentTimeMillis() + 4_000
+                while (line != null && Settings.djVoice && PcVoice.usable() && !PcVoice.ready(line) && System.currentTimeMillis() < waitUntil) {
+                    kotlinx.coroutines.delay(150)
+                }
+                val at = c.currentMediaItemIndex + 1
+                if (at < c.mediaItemCount) c.removeMediaItems(at, c.mediaItemCount)
+                c.addMediaItems(set.map { item(it) })
+                c.seekToNext()
+                // The DJ always plays: switching or asking while paused starts the music too.
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                c.play()
+            } finally {
+                // Never left "working": that greyed out Switch it up for good after one failure.
                 Dj.working = false
-                return@launch Library.toast("The DJ couldn't find songs for that. Try saying it another way.")
             }
-            val line = Dj.intros[set[0].key]
-            val waitUntil = System.currentTimeMillis() + 10_000
-            while (line != null && Settings.djVoice && PcVoice.usable() && !PcVoice.ready(line) && System.currentTimeMillis() < waitUntil) {
-                kotlinx.coroutines.delay(250)
-            }
-            val at = c.currentMediaItemIndex + 1
-            if (at < c.mediaItemCount) c.removeMediaItems(at, c.mediaItemCount)
-            c.addMediaItems(set.map { item(it) })
-            c.seekToNext()
-            Dj.working = false
         }
     }
 
@@ -262,6 +276,24 @@ object PlayerUi {
     fun duration(): Long = controller?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: (current?.durationMs ?: 0L)
 
     /** Shuffle on: the playing song stays, everything else is shuffled after it. Off: the original order comes back. */
+    /**
+     * A shuffle, or with Automix's "Pick songs that mix" one where neighbours have close tempos (so nearly every
+     * change can blend beat to beat), starting from the song that's playing.
+     */
+    private fun <T> mixShuffle(list: List<T>, key: (T) -> String, startKey: String?): List<T> {
+        if (!Settings.beatmatch || !Settings.automixPick || list.size < 3) return list.shuffled()
+        val ids = list.indices.map { it.toString() }
+        val bpm: (String) -> Double? = { id -> if (id == "start") startKey?.let(Automix::bpmOf) else Automix.bpmOf(key(list[id.toInt()])) }
+        return Automix.order(listOf("start") + ids, bpm, "start").filter { it != "start" }.map { list[it.toInt()] }
+    }
+
+    /** Another account is signed in: its own shuffle state. */
+    fun accountChanged() {
+        shuffle = Settings.prefs.getBoolean(Servers.pk("shuffle_on"), false)
+        unshuffled = Settings.prefs.getString(Servers.pk("shuffle_orig"), "")!!.split('\n').filter { it.isNotEmpty() }
+        smartKeys = emptySet()
+    }
+
     fun toggleShuffle() {
         val c = controller ?: return
         val n = c.mediaItemCount
@@ -271,7 +303,7 @@ object PlayerUi {
         val others = items.filterIndexed { i, _ -> i != cur }
         if (!shuffle) {
             if (cur != 0) c.moveMediaItem(cur, 0)
-            val shuffledOthers = others.shuffled()
+            val shuffledOthers = mixShuffle(others, { it.mediaId }, items[cur].mediaId)
             val withRecs = if (Settings.smartShuffle) {
                 val tracks = shuffledOthers.mapNotNull { Library.get(it.mediaId) }
                 withRecommendations(tracks).map { item(it) }

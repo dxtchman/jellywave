@@ -180,7 +180,10 @@ object Files {
 
     private val skipKeys = setOf("token", "q_keys", "q_index", "q_pos")
 
-    fun backup(ctx: Context, uri: Uri) {
+    /** Listening files that go in a backup: plays, imported history, and each user's taste log. */
+    private val backupFiles = Regex("""^(plays\.log|imported_listens\.tsv|(s_[A-Za-z0-9]+_)?taste_[0-9a-z]+\.log)$""")
+
+    private fun backupJson(): String {
         val o = JSONObject()
         Settings.prefs.all.forEach { (k, v) ->
             if (k in skipKeys) return@forEach
@@ -195,14 +198,49 @@ object Files {
             }
             o.put(k, e)
         }
-        val root = JSONObject().put("app", "Jellywave").put("version", 1).put("prefs", o)
-        File(Library.app.filesDir, "plays.log").takeIf { it.exists() }?.let { root.put("plays", it.readText()) }
-        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString(1).toByteArray()) }
+        val root = JSONObject().put("app", "Jellywave").put("version", 2).put("at", System.currentTimeMillis()).put("prefs", o)
+        val files = JSONObject()
+        Library.app.filesDir.listFiles()?.filter { it.isFile && backupFiles.matches(it.name) }?.forEach { files.put(it.name, it.readText()) }
+        root.put("files", files)
+        PlayLog.file().takeIf { it.exists() }?.let { root.put("plays", it.readText()) }
+        return root.toString()
     }
 
+    fun backup(ctx: Context, uri: Uri) {
+        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(backupJson().toByteArray()) }
+    }
+
+    private fun autoDir() = File(Library.app.filesDir, "backups").apply { mkdirs() }
+
+    /**
+     * A backup on the phone once a day (the last 5 kept), so there's always one to go back to without having
+     * saved one yourself. Call off the main thread.
+     */
+    fun autoBackup() {
+        runCatching {
+            val newest = lastBackup()
+            if (newest != null && System.currentTimeMillis() - newest.lastModified() < 20 * 3600_000L) return
+            if (Settings.prefs.all.isEmpty()) return
+            val f = File(autoDir(), "backup-${java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())}.json")
+            val tmp = File(f.path + ".tmp")
+            tmp.writeText(backupJson())
+            tmp.renameTo(f)
+            autoDir().listFiles { x -> x.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.drop(5)?.forEach { it.delete() }
+        }
+    }
+
+    /** The newest automatic backup, or null. */
+    fun lastBackup(): File? = autoDir().listFiles { x -> x.name.endsWith(".json") }?.maxByOrNull { it.lastModified() }
+
+    /** Restores the newest automatic backup. The app should be restarted afterwards. */
+    fun restoreLast(): Int = restoreJson(lastBackup()?.readText() ?: throw IllegalStateException("There's no backup on this phone yet"))
+
     /** Restores settings, playlists, favorites and history. The app should be restarted afterwards. */
-    fun restore(ctx: Context, uri: Uri): Int {
-        val root = JSONObject(ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "{}")
+    fun restore(ctx: Context, uri: Uri): Int =
+        restoreJson(ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "{}")
+
+    private fun restoreJson(text: String): Int {
+        val root = JSONObject(text)
         if (root.optString("app") != "Jellywave") throw IllegalArgumentException("That isn't a Jellywave backup")
         val o = root.getJSONObject("prefs")
         val e = Settings.prefs.edit()
@@ -219,7 +257,12 @@ object Files {
             n++
         }
         e.commit()
-        root.optString("plays").takeIf { it.isNotEmpty() }?.let { File(Library.app.filesDir, "plays.log").writeText(it) }
+        root.optJSONObject("files")?.let { files ->
+            files.keys().forEach { name -> if (backupFiles.matches(name)) File(Library.app.filesDir, name).writeText(files.getString(name)) }
+        }
+        if (root.optJSONObject("files")?.has("plays.log") != true) {
+            root.optString("plays").takeIf { it.isNotEmpty() }?.let { PlayLog.file().writeText(it) }
+        }
         return n
     }
 }
@@ -229,7 +272,8 @@ object Files {
 object PlayLog {
     data class Play(val key: String, val at: Long, val ms: Long)
 
-    private fun file() = File(Library.app.filesDir, "plays.log")
+    /** This account's plays (the first account keeps the old file name). */
+    fun file() = File(Library.app.filesDir, Servers.pk("plays.log"))
 
     fun add(t: Track, listenedMs: Long) {
         if (privateSession()) return
@@ -299,13 +343,13 @@ object Resume {
 
     fun save(key: String, posMs: Long, durMs: Long) {
         val e = Settings.prefs.edit()
-        if (durMs > 0 && posMs > durMs - 30_000) e.remove("resume_$key").putBoolean("finished_$key", true)
-        else if (posMs > 5_000) e.putLong("resume_$key", posMs)
+        if (durMs > 0 && posMs > durMs - 30_000) e.remove(Servers.pk("resume_$key")).putBoolean(Servers.pk("finished_$key"), true)
+        else if (posMs > 5_000) e.putLong(Servers.pk("resume_$key"), posMs)
         e.apply()
     }
 
-    fun get(key: String): Long = Settings.prefs.getLong("resume_$key", 0L)
-    fun finished(key: String): Boolean = Settings.prefs.getBoolean("finished_$key", false)
+    fun get(key: String): Long = Settings.prefs.getLong(Servers.pk("resume_$key"), 0L)
+    fun finished(key: String): Boolean = Settings.prefs.getBoolean(Servers.pk("finished_$key"), false)
     fun progress(t: Track): Float = if (finished(t.key)) 1f else if (t.durationMs > 0) (get(t.key).toFloat() / t.durationMs).coerceIn(0f, 1f) else 0f
 }
 

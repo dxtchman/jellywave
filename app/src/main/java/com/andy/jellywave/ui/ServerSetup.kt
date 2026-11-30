@@ -80,8 +80,12 @@ object Setup {
     /** First launch: show setup unless the app is already signed in (people updating from older versions). */
     fun checkFirstRun() {
         if (Settings.setupDone) return
-        if (com.andy.jellywave.Server.signedIn) Settings.setupDone = true else start()
+        if (com.andy.jellywave.Server.signedIn) Settings.setupDone = true else { start(); firstRun = true }
     }
+
+    /** The very first setup (not Run setup again): it skips the Spotify step, which only works for a few people. */
+    var firstRun = false
+        private set
 
     /** The whole first-run flow again: server type, sign-in, then genres and artists. */
     fun start() {
@@ -99,7 +103,12 @@ object Setup {
         open = false
         Settings.setupDone = true
         // Starting over also redoes the genre and artist picks (they show once the new library has synced).
-        if (signedIn && fromStart) TasteProfile.askNext = true
+        if (signedIn && fromStart) {
+            TasteProfile.askNext = true
+            // The server's songs saved on the phone are already loaded for a server used before: ask now instead
+            // of after the full sync (which took ~30 s for 20k songs). A new server still waits for its songs.
+            TasteProfile.check()
+        }
     }
 }
 
@@ -132,10 +141,10 @@ fun ServerSetup() {
                         color = JW.dim, fontSize = 15.sp,
                     )
                     Spacer(Modifier.height(20.dp))
-                    KindCard(Icons.Rounded.Dns, "Jellyfin", "Free and open source. Password or Quick Connect code.") { kind = ServerKind.JELLYFIN }
-                    KindCard(Icons.Rounded.Storage, "Emby", "Sign in with your Emby username and password.") { kind = ServerKind.EMBY }
-                    KindCard(Icons.Rounded.PlayCircle, "Plex", "Sign in with your Plex account at plex.tv/link.") { kind = ServerKind.PLEX }
-                    KindCard(Icons.Rounded.PhoneAndroid, "Just this phone", "Play the music files on this phone. You can add a server later.") { Setup.close(false) }
+                    KindCard({ ServerLogo(ServerKind.JELLYFIN, it) }, "Jellyfin", "Free and open source. Password or Quick Connect code.") { kind = ServerKind.JELLYFIN }
+                    KindCard({ ServerLogo(ServerKind.EMBY, it) }, "Emby", "Sign in with your Emby username and password.") { kind = ServerKind.EMBY }
+                    KindCard({ ServerLogo(ServerKind.PLEX, it) }, "Plex", "Sign in with your Plex account at plex.tv/link.") { kind = ServerKind.PLEX }
+                    KindCard({ Icon(Icons.Rounded.PhoneAndroid, null, tint = JW.accent, modifier = it) }, "Just this phone", "Play the music files on this phone. You can add a server later.") { Setup.close(false) }
                 } else {
                     Text("Sign in to ${k.label}", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
@@ -148,14 +157,14 @@ fun ServerSetup() {
 }
 
 @Composable
-private fun KindCard(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun KindCard(icon: @Composable (Modifier) -> Unit, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp))
             .background(JW.surface).border(1.dp, JW.surface2, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = JW.accent, modifier = Modifier.size(32.dp))
+        icon(Modifier.size(34.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -318,7 +327,7 @@ private fun PlexSignIn(done: () -> Unit) {
                 Text("Which server?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 list.forEach { c ->
-                    KindCard(Icons.Rounded.PlayCircle, c.name, if (c.owned) "Your server" else "Shared with you") { if (!busy) connect(c, userToken!!) }
+                    KindCard({ ServerLogo(ServerKind.PLEX, it) }, c.name, if (c.owned) "Your server" else "Shared with you") { if (!busy) connect(c, userToken!!) }
                 }
             }
             p != null -> {

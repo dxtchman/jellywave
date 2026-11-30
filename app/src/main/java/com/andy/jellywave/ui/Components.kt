@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Radio
@@ -108,8 +109,13 @@ sealed interface Route {
     data class SmartR(val kind: String) : Route
     data object Search : Route
     data object SettingsR : Route
+    /** One topic inside Settings (account, playback, dj, …). */
+    data class SettingsPageR(val page: String) : Route
+    data object TasteR : Route
     data object EqR : Route
     data object AutoEqR : Route
+    /** Room tuning for speakers (measured with the phone's microphone). */
+    data object RoomTuneR : Route
     data class MixR(val id: String) : Route
     /** A playlist made from a typed sentence. */
     data class PromptR(val text: String) : Route
@@ -131,6 +137,8 @@ object UiState {
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
     var editTags by mutableStateOf<Track?>(null)
     var requestPermission: () -> Unit = {}
+    /** Set when the notification or a widget opened the app: "player" or "menu" (the playing song's options). */
+    var pendingOpen by mutableStateOf<String?>(null)
 
     // Multi-select
     var selected by mutableStateOf(listOf<Track>())
@@ -182,6 +190,22 @@ fun Art(art: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, size: In
             )
         }
     }
+}
+
+/** The server's own logo: Jellyfin, Emby or Plex. */
+@Composable
+fun ServerLogo(kind: com.andy.jellywave.ServerKind, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(
+            when (kind) {
+                com.andy.jellywave.ServerKind.JELLYFIN -> com.andy.jellywave.R.drawable.ic_logo_jellyfin
+                com.andy.jellywave.ServerKind.EMBY -> com.andy.jellywave.R.drawable.ic_logo_emby
+                com.andy.jellywave.ServerKind.PLEX -> com.andy.jellywave.R.drawable.ic_logo_plex
+            },
+        ),
+        contentDescription = kind.label,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -326,6 +350,10 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
                 MenuItem("Sonic Adventure…", Icons.Rounded.Route) { onDismiss(); SonicUi.adventureFrom = t }
             }
             MenuItem("Credits", Icons.Rounded.Info) { onDismiss(); SonicUi.creditsFor = t }
+            // "Don't play this" is the thumbs down in the player; letting a song back in stays here too.
+            if (com.andy.jellywave.YourTaste.isDisliked(t)) {
+                MenuItem("Play this again", Icons.Rounded.CheckCircle) { onDismiss(); com.andy.jellywave.YourTaste.allow(t); com.andy.jellywave.Library.toast("It can come up again") }
+            }
             if (t.source == Source.LOCAL) {
                 MenuItem("Edit tags", Icons.Rounded.Edit) { onDismiss(); UiState.editTags = t }
             }

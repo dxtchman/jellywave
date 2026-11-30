@@ -21,11 +21,12 @@ object SmartMixes {
             families[t.key].orEmpty()
 
     /** The library as the shared playlist makers see it, with plays, favorites and measurements. */
-    fun songs(tracks: List<Track>, history: List<PlayLog.Play>): List<MixSong> {
+    fun songs(tracks: List<Track>, history: List<PlayLog.Play>, withTaste: Boolean = true): List<MixSong> {
         val last = HashMap<String, Long>()
         history.forEach { p -> if (p.at > (last[p.key] ?: 0L)) last[p.key] = p.at }
         val counts = Library.playCounts
         val families = Genres.of(tracks)
+        val taste = YourTaste.model
         return tracks.map { t ->
             val f = Analysis.get(t.key)
             MixSong(
@@ -33,7 +34,7 @@ object SmartMixes {
                 genres = genresOf(t, families), year = t.year, durationMs = t.durationMs, addedAt = t.addedAt,
                 bpm = f?.bpm ?: 0, energy = f?.energy ?: -1f,
                 plays = counts[t.key] ?: 0, favorite = Library.isFavorite(t), lastPlayedAt = last[t.key] ?: 0L,
-            )
+            ).let { m -> if (withTaste && !taste.isEmpty()) m.copy(taste = taste.score(m, families[t.key].orEmpty())) else m }
         }
     }
 
@@ -109,7 +110,7 @@ object PromptHistory {
     data class Entry(val text: String, val at: Long, val summary: String, val count: Int, val first: List<String>)
 
     fun all(): List<Entry> = runCatching {
-        val a = JSONArray(Settings.prefs.getString("prompt_history", "[]"))
+        val a = JSONArray(Settings.prefs.getString(Servers.pk("prompt_history"), "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
             Entry(o.str("t"), o.optLong("at"), o.str("s"), o.optInt("n"), o.optJSONArray("f")?.let { f -> (0 until f.length()).map { f.optString(it) } }.orEmpty())
         }
@@ -121,7 +122,7 @@ object PromptHistory {
         val a = JSONArray()
         list.forEach { x -> a.put(JSONObject().put("t", x.text).put("at", x.at).put("s", x.summary).put("n", x.count).put("f", JSONArray(x.first))) }
         val json = a.toString()
-        Settings.prefs.edit().putString("prompt_history", json).apply()
+        Settings.prefs.edit().putString(Servers.pk("prompt_history"), json).apply()
         if (Server.signedIn && !Settings.offline) UiState.scope.launch { runCatching { Server.api.setServerPref("jellywavePrompts", json) } }
     }
 

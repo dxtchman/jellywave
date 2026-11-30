@@ -72,19 +72,28 @@ fun ImportScreen() {
     var forgetting by remember { mutableStateOf(false) }
     var showMissing by remember { mutableStateOf(false) }
 
-    fun run(label: String, block: suspend () -> ImportBatch) {
+    fun run(label: String, from: String? = null, block: suspend () -> ImportBatch) {
         busy = label
         message = null
         preview = null
         scope.launch {
             runCatching {
                 val b = block()
-                withContext(Dispatchers.Default) { History.preview(b) }
+                withContext(Dispatchers.Default) { History.preview(b) }.also { it.from = from }
             }.onSuccess { p ->
                 preview = p
                 if (p.batch.isEmpty) message = (p.batch.notes.firstOrNull() ?: "Nothing to import in that.")
             }.onFailure { message = "Couldn't import: ${it.message}" }
             busy = null
+        }
+    }
+
+    // Spotify sign-in: what it read goes through the same preview as a file (heart, copy playlists).
+    var spotifyArtists by remember { mutableStateOf<List<String>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(com.andy.jellywave.Spotify.result) {
+        com.andy.jellywave.Spotify.take()?.let { r ->
+            spotifyArtists = r.artists
+            run("Finding your Spotify songs in your library…", from = "Spotify") { r.batch }
         }
     }
 
@@ -109,6 +118,23 @@ fun ImportScreen() {
         }
         message?.let { Text(it, color = JW.accent, fontSize = 14.sp, modifier = Modifier.padding(16.dp)) }
         if (p != null && !p.batch.isEmpty) PreviewCard(p, showMissing, { showMissing = !showMissing }) { msg -> message = msg; preview = null }
+        if (spotifyArtists.isNotEmpty() && Server.signedIn) SpotifyArtistsCard(spotifyArtists) { msg -> message = msg; spotifyArtists = emptyList() }
+
+        if (com.andy.jellywave.Spotify.available) {
+            SectionTitle("Spotify")
+            Text(
+                "Sign in to bring over your liked songs and playlists, and your top artists for your picks. Spotify needs the account that made Jellywave's Spotify app to still have Premium, so do this before you cancel.",
+                color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            com.andy.jellywave.Spotify.status?.let { Text(it, color = JW.accent, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            com.andy.jellywave.Spotify.error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            Button(
+                onClick = { com.andy.jellywave.Spotify.signIn(ctx) },
+                enabled = busy == null && com.andy.jellywave.Spotify.status == null,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF1DB954), contentColor = androidx.compose.ui.graphics.Color.Black),
+                modifier = Modifier.padding(16.dp).fillMaxWidth(),
+            ) { Text("Continue with Spotify", fontWeight = FontWeight.Bold) }
+        }
 
         SectionTitle("From a download")
         services.forEach { s ->
@@ -167,6 +193,28 @@ fun ImportScreen() {
     }
 }
 
+/** Your top and followed Spotify artists that are in your library, added to your genre and artist picks. */
+@Composable
+private fun SpotifyArtistsCard(names: List<String>, done: (String) -> Unit) {
+    val keys = remember(names) { names.map { com.andy.jellywave.Taste.normName(it) }.toSet() }
+    val here = remember(names, Library.remote) {
+        Library.remote.map { it.artistOrAlbumArtist.split(", ").first() }.distinct().filter { com.andy.jellywave.Taste.normName(it) in keys }
+    }
+    if (here.isEmpty()) return
+    val already = com.andy.jellywave.TasteProfile.artists.map { com.andy.jellywave.Taste.normName(it) }.toSet()
+    val adding = here.filter { com.andy.jellywave.Taste.normName(it) !in already }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(JW.surface).padding(16.dp)) {
+        Text("Your Spotify artists", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("${here.size} are in your library: " + here.take(5).joinToString(", ") + if (here.size > 5) "…" else "", color = JW.dim, fontSize = 13.sp)
+        OutlinedButton(onClick = {
+            com.andy.jellywave.TasteProfile.close(com.andy.jellywave.TasteProfile.genres, com.andy.jellywave.TasteProfile.artists + adding)
+            done("Added ${adding.size} artists to your picks.")
+        }, enabled = adding.isNotEmpty(), modifier = Modifier.padding(top = 6.dp)) {
+            Text(if (adding.isEmpty()) "Already in your picks" else "Add ${adding.size} to your picks")
+        }
+    }
+}
+
 @Composable
 private fun PreviewCard(p: History.Preview, showMissing: Boolean, toggleMissing: () -> Unit, done: (String) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -175,7 +223,7 @@ private fun PreviewCard(p: History.Preview, showMissing: Boolean, toggleMissing:
     var savedLists by remember(p) { mutableStateOf(false) }
     var hearting by remember(p) { mutableStateOf<String?>(null) }
     val names = mapOf("spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer", "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "import" to "your files")
-    val source = p.sources.maxByOrNull { it.value }?.key?.let { names[it] ?: it } ?: "import"
+    val source = p.from ?: p.sources.maxByOrNull { it.value }?.key?.let { names[it] ?: it } ?: "import"
     Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(JW.surface).padding(16.dp)) {
         Text("Ready to import", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         if (r.listens.isNotEmpty()) {

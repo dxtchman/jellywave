@@ -102,13 +102,7 @@ object Library {
         Downloads.init(app)
         val p = Settings.prefs
         readAccountPrefs()
-        localFavorites = p.getString("local_favs", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
-        userPlaylists = readPlaylists(p.getString("user_playlists", "[]")!!)
-        playCounts = readCounts(p.getString("play_counts", "{}")!!)
-        recentPlays = p.getString("recent_plays", "")!!.split('\n').filter { it.isNotEmpty() }
-        favAlbums = p.getString("fav_albums", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         pinnedPlaylists = Settings.autoDlPlaylists.split('\n').filter { it.isNotEmpty() }.toSet()
-        favArtists = p.getString("fav_artists", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         Podcasts.init()
         Sound.init()
         reindex()
@@ -131,8 +125,19 @@ object Library {
     }
 
     /** Reads the active server's favorites, playlists, leveling and last sync time. */
+    /** Another account is signed in: its own plays, favourites and playlists (see [readAccountPrefs]). */
+    fun reloadAccount() = readAccountPrefs()
+
     private fun readAccountPrefs() {
         val p = Settings.prefs
+        // Each account's own: plays, what was played lately, favourite albums and artists, and playlists made here.
+        // (The first account keeps the names these had before accounts were separate, so nothing is lost.)
+        userPlaylists = readPlaylists(p.getString(Servers.pk("user_playlists"), "[]")!!)
+        playCounts = readCounts(p.getString(Servers.pk("play_counts"), "{}")!!)
+        recentPlays = p.getString(Servers.pk("recent_plays"), "")!!.split('\n').filter { it.isNotEmpty() }
+        favAlbums = p.getString(Servers.pk("fav_albums"), "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        favArtists = p.getString(Servers.pk("fav_artists"), "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        localFavorites = p.getString(Servers.pk("local_favs"), "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         jfFavorites = p.getString(Servers.pk("jf_favs"), "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         lastSync = p.getLong(Servers.pk("last_sync"), 0L)
         remotePlaylists = readRemotePlaylists(p.getString(Servers.pk("jf_playlists"), "[]")!!)
@@ -365,14 +370,14 @@ object Library {
                     favAlbums = favAlbums.filter { !Server.isServerKey(it) }.toSet() + favA.map { Server.albumKey(it) }
                     val o = JSONObject()
                     gains.forEach { (k, v) -> o.put(k, v.toDouble()) }
-                    Settings.prefs.edit().putString(Servers.pk("album_gain"), o.toString()).putString("fav_albums", favAlbums.joinToString("\n")).apply()
+                    Settings.prefs.edit().putString(Servers.pk("album_gain"), o.toString()).putString(Servers.pk("fav_albums"), favAlbums.joinToString("\n")).apply()
                 }
                 runCatching {
                     val names = Server.api.favoriteArtists()
                     val onServer = withContext(Dispatchers.Default) { remote.mapTo(HashSet()) { it.artistOrAlbumArtist.lowercase() } }
                     val locals = favArtists.filter { n -> n !in onServer }
                     favArtists = locals.toSet() + names.map { it.lowercase() }
-                    Settings.prefs.edit().putString("fav_artists", favArtists.joinToString("\n")).apply()
+                    Settings.prefs.edit().putString(Servers.pk("fav_artists"), favArtists.joinToString("\n")).apply()
                 }
                 runCatching {
                     val books = Server.api.audiobooks()
@@ -390,6 +395,8 @@ object Library {
                 Analysis.start()
                 runCatching { autoDownload() }
                 TasteProfile.check()
+                YourTaste.rebuild()
+                YourTaste.sync()
                 Dj.prepare()
                 if (showToast) toast("Synced ${tracks.size} songs from ${Server.label}")
             } catch (e: Exception) {
@@ -421,25 +428,36 @@ object Library {
         Settings.prefs.edit()
             .remove(Servers.pk("jf_favs")).remove(Servers.pk("jf_playlists")).remove(Servers.pk("album_gain"))
             .remove(Servers.pk("last_sync")).remove(Servers.pk("pending_plays"))
-            .putString("fav_albums", favAlbums.joinToString("\n"))
+            .putString(Servers.pk("fav_albums"), favAlbums.joinToString("\n"))
             .apply()
     }
 
+    /**
+     * The songs saved on the phone, one song per line (read a line at a time: holding 20,000+ songs as one big
+     * piece of text ran the app out of memory). Files from older versions (one big JSON list) still read.
+     */
     private fun readCache(name: String): List<Track> = try {
         val f = File(app.filesDir, name)
-        if (!f.exists()) emptyList() else {
-            val arr = JSONArray(f.readText())
-            (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }
+        if (!f.exists()) emptyList() else f.bufferedReader().use { r ->
+            r.mark(4)
+            val first = r.read()
+            r.reset()
+            if (first == '['.code) {
+                val arr = JSONArray(r.readText())
+                (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }
+            } else {
+                r.lineSequence().filter { it.isNotBlank() }.mapNotNull { runCatching { Track.fromJson(JSONObject(it)) }.getOrNull() }.toList()
+            }
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         emptyList()
     }
 
     private fun writeCache(name: String, tracks: List<Track>) {
-        val arr = JSONArray()
-        tracks.forEach { arr.put(it.toJson()) }
         val tmp = File(app.filesDir, "$name.tmp")
-        tmp.writeText(arr.toString())
+        tmp.bufferedWriter().use { w ->
+            for (t in tracks) { w.write(t.toJson().toString()); w.write("\n") }
+        }
         tmp.renameTo(File(app.filesDir, name))
     }
 
@@ -463,8 +481,9 @@ object Library {
             }
         } else {
             localFavorites = if (fav) localFavorites + t.key else localFavorites - t.key
-            Settings.prefs.edit().putString("local_favs", localFavorites.joinToString("\n")).apply()
+            Settings.prefs.edit().putString(Servers.pk("local_favs"), localFavorites.joinToString("\n")).apply()
         }
+        Engine.buttonsChanged?.invoke()
     }
 
     fun isFavoriteAlbum(key: String) = key in favAlbums
@@ -477,7 +496,7 @@ object Library {
         val n = name.trim().lowercase()
         val fav = n !in favArtists
         favArtists = if (fav) favArtists + n else favArtists - n
-        Settings.prefs.edit().putString("fav_artists", favArtists.joinToString("\n")).apply()
+        Settings.prefs.edit().putString(Servers.pk("fav_artists"), favArtists.joinToString("\n")).apply()
         if (Server.signedIn && remote.any { it.artistOrAlbumArtist.lowercase() == n }) {
             scope.launch {
                 try {
@@ -492,7 +511,7 @@ object Library {
     fun toggleFavoriteAlbum(key: String) {
         val fav = key !in favAlbums
         favAlbums = if (fav) favAlbums + key else favAlbums - key
-        Settings.prefs.edit().putString("fav_albums", favAlbums.joinToString("\n")).apply()
+        Settings.prefs.edit().putString(Servers.pk("fav_albums"), favAlbums.joinToString("\n")).apply()
         val id = Server.albumId(key)
         if (id != null && Server.signedIn) {
             scope.launch {
@@ -589,8 +608,8 @@ object Library {
         val o = JSONObject()
         playCounts.forEach { (k, v) -> o.put(k, v) }
         Settings.prefs.edit()
-            .putString("play_counts", o.toString())
-            .putString("recent_plays", recentPlays.joinToString("\n"))
+            .putString(Servers.pk("play_counts"), o.toString())
+            .putString(Servers.pk("recent_plays"), recentPlays.joinToString("\n"))
             .putString(Servers.pk("jf_favs"), jfFavorites.joinToString("\n"))
             .apply()
     }
@@ -603,8 +622,8 @@ object Library {
         val o = JSONObject()
         playCounts.forEach { (k, v) -> o.put(k, v) }
         Settings.prefs.edit()
-            .putString("play_counts", o.toString())
-            .putString("recent_plays", recentPlays.joinToString("\n"))
+            .putString(Servers.pk("play_counts"), o.toString())
+            .putString(Servers.pk("recent_plays"), recentPlays.joinToString("\n"))
             .apply()
     }
 
@@ -620,7 +639,7 @@ object Library {
         localFavorites = localFavorites + local
         Settings.prefs.edit()
             .putString(Servers.pk("jf_favs"), jfFavorites.joinToString("\n"))
-            .putString("local_favs", localFavorites.joinToString("\n"))
+            .putString(Servers.pk("local_favs"), localFavorites.joinToString("\n"))
             .apply()
         return server
     }
@@ -632,7 +651,7 @@ object Library {
         playCounts = m
         val o = JSONObject()
         playCounts.forEach { (k, v) -> o.put(k, v) }
-        Settings.prefs.edit().putString("play_counts", o.toString()).apply()
+        Settings.prefs.edit().putString(Servers.pk("play_counts"), o.toString()).apply()
     }
 
     private fun readCounts(s: String): Map<String, Int> = try {
@@ -685,7 +704,7 @@ object Library {
     private fun savePlaylists() {
         val arr = JSONArray()
         userPlaylists.forEach { p -> arr.put(JSONObject().put("id", p.id).put("name", p.name).put("keys", JSONArray(p.keys))) }
-        Settings.prefs.edit().putString("user_playlists", arr.toString()).apply()
+        Settings.prefs.edit().putString(Servers.pk("user_playlists"), arr.toString()).apply()
     }
 
     private fun readPlaylists(s: String): List<UserPlaylist> = try {

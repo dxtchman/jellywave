@@ -30,6 +30,8 @@ data class MixSong(
     val favorite: Boolean = false,
     /** When it was last played, in seconds since 1970 (0 if never). */
     val lastPlayedAt: Long = 0,
+    /** How much this listener likes it (TasteModel.score): about -5..+8, 0 = unknown, -100 = "don't play this". */
+    val taste: Float = 0f,
 ) {
     val mainArtist: String get() = albumArtist.ifBlank { artist }
     val genreText: String get() = genres.joinToString("|") { norm(it) }
@@ -591,7 +593,7 @@ object PromptMix {
         // Skits and commentary tracks aren't songs, unless they were asked for.
         val wantTalk = talkWords.any { containsWords(norm(q.text), it) }
         val pool = songs.filter { s ->
-            !excluded(s) && (wantTalk || !s.isTalk) &&
+            !excluded(s) && (wantTalk || !s.isTalk) && s.taste > -50f &&
                 (onlyN.isEmpty() || norm(s.mainArtist) in onlyN || onlyN.any { containsWords(norm(s.artist), it) }) &&
                 (q.years == null || s.year in q.years) &&
                 (!q.favorites || s.favorite) &&
@@ -640,6 +642,8 @@ object PromptMix {
             if (q.mostPlayed) score += ln(1.0 + s.plays) * 2
             if (s.favorite) score += 0.6
             if (s.plays > 0) score += 0.3
+            // What you like, learned from your listening, tips close calls (it never outweighs what was asked for).
+            score += s.taste.coerceIn(-3f, 4f) * 0.35
             s to score
         }
         // By sound, the bar is "clearly fits" (about the top quarter of the library for the sentence).

@@ -45,7 +45,24 @@ object Speaker {
 
     fun stop() {
         token++
+        paused = false
         current?.let { t -> runCatching { t.pause(); t.flush() } }
+    }
+
+    /** The music was paused: the DJ stops mid-sentence and picks up where it left off when the music does. */
+    @Volatile private var paused = false
+
+    fun pause() {
+        val t = current ?: return
+        paused = true
+        runCatching { t.pause() }
+    }
+
+    fun resume() {
+        val t = current ?: return
+        if (!paused) return
+        paused = false
+        runCatching { t.play() }
     }
 
     /** Plays mono float samples; done(true/false) runs on the main thread when finished. */
@@ -84,9 +101,10 @@ object Speaker {
                     if (n <= 0) break
                     off += n
                 }
-                // Let the last bit of audio finish playing.
-                val deadline = System.currentTimeMillis() + 2500
-                while (my == token && off >= samples.size && track.playbackHeadPosition < samples.size && System.currentTimeMillis() < deadline) {
+                // Let the last bit of audio finish playing (however long it's paused for).
+                var deadline = System.currentTimeMillis() + 2500
+                while (my == token && off >= samples.size && track.playbackHeadPosition < samples.size) {
+                    if (paused) deadline = System.currentTimeMillis() + 2500 else if (System.currentTimeMillis() > deadline) break
                     Thread.sleep(20)
                 }
             } catch (e: Throwable) {

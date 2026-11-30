@@ -48,11 +48,14 @@ object Lyrics {
         val text = find(t)
         val lines = text?.let { parse(it) } ?: emptyList()
         memory[t.key] = lines
+        if (text != null && isAi(text)) aiKeys += t.key
         // Words not timed one by one: have the PC time every word against the singer (in the background, or
         // instantly if it already did), then swap them in. Line times, when there are any, are sent along so each
-        // line's words are found inside its own time window.
-        if (text != null && lines.isNotEmpty() && !hasWordTimes(text)) {
-            AiKaraoke.timeLyrics(t, text) { lrc ->
+        // line's words are found inside its own time window. No lyrics anywhere: the PC hears the singer and
+        // writes them (Whisper), marked "AI transcribed".
+        if (text == null || lines.isEmpty() || !hasWordTimes(text)) {
+            AiKaraoke.timeLyrics(t, if (lines.isEmpty()) "" else text.orEmpty()) { lrc ->
+                if (isAi(lrc)) aiKeys += t.key else aiKeys -= t.key
                 val timed = parse(lrc)
                 if (timed.isNotEmpty() && timed.first().timeMs >= 0 && timed.any { it.cues.isNotEmpty() }) {
                     runCatching { File(dir(), hash(t.key) + ".lrc").writeText(lrc) }
@@ -85,6 +88,12 @@ object Lyrics {
     /** True when the lyrics time each word (`<mm:ss.xx>` tags), not just each line. */
     fun hasWordTimes(text: String?): Boolean = text != null && wordTag.containsMatchIn(text)
 
+    /** Lyrics the PC wrote by listening (Whisper) start with this line. */
+    private const val AI_TAG = "[jw:ai]"
+    fun isAi(text: String?): Boolean = text != null && text.trimStart().startsWith(AI_TAG)
+    /** Songs whose lyrics were transcribed by AI (the lyrics view says so). */
+    val aiKeys: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** True when the text has line timings (so it can scroll along with the song). */
     fun isTimed(text: String?): Boolean = text != null && timedLine.containsMatchIn(text)
 
@@ -92,9 +101,10 @@ object Lyrics {
         // Lyrics with only the words (many lyric downloaders save these) are kept as a fallback: timed lyrics
         // from LRCLIB win over them, so the lyrics can follow the song.
         var plain: String? = null
-        // 0. Word-timed lyrics from your PC, saved earlier: the best there is.
+        // 0. Word-timed lyrics from your PC, saved earlier: the best there is. Only the PC's current timing counts
+        // (it marks its lines with [jw:conf:…]); older timings were often off, so those are asked for again.
         val saved = File(dir(), hash(t.key) + ".lrc")
-        if (saved.exists()) saved.readText().takeIf { hasWordTimes(it) }?.let { return it }
+        if (saved.exists()) saved.readText().takeIf { hasWordTimes(it) && it.contains("[jw:conf:") }?.let { return it }
         // 1. The media server
         if (Server.owns(t) && Server.signedIn && !Settings.offline) {
             try {
@@ -243,6 +253,8 @@ object Lyrics {
                 return@forEach
             }
             val tags = tag.findAll(line).toList()
+            // Credits that lyric sites put in among the words ("作词 : …", "Lyrics by …", "© 2014 …") aren't sung.
+            if (isCredit(line.replace(tag, "").replace(wordTag, ""))) return@forEach
             if (tags.isNotEmpty()) {
                 val (words, cues) = wordCues(line.replace(tag, ""))
                 tags.forEach { m -> synced += LyricLine(stamp(m), words, cues) }
@@ -257,6 +269,24 @@ object Lyrics {
             }
         }
         return plain.dropWhile { it.text.isBlank() }.dropLastWhile { it.text.isBlank() }
+    }
+
+    private val creditLine = Regex(
+        "^\\s*(?:" +
+            "(?:lyrics|words|music|written|composed|produced|arranged|mixed|mastered|recorded|engineered|lyricist|composer|producer|arranger|songwriters?|writers?|vocals|publisher|label)" +
+            "(?:\\s+(?:and|&)\\s+\\w+)?(?:\\s+by)?\\s*[:：]" +
+            "|(?:lyrics|words|music|written|composed|produced|arranged|mixed|mastered)(?:\\s+(?:and|&)\\s+\\w+)?\\s+by\\s+\\S" +
+            "|(?:作词|作曲|编曲|作詞|編曲|制作人|製作人|监制|監製|词|曲|和声|混音|母带|录音|吉他|贝斯|鼓|键盘|出品|发行|OP|SP)\\s*[:：]" +
+            "|(?:lyrics (?:provided|licensed|powered) by|paroles de|letra de|songtexte? von)\\b" +
+            "|[©℗(]\\s*(?:c\\)|p\\))?\\s*\\d{4}\\b" +
+            ")",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A line that's a credit, not a lyric. Short lines only, so a sung line like "Written by the river" stays. */
+    fun isCredit(line: String): Boolean {
+        val l = line.trim()
+        return l.length in 3..90 && creditLine.containsMatchIn(l)
     }
 
     /** Some lyric files have HTML codes in them (`&quot;` for a quote mark): turns them back into the characters. */

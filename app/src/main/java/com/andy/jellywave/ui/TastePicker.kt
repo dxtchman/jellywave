@@ -11,6 +11,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,8 +99,11 @@ fun TastePicker() {
 
     fun finish() = TasteProfile.close(genres, picked.values.toList())
     fun skip() = TasteProfile.close(null, null)
+    // Only from Run setup again: never on the very first setup or a new phone's first picks (Spotify only lets a
+    // few people sign in through Jellywave, so for most it would fail). It's always on the Import page.
+    var spotifyStep by remember { mutableStateOf(com.andy.jellywave.Spotify.available && TasteProfile.fromSetup && !Setup.firstRun) }
 
-    BackHandler { if (step == 1) step = 0 else skip() }
+    BackHandler { if (step == 1) step = 0 else if (spotifyStep) spotifyStep = false else skip() }
 
     Box(
         Modifier.fillMaxSize()
@@ -110,8 +116,18 @@ fun TastePicker() {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (step == 1) IconButton(onClick = { step = 0 }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 else Spacer(Modifier.size(48.dp))
-                StepDots(step, Modifier.weight(1f))
-                TextButton(onClick = { skip() }) { Text(if (editing) "Cancel" else "Skip", color = JW.dim) }
+                StepDots(if (spotifyStep) -1 else step, Modifier.weight(1f))
+                TextButton(onClick = { if (spotifyStep) spotifyStep = false else skip() }) {
+                    Text(if (spotifyStep) "Not now" else if (editing) "Cancel" else "Skip", color = JW.dim)
+                }
+            }
+            if (spotifyStep) {
+                SpotifyStep(artists, choices, Modifier.weight(1f)) { g, a ->
+                    if (g.isNotEmpty()) genres = (genres + g).distinct()
+                    if (a.isNotEmpty()) picked = picked + a
+                    spotifyStep = false
+                }
+                return@Column
             }
 
             AnimatedContent(
@@ -153,6 +169,98 @@ fun TastePicker() {
                 }
             }
         }
+    }
+}
+
+/**
+ * "Coming from Spotify?": sign in, and Jellywave picks your genres and artists from what you play there, hearts
+ * your liked songs and copies your playlists (only songs in your library; nothing from Spotify is kept).
+ */
+@Composable
+private fun SpotifyStep(
+    artists: List<Taste.ArtistInfo>?,
+    choices: List<Taste.GenreChoice>?,
+    modifier: Modifier,
+    done: (genres: List<String>, picked: Map<String, String>) -> Unit,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val sp = com.andy.jellywave.Spotify
+    var found by remember { mutableStateOf<com.andy.jellywave.Spotify.Result?>(null) }
+    val preview by produceState<com.andy.jellywave.History.Preview?>(null, found) {
+        value = found?.let { r -> withContext(Dispatchers.Default) { com.andy.jellywave.History.preview(r.batch) } }
+    }
+    LaunchedEffect(sp.result) { sp.take()?.let { found = it } }
+    var heart by remember { mutableStateOf(true) }
+    var copy by remember { mutableStateOf(true) }
+    // Your Spotify artists that are in your library, and the genres they play.
+    val matched = remember(found, artists) {
+        val names = found?.artists?.map { Taste.normName(it) }?.toSet().orEmpty()
+        artists.orEmpty().filter { it.key in names }
+    }
+    val genreIds = remember(matched, choices) {
+        val score = HashMap<String, Int>()
+        for (a in matched) for ((g, n) in a.genreSongs) score[g] = (score[g] ?: 0) + n
+        choices.orEmpty().map { it.genre.id }.filter { (score[it] ?: 0) > 0 }.sortedByDescending { score[it] }.take(6)
+    }
+
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Header("Coming from Spotify?", "Sign in and Jellywave picks your genres and artists from what you play there, hearts your liked songs and copies your playlists. Only songs you have are used.")
+        val p = preview
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            when {
+                sp.status != null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 16.dp)) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(sp.status.orEmpty(), color = JW.dim)
+                }
+                found != null && p == null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 16.dp)) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Finding your Spotify songs in your library…", color = JW.dim)
+                }
+                p != null -> {
+                    Text("Found on your Spotify", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                    if (p.result.liked.isNotEmpty()) SpotifyCheck("Heart ${"%,d".format(p.result.liked.size)} liked songs you have", heart) { heart = it }
+                    if (p.result.playlists.isNotEmpty()) SpotifyCheck("Copy ${p.result.playlists.size} playlists (${"%,d".format(p.result.playlists.sumOf { it.second.size })} songs you have)", copy) { copy = it }
+                    Text(
+                        if (matched.isEmpty()) "None of your top Spotify artists are in this library yet."
+                        else "${matched.size} of your Spotify artists are here: " + matched.take(4).joinToString(", ") { it.name } + if (matched.size > 4) "…" else "",
+                        color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                    )
+                    if (p.result.missing.isNotEmpty()) {
+                        Text("${"%,d".format(p.result.missing.size)} Spotify songs aren't in your library.", color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+            sp.error?.let { Text(it, color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        val p = preview
+        Button(
+            onClick = {
+                if (p == null) sp.signIn(ctx)
+                else {
+                    sp.apply(p, heart, copy) { msg -> if (msg.isNotBlank()) com.andy.jellywave.Library.toast(msg) }
+                    done(genreIds, matched.associate { it.key to it.name })
+                }
+            },
+            enabled = sp.status == null && (found == null || p != null),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(26.dp),
+            colors = if (p == null) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954), contentColor = Color.Black)
+                else androidx.compose.material3.ButtonDefaults.buttonColors(),
+        ) {
+            Text(if (p == null) (if (sp.error != null) "Try again" else "Continue with Spotify") else "Next", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun SpotifyCheck(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(checked, onChange)
+        Text(label, fontSize = 15.sp)
     }
 }
 

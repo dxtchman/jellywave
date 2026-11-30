@@ -90,13 +90,23 @@ object Settings {
     // Playback
     var replayGain by Pref("replay_gain", true)
     var rgPreamp by Pref("rg_preamp", 0f)
-    var skipSilence by Pref("skip_silence", false)
+    /** Off unless you turn it on: it cuts quiet intros, fades and the gaps the DJ talks in. (A new key, so it's off again for everyone once.) */
+    var skipSilence by Pref("skip_silence_v2", false)
     var speed by Pref("speed", 1f)
     var pitch by Pref("pitch", 1f)
     var resumeOnStart by Pref("resume_on_start", true)
     /** Crossfade length in seconds. 0 = off. */
     var crossfadeSec by Pref("crossfade_sec", 0)
     var crossfadeSameAlbum by Pref("crossfade_same_album", false)
+    // Automix (Settings.beatmatch turns it on)
+    /** How long a beat-matched blend lasts, in beats: 8 short, 16 medium, 32 long. */
+    var automixBeats by Pref("automix_beats", 16)
+    /** blend, bassswap, filter, echo, or mix (the best one for each change, picked from the two songs). */
+    var automixStyle by Pref("automix_style", "mix")
+    /** Shuffle, the DJ and radio put songs in an order that mixes (close tempos next to each other). */
+    var automixPick by Pref("automix_pick", true)
+    /** How far a song's tempo may be nudged to match the next, in percent. */
+    var automixStretch by Pref("automix_stretch", 8)
 
     // Lyrics
     var onlineLyrics by Pref("online_lyrics", true)
@@ -104,9 +114,15 @@ object Settings {
 
     // DJ
     var djVoice by Pref("dj_voice", true)
-    var djName by Pref("dj_name", "")
+    /** The PC's local AI rewrites the DJ's lines from the same facts (djwriter.py); off = the DJ's own lines. */
+    var djAi by Pref("dj_ai", true)
+    /** What the DJ calls you, for the account signed in now (never shared with other accounts on this phone). */
+    var djName: String
+        get() = prefs.getString(djNameKey(), "") ?: ""
+        set(v) { prefs.edit().putString(djNameKey(), v).apply() }
+    private fun djNameKey() = if (serverAccount.isEmpty()) "dj_name_local" else Servers.pk("dj_name")
     /** Which Chatterbox voice on the PC the DJ uses. */
-    var djPcVoice by Pref("dj_pc_voice", "default")
+    var djPcVoice by Pref("dj_pc_voice", "bella")
 
     // Downloads
     /** 0 = original file, otherwise an Opus file at this many kbps. */
@@ -128,6 +144,8 @@ object Settings {
     var balance by Pref("balance", 0f)
     var eqPerDevice by Pref("eq_per_device", false)
     var visualizer by Pref("visualizer", true)
+    /** The cover's border and the play button move with the music. Off unless turned on (Settings → Look, or long-press either). */
+    var vizPulse by Pref("viz_pulse_v2", false)
     var waveform by Pref("waveform", true)
     var analyze by Pref("analyze", true)
 
@@ -170,11 +188,32 @@ object Settings {
     var eqBass by Pref("eq_bass", 0f)
     var eqTreble by Pref("eq_treble", 0f)
     var eqPreamp by Pref("eq_preamp", 0f)
+    /** Each band's frequency and width (parametric EQ); empty = the standard 31 Hz … 16 kHz at Q 1.1. */
+    var eqFreqs by Pref("eq_freqs", "")
+    var eqQs by Pref("eq_qs", "")
+    /** Turn everything down by just enough that boosts never clip. */
+    var eqHeadroom by Pref("eq_headroom", true)
+    /** Stereo width: 0 = mono, 1 = as recorded, 2 = extra wide. */
+    var eqWidth by Pref("eq_width", 1f)
+    var eqCrossfeed by Pref("eq_crossfeed", false)
     var eqPreset by Pref("eq_preset", "Flat")
     var eqCustom by Pref("eq_custom", "")
 
     // Look
-    var accent by Pref("accent", 0)
+    /**
+     * Accent color, an index into JW.accents. Tangerine moved to the front (as the default) in late 2026; the old
+     * saved index ("accent") is carried over once: purple 0 -> 1, blue 1 -> 2, orange 2 -> 0, the rest unchanged.
+     */
+    var accent: Int
+        get() {
+            if (!prefs.contains("accent_v2") && prefs.contains("accent")) {
+                val old = prefs.getInt("accent", 0)
+                prefs.edit().putInt("accent_v2", when (old) { 0 -> 1; 1 -> 2; 2 -> 0; else -> old }).apply()
+            }
+            return accentV2
+        }
+        set(v) { accentV2 = v }
+    private var accentV2 by Pref("accent_v2", 0)
     var dynamicColors by Pref("dynamic_colors", true)
     /** Now playing theme (see ui/Themes.kt): default, glass, wheel, turntable, vhs, cassette, neon. */
     var npTheme by Pref("np_theme", "default")

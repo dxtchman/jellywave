@@ -26,7 +26,7 @@ object Podcasts {
     var episodes by mutableStateOf(mapOf<String, List<Track>>())
         private set
 
-    private fun file() = File(Library.app.filesDir, "podcasts.json")
+    private fun file() = File(Library.app.filesDir, Servers.pk("podcasts.json"))
 
     fun init() {
         try {

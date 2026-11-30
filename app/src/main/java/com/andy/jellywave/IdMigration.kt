@@ -109,7 +109,7 @@ object IdMigration {
     }
 
     private fun remapPlayLog(keys: Map<String, String>) {
-        val f = File(Library.app.filesDir, "plays.log")
+        val f = PlayLog.file()
         if (!f.exists()) return
         runCatching {
             val lines = f.readLines().map { l ->

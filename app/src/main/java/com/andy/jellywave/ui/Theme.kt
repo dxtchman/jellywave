@@ -14,10 +14,11 @@ object JW {
     val dim = Color(0xFF9A9DAE)
     val faint = Color(0xFF5F6273)
 
+    /** Tangerine is Jellywave's own color and the default. (Saved as an index: see Settings.accent.) */
     val accents = listOf(
-        "Jelly purple" to Color(0xFFB66CF0),
-        "Jellyfin blue" to Color(0xFF00A4DC),
-        "Amp orange" to Color(0xFFFF7A1A),
+        "Tangerine" to Color(0xFFFF7A1A),
+        "Ultraviolet" to Color(0xFFB66CF0),
+        "Ocean" to Color(0xFF00A4DC),
         "Neon pink" to Color(0xFFFF4FA3),
         "Toxic green" to Color(0xFF2BD67B),
         "Blood red" to Color(0xFFE5383B),

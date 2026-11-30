@@ -224,7 +224,7 @@ object DiscordShare {
             try {
                 val art = t.art?.takeIf { Server.isServerArt(it) }?.let { Server.imageUrl(it, 300) }
                 val embed = JSONObject()
-                    .put("author", JSONObject().put("name", "${Settings.djName.ifBlank { Settings.userName.ifBlank { "Andy" } }} is listening to"))
+                    .put("author", JSONObject().put("name", "${Settings.djName.ifBlank { Settings.userName.ifBlank { "Someone" } }} is listening to"))
                     .put("title", t.title)
                     .put("description", "${t.artist}\n*${t.album}*")
                     .put("color", 0xB66CF0)

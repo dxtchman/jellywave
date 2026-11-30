@@ -7,7 +7,7 @@ class ServerAddressTest {
     private fun n(s: String) = ServerAddress.normalize(s)
 
     @Test fun domainsGetHttps() {
-        assertEquals("https://andyfin.vandeberg.co", n("andyfin.vandeberg.co"))
+        assertEquals("https://music.example.com", n("music.example.com"))
         assertEquals("https://jelly.example.com", n("  jelly.example.com/ "))
         assertEquals("https://jelly.example.com/jellyfin", n("jelly.example.com/jellyfin/"))
         assertEquals("https://jelly.example.com:443", n("jelly.example.com:443"))
@@ -27,7 +27,7 @@ class ServerAddressTest {
     }
 
     @Test fun typedSchemeIsKept() {
-        assertEquals("http://andyfin.vandeberg.co", n("http://andyfin.vandeberg.co"))
+        assertEquals("http://music.example.com", n("http://music.example.com"))
         assertEquals("https://192.168.1.20:8920", n("https://192.168.1.20:8920/"))
         assertEquals("HTTPS://Jelly.Example.com", n("HTTPS://Jelly.Example.com"))
     }

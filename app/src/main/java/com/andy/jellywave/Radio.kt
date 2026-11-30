@@ -35,7 +35,10 @@ object Radio {
      * The next songs to add. [original] is the queue you chose (radio's own songs left out), [current] the song
      * playing, [inQueue] the keys already queued.
      */
-    fun more(mode: String, original: List<Track>, current: Track, inQueue: Set<String>): List<Track> {
+    fun more(mode: String, original: List<Track>, current: Track, inQueue: Set<String>): List<Track> =
+        moreAll(mode, original, current, inQueue + YourTaste.model.avoid).filter { it.key !in YourTaste.model.avoid }
+
+    private fun moreAll(mode: String, original: List<Track>, current: Track, inQueue: Set<String>): List<Track> {
         val fresh = { list: List<Track> -> list.filter { it.key !in inQueue }.distinctBy { it.key } }
         return when (mode) {
             "sonic" -> {
