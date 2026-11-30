@@ -306,7 +306,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             TastePicker()
             ServerSetup()
             UpdatePrompt()
-            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 112.dp else 88.dp))
+            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 108.dp else 88.dp))
             DebugControl.Hook(nav) { playerOpen = it }
             }
         }
@@ -444,7 +444,7 @@ private fun SideRow(item: SideItem, on: Boolean, go: (Route, Int?) -> Unit) {
 private fun DesktopPlayerBar(playerOpen: Boolean, onOpen: () -> Unit) {
     // The whole bar drawn a little smaller than the rest of the app: the same look, less height.
     val base = androidx.compose.ui.platform.LocalDensity.current
-    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * 0.8f, base.fontScale)) {
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * 0.9f, base.fontScale)) {
         PlayerBarContent(playerOpen, onOpen)
     }
 }
@@ -458,6 +458,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
     val tint = rememberArtColor(t.art ?: com.andy.jellywave.ArtLookup.urlFor(t))
     var pos by remember { mutableLongStateOf(0L) }
     var dur by remember { mutableLongStateOf(0L) }
+    var scrubMs by remember(t.key) { mutableStateOf<Long?>(null) }
     LaunchedEffect(t.key) {
         while (true) {
             pos = PlayerUi.position()
@@ -465,74 +466,100 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
             frameSlot(250)
         }
     }
-    Row(
-        Modifier.fillMaxWidth().height(118.dp).background(JW.surface)
-            .background(Brush.horizontalGradient(listOf(lerp(JW.surface, tint, 0.34f), lerp(JW.surface, tint, 0.08f), JW.surface)))
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Left: the song on top, the five playback buttons right under it.
-        Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.Center) {
-            Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Art(t.art, Modifier.size(46.dp), corner = 7.dp, size = 200, track = t)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f, fill = false)) {
-                    Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) })
+    var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
+    LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
+    Column(Modifier.fillMaxWidth()) {
+        // A hairline between the page and the bar.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(JW.text.copy(alpha = 0.06f)))
+        Row(
+            Modifier.fillMaxWidth().height(100.dp).background(JW.surface)
+                .background(Brush.horizontalGradient(listOf(lerp(JW.surface, tint, 0.26f), lerp(JW.surface, tint, 0.06f), JW.surface)))
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Left: the song (opens the full player), thumbs down and heart.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Art(t.art, Modifier.size(56.dp), corner = 8.dp, size = 200, track = t)
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(2.dp))
+                        Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) })
+                    }
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(10.dp))
                 val disliked = YourTaste.isDisliked(t)
-                IconButton(onClick = {
+                BarButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, 19.dp) {
                     if (disliked) { YourTaste.allow(t); Library.toast("It can come up again") }
                     else { YourTaste.dislike(t); Library.toast("Got it: it won't come up in the DJ, mixes or radio"); PlayerUi.next() }
-                }, modifier = Modifier.size(40.dp)) { Icon(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", tint = if (disliked) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
+                }
                 val fav = Library.isFavorite(t)
-                IconButton(onClick = { Library.toggleFavorite(t) }, modifier = Modifier.size(40.dp)) {
-                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.dim, modifier = Modifier.size(22.dp))
-                }
+                BarButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, 21.dp) { Library.toggleFavorite(t) }
             }
-            Row(Modifier.padding(start = 2.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = PlayerUi::toggleShuffle, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
-                IconButton(onClick = PlayerUi::previous, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(28.dp)) }
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(JW.text).clickable(onClick = PlayerUi::toggle),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = JW.bg, modifier = Modifier.size(24.dp))
-                }
-                IconButton(onClick = PlayerUi::next, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(28.dp)) }
-                val radioOn = Settings.radioMode != "off"
-                IconButton(onClick = PlayerUi::cycleRepeat, modifier = Modifier.size(40.dp)) {
-                    Icon(
+            // Middle: the playback buttons, and under them the song's waveform with the times beside it.
+            Column(
+                Modifier.weight(1.4f).widthIn(max = 700.dp).padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    BarButton(Icons.Rounded.Shuffle, "Shuffle", PlayerUi.shuffle, 18.dp, onClick = PlayerUi::toggleShuffle)
+                    BarButton(Icons.Rounded.SkipPrevious, "Previous", false, 26.dp, tint = JW.text, onClick = PlayerUi::previous)
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(JW.text).clickable(onClick = PlayerUi::toggle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = JW.bg, modifier = Modifier.size(22.dp))
+                    }
+                    BarButton(Icons.Rounded.SkipNext, "Next", false, 26.dp, tint = JW.text, onClick = PlayerUi::next)
+                    val radioOn = Settings.radioMode != "off"
+                    BarButton(
                         if (radioOn) Icons.Rounded.AllInclusive else if (PlayerUi.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        "Repeat", tint = if (radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF) JW.accent else JW.dim, modifier = Modifier.size(20.dp),
+                        "Repeat", radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF, 18.dp, onClick = PlayerUi::cycleRepeat,
                     )
                 }
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val shown = scrubMs ?: pos
+                    Text(formatTime(shown), color = if (scrubMs != null) JW.accent else JW.dim, fontSize = 11.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(40.dp))
+                    Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        // The same waveform as in the player and its lyrics view.
+                        SongWaveform(pos, dur, wave, live = Settings.visualizer && !playerOpen, height = 34.dp, times = false) { scrubMs = it }
+                    }
+                    Text("-" + formatTime((dur - shown).coerceAtLeast(0)), color = JW.dim, fontSize = 11.sp, modifier = Modifier.width(44.dp))
+                }
+            }
+            // Right: lyrics, up next, Automix, EQ and the volume.
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                BarButton(Icons.Rounded.FormatQuote, "Lyrics", false, 19.dp) { Settings.lyricsOpen = true; DesktopNp.rightPane = "lyrics"; onOpen() }
+                BarButton(Icons.AutoMirrored.Rounded.QueueMusic, "Up next", false, 20.dp) { DesktopNp.rightPane = "queue"; onOpen() }
+                BarButton(Icons.Rounded.AllInclusive, "Automix", Settings.beatmatch, 20.dp) {
+                    Settings.beatmatch = !Settings.beatmatch
+                    Library.toast(if (Settings.beatmatch) "Automix on" else "Automix off")
+                }
+                BarButton(Icons.Rounded.Equalizer, "EQ", Eq.enabled, 20.dp) { nav.push(Route.EqR) }
+                Spacer(Modifier.width(6.dp))
+                var vol by remember { mutableFloatStateOf(DesktopPlayback.player.userVolume) }
+                BarButton(if (vol <= 0f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, "Volume", false, 19.dp) {
+                    vol = if (vol > 0f) 0f else 0.8f
+                    DesktopPlayback.setUserVolume(vol)
+                }
+                VolumeSlider(vol, Modifier.width(104.dp)) { vol = it; DesktopPlayback.setUserVolume(it) }
             }
         }
-        // Middle: the song's waveform as the seek bar, full height (the same one as in the player and its lyrics view).
-        var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
-        LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
-        Box(Modifier.weight(1.6f).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            SongWaveform(pos, dur, wave, live = Settings.visualizer && !playerOpen) {}
-        }
-        // Lyrics, queue, Automix, EQ, volume.
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { Settings.lyricsOpen = true; onOpen() }) { Icon(Icons.Rounded.FormatQuote, "Lyrics", tint = JW.dim, modifier = Modifier.size(20.dp)) }
-            IconButton(onClick = { DesktopNp.rightPane = "queue"; onOpen() }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = JW.dim, modifier = Modifier.size(20.dp)) }
-            IconButton(onClick = {
-                Settings.beatmatch = !Settings.beatmatch
-                Library.toast(if (Settings.beatmatch) "Automix on" else "Automix off")
-            }) { Icon(Icons.Rounded.AllInclusive, "Automix", tint = if (Settings.beatmatch) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
-            IconButton(onClick = { nav.push(Route.EqR) }) { Icon(Icons.Rounded.Equalizer, "EQ", tint = if (Eq.enabled) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
-            var vol by remember { mutableFloatStateOf(DesktopPlayback.player.userVolume) }
-            IconButton(onClick = {
-                vol = if (vol > 0f) 0f else 0.8f
-                DesktopPlayback.setUserVolume(vol)
-            }) { Icon(if (vol <= 0f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, "Volume", tint = JW.dim, modifier = Modifier.size(20.dp)) }
-            VolumeSlider(vol, Modifier.width(112.dp)) { vol = it; DesktopPlayback.setUserVolume(it) }
-        }
+    }
+}
+
+/** One of the bar's icon buttons: dim, or the accent color when it's on, with a soft round hover. */
+@Composable
+private fun BarButton(icon: ImageVector, label: String, on: Boolean, size: Dp, tint: Color? = null, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(icon, label, tint = tint ?: if (on) JW.accent else JW.dim, modifier = Modifier.size(size))
     }
 }
 
