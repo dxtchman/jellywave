@@ -108,6 +108,7 @@ fun SettingsScreen(app: AppState, nav: Nav) {
         }
         SwitchRow("Find lyrics online", "Looks on LRCLIB when the server has no timed lyrics.", app.onlineLyrics) { app.changeOnlineLyrics(it) }
         SwitchRow("Even loudness", "Turns loud songs down to about the same loudness as the rest", app.evenLoudness) { app.changeEvenLoudness(it) }
+        SwitchRow("Keep the screen on", "While music plays and Sonicwave is open, the screen doesn't go dark by itself", app.keepScreenOn) { app.changeKeepScreenOn(it) }
 
         MoreSettings(app)
 

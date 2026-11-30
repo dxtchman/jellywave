@@ -713,6 +713,7 @@ private fun LookSettings() {
         }
     }
     SwitchRow("Colors from cover art", "Tints the player to match the album", Settings.dynamicColors) { Settings.dynamicColors = it }
+    SwitchRow("Keep the screen on", "While music plays and Sonicwave is open, the screen doesn't go dark by itself", Settings.keepScreenOn) { Settings.keepScreenOn = it }
 
     Section("Player style")
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

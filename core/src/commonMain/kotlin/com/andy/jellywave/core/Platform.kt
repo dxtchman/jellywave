@@ -30,6 +30,8 @@ interface Platform {
 
     /** Shares a picture (phone: the share sheet) or saves and copies it (desktop). Returns a message to show, or null. */
     fun shareImage(png: ByteArray, name: String, text: String): String? = null
+    /** Keeps the screen from going dark by itself (while on), or lets it time out as usual. */
+    fun keepScreenOn(on: Boolean) {}
     /** Offers a file to save or send (the share sheet). Returns an error message, or null when it opened. */
     fun shareFile(bytes: ByteArray, name: String): String? = "Saving files isn't available here"
 }

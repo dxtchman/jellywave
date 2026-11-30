@@ -135,6 +135,9 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
             .build()
     }
     LaunchedEffect(app.loaded) { if (app.loaded) app.player.restore() }
+    // The screen stays on while music plays and the app is open; paused, it times out as usual.
+    val keepOn = app.keepScreenOn && app.player.playing
+    LaunchedEffect(keepOn) { app.platform.keepScreenOn(keepOn) }
 
     JellywaveTheme {
         Surface(Modifier.fillMaxSize(), color = JW.bg) {

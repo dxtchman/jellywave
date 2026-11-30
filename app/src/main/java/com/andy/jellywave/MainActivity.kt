@@ -118,6 +118,13 @@ object BuildConfigInfo {
 
 @Composable
 fun App() {
+    // The screen stays on while music plays and the app is in front (like YouTube); paused, it times out as usual.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val keepOn = Settings.keepScreenOn && PlayerUi.isPlaying
+    androidx.compose.runtime.DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
+        onDispose { view.keepScreenOn = false }
+    }
     var stack by remember { mutableStateOf(listOf<Route>(Route.Home)) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     val holder = rememberSaveableStateHolder()

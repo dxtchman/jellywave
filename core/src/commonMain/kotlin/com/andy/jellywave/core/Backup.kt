@@ -20,7 +20,7 @@ object Backup {
     private val strings = listOf("swipe_right", "swipe_left", "radio_mode", "home_layout", "home_hidden")
     private val ints = listOf("quality", "crossfade", "accent_v2")
     private val floats = listOf("volume", "speed")
-    private val bools = listOf("online_lyrics", "np_disc", "even_loudness", "art_lookup")
+    private val bools = listOf("online_lyrics", "np_disc", "even_loudness", "art_lookup", "keep_screen_on")
     /** Settings each sign-in keeps (key = name + "_" + account, or account + "_" + name for scrobbling). */
     private val perAccount = listOf("radio_favorites", "radio_recent", "smart_playlists")
     private val perAccountScrobble = listOf("lfm_key", "lfm_user")

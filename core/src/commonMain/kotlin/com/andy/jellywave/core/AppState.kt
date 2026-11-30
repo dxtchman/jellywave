@@ -271,6 +271,11 @@ class AppState(val platform: Platform, engine: AudioEngine) {
         private set
     fun changeEvenLoudness(on: Boolean) { evenLoudness = on; prefs.putBoolean("even_loudness", on); player.engine.setEvenLoudness(on) }
 
+    /** Keeps the screen from going dark while music plays and the app is open (like YouTube). */
+    var keepScreenOn by mutableStateOf(prefs.getBoolean("keep_screen_on", true))
+        private set
+    fun changeKeepScreenOn(on: Boolean) { keepScreenOn = on; prefs.putBoolean("keep_screen_on", on) }
+
     /** Private session: nothing is noted, reported to the server or scrobbled while it's on. */
     var privateSession by mutableStateOf(prefs.getBoolean("private_session", false))
         private set

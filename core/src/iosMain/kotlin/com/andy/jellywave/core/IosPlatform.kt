@@ -75,6 +75,10 @@ class IosPlatform : Platform {
         return null
     }
 
+    override fun keepScreenOn(on: Boolean) {
+        UIApplication.sharedApplication.idleTimerDisabled = on
+    }
+
     override fun shareFile(bytes: ByteArray, name: String): String? {
         val vc = top() ?: return "Couldn't open sharing"
         val path = NSTemporaryDirectory() + name
