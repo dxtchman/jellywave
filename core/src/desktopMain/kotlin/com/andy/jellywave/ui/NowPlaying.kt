@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatQuote
@@ -574,6 +575,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this",
                         tint = if (disliked) JW.accent else JW.text, modifier = Modifier.size(26.dp),
                     )
+                }
+                IconButton(onClick = { UiState.addToPlaylist = listOf(t) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.AddCircleOutline, "Add to a playlist", tint = JW.text, modifier = Modifier.size(28.dp))
                 }
                 val fav = Library.isFavorite(t)
                 IconButton(onClick = { Library.toggleFavorite(t) }, modifier = Modifier.size(50.dp)) {
@@ -1501,6 +1505,9 @@ private fun QueueSheet() {
     val upcoming = order.drop(pos)
     val state = rememberLazyListState()
     val local = remember(upcoming, keys) { mutableStateListOf<Int>().apply { addAll(upcoming) } }
+    // Rows are known by their song (and which copy, if it's queued twice), not by their place: after a removal the
+    // next song took over the removed row's place, and with it its swiped-away state (a red bar left behind).
+    val rowIds = remember(keys) { val seen = HashMap<String, Int>(); keys.map { k -> val n = (seen[k] ?: 0) + 1; seen[k] = n; "$k#$n" } }
     val canDrag = true
     val reorder = remember(upcoming, keys) {
         ReorderState(
@@ -1527,7 +1534,7 @@ private fun QueueSheet() {
         LaunchedEffect(Unit) { state.scrollToItem(0) }
         Box(Modifier.fillMaxWidth().weight(1f)) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
-            itemsIndexed(local, key = { _, w -> "q$w" }) { i, w ->
+            itemsIndexed(local, key = { _, w -> rowIds.getOrElse(w) { "q$w" } }) { i, w ->
                 val t = Library.get(keys.getOrNull(w)) ?: return@itemsIndexed
                 val isCur = w == cur
                 val dragging = reorder.isDragging(i)

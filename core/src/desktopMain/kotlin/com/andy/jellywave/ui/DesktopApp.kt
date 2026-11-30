@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileDownload
@@ -592,6 +593,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                     if (disliked) { YourTaste.allow(t); Library.toast("It can come up again") }
                     else { YourTaste.dislike(t); Library.toast("Got it: it won't come up in the DJ, mixes or radio"); PlayerUi.next() }
                 }
+                BarButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, 20.dp) { UiState.addToPlaylist = listOf(t) }
                 val fav = Library.isFavorite(t)
                 BarButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, 21.dp) { Library.toggleFavorite(t) }
             }
