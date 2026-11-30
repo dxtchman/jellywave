@@ -111,7 +111,10 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
     // The song's colors from its cover, for the seek bar, the play button, the lyrics and a glow behind it all.
     val colors = rememberSongColors(app, t)
     val glow = androidx.compose.ui.graphics.Brush.verticalGradient(
-        0f to colors[0].copy(alpha = 0.26f), 0.45f to colors[1].copy(alpha = 0.07f), 1f to androidx.compose.ui.graphics.Color.Transparent)
+        0f to colors[0].copy(alpha = 0.22f), 0.45f to colors[1].copy(alpha = 0.06f), 1f to androidx.compose.ui.graphics.Color.Transparent)
+    val setPanel: (String) -> Unit = { panel = if (panel == it) "none" else it }
+    // The cover, blurred, behind everything (like the Android and PC players).
+    BlurredCover(app, t.art, Modifier.fillMaxSize())
     Column(Modifier.fillMaxSize().background(glow)) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { nav.nowPlaying = false }) { Icon(Icons.Rounded.KeyboardArrowDown, "Close") }
@@ -121,13 +124,11 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
                 IconButton(onClick = { SonicUi.adventureFrom = t }) { Icon(JwIcons.Route, "Sonic Adventure", tint = JW.dim) }
             }
             IconButton(onClick = { SonicUi.creditsFor = t }) { Icon(JwIcons.Info, "Credits", tint = JW.dim) }
-            IconButton(onClick = { panel = if (panel == "lyrics") "none" else "lyrics" }) { Icon(JwIcons.Lyrics, "Lyrics", tint = if (panel == "lyrics") JW.accent else JW.dim) }
-            IconButton(onClick = { panel = if (panel == "queue") "none" else "queue" }) { Icon(JwIcons.QueueMusic, "Queue", tint = if (panel == "queue") JW.accent else JW.dim) }
         }
         if (wide) {
             Row(Modifier.weight(1f).padding(horizontal = 24.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlayerMain(app, nav, colors, Modifier.widthIn(max = 460.dp))
+                    PlayerMain(app, nav, colors, panel, setPanel, Modifier.widthIn(max = 460.dp))
                 }
                 if (panel != "none") {
                     Spacer(Modifier.width(24.dp))
@@ -135,47 +136,78 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
                 }
             }
         } else if (panel == "none") {
-            Column(Modifier.weight(1f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) { PlayerMain(app, nav, colors, Modifier) }
+            Column(Modifier.weight(1f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) { PlayerMain(app, nav, colors, panel, setPanel, Modifier) }
         } else {
             Box(Modifier.weight(1f)) { Panel(app, nav, panel, colors) }
-            MiniControls(app, colors)
+            MiniControls(app, colors, panel, setPanel)
         }
     }
 }
 
 @Composable
-private fun PlayerMain(app: AppState, nav: Nav, colors: List<androidx.compose.ui.graphics.Color>, modifier: Modifier) {
+private fun PlayerMain(
+    app: AppState, nav: Nav, colors: List<androidx.compose.ui.graphics.Color>, panel: String, setPanel: (String) -> Unit, modifier: Modifier,
+) {
     val p = app.player
     val t = p.current ?: return
-    Column(modifier) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            SongCover(app, t, maxWidth.coerceAtMost(460.dp), corner = 16.dp, px = 900, modifier = Modifier.align(Alignment.Center), tapToSwitch = true)
-        }
-        Spacer(Modifier.height(20.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.animation.Crossfade(t, Modifier.weight(1f), androidx.compose.animation.core.tween(350), label = "title") { t ->
-            Column {
-                Text(t.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, color = colors[0], fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { nav.go(Screen.ArtistDetail(t.artistOrAlbumArtist)) })
-                Text(t.album, color = JW.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { nav.go(Screen.AlbumDetail(t.albumKey)) })
+    BoxWithConstraints(modifier) {
+        // The cover as big as fits with everything else under it (about 440 points of controls).
+        val side = minOf(maxWidth, (maxHeight - 440.dp).coerceAtLeast(150.dp)).coerceAtMost(460.dp)
+        Column {
+            FormatLine(app, t)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                SongCover(app, t, side, corner = 16.dp, px = 900, tapToSwitch = true)
             }
+            Spacer(Modifier.height(18.dp))
+            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), androidx.compose.animation.core.tween(350), label = "title") { s ->
+                Text(s.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { app.toggleFavorite(t) }) {
-                val fav = app.isFavorite(t)
-                Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.dim)
+            // Under the title, the artist and album, with thumbs down, add to a playlist and the heart on the right.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.animation.Crossfade(t, Modifier.weight(1f), androidx.compose.animation.core.tween(350), label = "artist") { s ->
+                    Column {
+                        Text(s.artist, color = colors[0], fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { nav.go(Screen.ArtistDetail(s.artistOrAlbumArtist)) })
+                        Text(s.album, color = JW.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { nav.go(Screen.AlbumDetail(s.albumKey)) })
+                    }
+                }
+                if (!com.andy.jellywave.core.RadioBrowser.isRadio(t)) {
+                    val disliked = app.isDisliked(t)
+                    IconButton(onClick = { app.toggleDislike(t) }) {
+                        Icon(if (disliked) JwIcons.ThumbDown else JwIcons.ThumbDownOutline, "Don't play this", tint = if (disliked) JW.accent else JW.text)
+                    }
+                    IconButton(onClick = { PlaylistPicker.tracks = listOf(t) }) { Icon(JwIcons.AddCircleOutline, "Add to a playlist", tint = JW.text) }
+                    IconButton(onClick = { app.toggleFavorite(t) }) {
+                        val fav = app.isFavorite(t)
+                        Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.text)
+                    }
+                }
             }
+            LyricPreview(app, colors[0]) { setPanel("lyrics") }
+            SeekBar(app, colors)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { p.toggleShuffle() }) { Icon(JwIcons.Shuffle, "Shuffle", tint = if (p.shuffle) JW.accent else JW.dim) }
+                IconButton(onClick = { p.previous() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipPrevious, "Previous", Modifier.size(36.dp)) }
+                SongPlayButton(p.playing, colors, 72.dp, 40.dp) { p.toggle() }
+                IconButton(onClick = { p.next() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipNext, "Next", Modifier.size(36.dp)) }
+                IconButton(onClick = { p.cycleRepeat() }) { RepeatIcon(p.repeat) }
+            }
+            Spacer(Modifier.height(6.dp))
+            PlayerActions(app, panel, setPanel)
         }
-        Spacer(Modifier.height(8.dp))
-        SeekBar(app, colors)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { p.toggleShuffle() }) { Icon(JwIcons.Shuffle, "Shuffle", tint = if (p.shuffle) JW.accent else JW.dim) }
-            IconButton(onClick = { p.previous() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipPrevious, "Previous", Modifier.size(36.dp)) }
-            SongPlayButton(p.playing, colors, 72.dp, 40.dp) { p.toggle() }
-            IconButton(onClick = { p.next() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipNext, "Next", Modifier.size(36.dp)) }
-            IconButton(onClick = { p.cycleRepeat() }) { RepeatIcon(p.repeat) }
-        }
+    }
+}
+
+/** Along the bottom of the player: lyrics, sleep timer, speed and the queue. */
+@Composable
+private fun PlayerActions(app: AppState, panel: String, setPanel: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        PlayerAction(JwIcons.Lyrics, "Lyrics", panel == "lyrics") { setPanel("lyrics") }
+        SleepAction(app)
+        SpeedAction(app)
+        PlayerAction(JwIcons.QueueMusic, "Queue", panel == "queue") { setPanel("queue") }
     }
 }
 
@@ -196,15 +228,16 @@ private fun SeekBar(app: AppState, colors: List<androidx.compose.ui.graphics.Col
 }
 
 @Composable
-private fun MiniControls(app: AppState, colors: List<androidx.compose.ui.graphics.Color>) {
+private fun MiniControls(app: AppState, colors: List<androidx.compose.ui.graphics.Color>, panel: String, setPanel: (String) -> Unit) {
     val p = app.player
     Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
         SeekBar(app, colors)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { p.previous() }) { Icon(JwIcons.SkipPrevious, "Previous") }
             SongPlayButton(p.playing, colors, 48.dp, 28.dp) { p.toggle() }
             IconButton(onClick = { p.next() }) { Icon(JwIcons.SkipNext, "Next") }
         }
+        PlayerActions(app, panel, setPanel)
     }
 }
 
@@ -272,20 +305,4 @@ private fun LyricsPanel(app: AppState, colors: List<androidx.compose.ui.graphics
 }
 
 @Composable
-private fun QueuePanel(app: AppState, nav: Nav) {
-    val p = app.player
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = p.index.coerceAtLeast(0))
-    LazyColumn(Modifier.fillMaxSize(), state = state) {
-        itemsIndexed(p.queue, key = { i, t -> "$i" + t.key }) { i, t ->
-            Row(Modifier.fillMaxWidth().clickable { p.playAt(i) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(app, t.art, 40.dp, px = 120)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (i == p.index) JW.accent else JW.text)
-                    Text(t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = JW.dim, fontSize = 13.sp)
-                }
-                if (i != p.index) IconButton(onClick = { p.removeAt(i) }) { Icon(Icons.Rounded.Close, "Remove", tint = JW.faint) }
-            }
-        }
-    }
-}
+private fun QueuePanel(app: AppState, nav: Nav) = QueueList(app, nav)

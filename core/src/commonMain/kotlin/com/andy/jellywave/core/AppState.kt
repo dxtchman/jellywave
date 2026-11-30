@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 /** One server's library as saved on disk, so it shows instantly on the next start. */
 @Serializable
@@ -69,6 +70,7 @@ class AppState(val platform: Platform, engine: AudioEngine) {
         playlists = emptyList()
         lastSync = 0
         syncError = null
+        disliked = readDisliked(a)
         if (a != null) loadLibrary(a, sync = true)
     }
 
@@ -193,6 +195,28 @@ class AppState(val platform: Platform, engine: AudioEngine) {
         return fails
     }
 
+    /** Adds songs to one of the server's playlists; false (with a message) when the server says no. */
+    suspend fun addToPlaylist(p: RemotePlaylist, list: List<Track>): Boolean {
+        val s = server ?: return false
+        return runCatching { s.addToPlaylist(p.id, list.map { it.id }) }.fold(
+            { reloadPlaylists(); toast(if (list.size == 1) "Added to ${p.name}" else "Added ${list.size} songs to ${p.name}"); true },
+            { toast("Couldn't add to ${p.name}: ${it.message}"); false },
+        )
+    }
+
+    /** Makes a new playlist on the server with these songs. */
+    suspend fun newPlaylist(name: String, list: List<Track>): Boolean {
+        val s = server ?: return false
+        return runCatching { s.createPlaylist(name, list.map { it.id }) }.fold(
+            { reloadPlaylists(); toast("Made \"$name\""); true },
+            { toast("Couldn't make the playlist: ${it.message}"); false },
+        )
+    }
+
+    private suspend fun reloadPlaylists() {
+        server?.let { s -> runCatching { s.playlists() }.getOrNull()?.let { playlists = it } }
+    }
+
     suspend fun playlistTracks(p: RemotePlaylist): List<Track> {
         val list = server?.playlistTracks(p.id).orEmpty()
         remember(list)
@@ -242,6 +266,11 @@ class AppState(val platform: Platform, engine: AudioEngine) {
     fun changeVolume(v: Float) { volume = v; prefs.putFloat("volume", v); player.engine.setVolume(v) }
     fun changeOnlineLyrics(on: Boolean) { onlineLyrics = on; prefs.putBoolean("online_lyrics", on) }
 
+    /** How fast songs play (1 = normal); the pitch stays the same. */
+    var speed by mutableStateOf(prefs.getFloat("speed", 1f))
+        private set
+    fun changeSpeed(s: Float) { speed = s; prefs.putFloat("speed", s); player.engine.setSpeed(s, 1f) }
+
     /** The first-run setup was finished or skipped. */
     var setupDone by mutableStateOf(prefs.getBoolean("setup_done", false) || accounts.isNotEmpty())
         private set
@@ -251,6 +280,48 @@ class AppState(val platform: Platform, engine: AudioEngine) {
 
     var message by mutableStateOf<String?>(null)
     fun toast(m: String) { message = m }
+
+    // ---------- "Don't play this" (each sign-in its own) ----------
+
+    /** Songs given a thumbs down: never in mixes, the daylist, shuffle all or radio until allowed again. */
+    var disliked by mutableStateOf(readDisliked(active))
+        private set
+
+    private fun dislikedFile(a: ServerAccount) = "disliked_${a.id}.json"
+
+    private fun readDisliked(a: ServerAccount?): Set<String> = a?.let { acct ->
+        files.read(dislikedFile(acct))?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it).toSet() }.getOrNull() }
+    }.orEmpty()
+
+    fun isDisliked(t: Track) = t.key in disliked
+
+    /** Thumbs down (and on to the next song when it's the one playing), or back to allowed. */
+    fun toggleDislike(t: Track) {
+        val a = active ?: return
+        val now = !isDisliked(t)
+        disliked = if (now) disliked + t.key else disliked - t.key
+        val text = json.encodeToString(ListSerializer(String.serializer()), disliked.toList())
+        scope.launch(Dispatchers.Default) { files.write(dislikedFile(a), text) }
+        if (now) {
+            toast("Got it: it won't come up in mixes, the daylist or radio")
+            if (player.current?.key == t.key) player.next()
+        } else toast("It can come up again")
+    }
+
+    /** [list] without the songs given a thumbs down (for anything picked for you). */
+    fun allowed(list: List<Track>): List<Track> = if (disliked.isEmpty()) list else list.filter { it.key !in disliked }
+
+    // ---------- How the playing song is stored ----------
+
+    private val qualities = HashMap<String, String>()
+
+    /** "FLAC • 1,008 kbps" for a song, asked of the server once and remembered (null when it can't say). */
+    suspend fun quality(t: Track): String? {
+        qualities[t.key]?.let { return it }
+        val q = runCatching { server?.quality(t.id) }.getOrNull() ?: t.container.takeIf { it.isNotBlank() }?.let { qualityLabel(it, 0) }
+        if (q != null) qualities[t.key] = q
+        return q
+    }
 
     // ---------- Player ----------
 
@@ -262,6 +333,7 @@ class AppState(val platform: Platform, engine: AudioEngine) {
     init {
         engine.setVolume(volume)
         engine.setSound(eq.toSound())
+        if (speed != 1f) engine.setSpeed(speed, 1f)
         val a = active
         if (a != null) loadLibrary(a, sync = true) else loaded = true
     }

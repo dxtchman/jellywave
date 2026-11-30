@@ -146,6 +146,7 @@ fun SongMenu(app: AppState, nav: Nav, t: Track, open: Boolean, onDismiss: () -> 
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
         MenuItem("Play next", JwIcons.QueueMusic) { onDismiss(); app.player.playNext(t) }
         MenuItem("Add to queue", JwIcons.PlaylistAdd) { onDismiss(); app.player.addToQueue(t) }
+        MenuItem("Add to a playlist…", JwIcons.AddCircleOutline) { onDismiss(); PlaylistPicker.tracks = listOf(t) }
         MenuItem("Instant mix", JwIcons.AutoAwesome) { onDismiss(); instantMix(app, t.id) }
         MenuItem("Go to album", JwIcons.Album) { onDismiss(); nav.go(Screen.AlbumDetail(t.albumKey)) }
         MenuItem("Go to artist", Icons.Rounded.Person) { onDismiss(); nav.go(Screen.ArtistDetail(t.artistOrAlbumArtist)) }
@@ -154,6 +155,8 @@ fun SongMenu(app: AppState, nav: Nav, t: Track, open: Boolean, onDismiss: () -> 
             MenuItem("Sonic Adventure…", JwIcons.Route) { onDismiss(); SonicUi.adventureFrom = t }
         }
         MenuItem("Credits", JwIcons.Info) { onDismiss(); SonicUi.creditsFor = t }
+        if (app.isDisliked(t)) MenuItem("Play this again", JwIcons.ThumbDown) { onDismiss(); app.toggleDislike(t) }
+        else MenuItem("Don't play this", JwIcons.ThumbDownOutline) { onDismiss(); app.toggleDislike(t) }
     }
 }
 

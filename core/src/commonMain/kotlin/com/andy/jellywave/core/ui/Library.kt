@@ -88,6 +88,7 @@ fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
     }
     val recent = remember(albums) { albums?.sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }?.take(20).orEmpty() }
     val favs = remember(app.tracks, app.favorites) { app.tracks.filter { it.id in app.favorites } }
+    val forYou = rememberForYou(app)
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             TopBar("Sonicwave", nav) {
@@ -98,7 +99,7 @@ fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
         }
         item {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { app.player.play(app.tracks, shuffled = true) }) {
+                Button(onClick = { app.player.play(app.allowed(app.tracks), shuffled = true) }) {
                     Icon(JwIcons.Shuffle, null); Spacer(Modifier.width(6.dp)); Text("Shuffle all")
                 }
                 if (favs.isNotEmpty()) Button(onClick = { app.player.play(favs, shuffled = true) }) { Text("Favorites") }
@@ -106,6 +107,8 @@ fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
         }
         item { DaylistCard(app, nav) }
         item { PromptCard(nav) }
+        // Made for you, what you played lately, your top artists, moods and decades.
+        forYou?.let { forYouRows(app, nav, wide, it) }
         if (recent.isNotEmpty()) {
             item { SectionTitle("Recently added") }
             item {

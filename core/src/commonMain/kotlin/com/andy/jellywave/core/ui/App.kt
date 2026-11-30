@@ -72,6 +72,8 @@ sealed interface Screen {
     data class SmartPlaylist(val id: String) : Screen
     /** Making (null) or changing a smart playlist. */
     data class SmartEdit(val id: String?) : Screen
+    /** One of the For You mixes. */
+    data class MixDetail(val id: String) : Screen
 }
 
 /** A stack of screens, and whether the full-screen player is open. */
@@ -137,6 +139,7 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
                 Message(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
                 AdventureDialog(app)
                 CreditsDialog(app)
+                AddToPlaylistDialog(app)
             }
         }
     }
@@ -215,5 +218,6 @@ private fun ScreenContent(app: AppState, nav: Nav, s: Screen, wide: Boolean) {
         Screen.Radio -> RadioScreen(app, nav)
         is Screen.SmartPlaylist -> SmartPlaylistScreen(app, nav, s.id)
         is Screen.SmartEdit -> SmartEditScreen(app, nav, s.id)
+        is Screen.MixDetail -> MixScreen(app, nav, s.id)
     }
 }

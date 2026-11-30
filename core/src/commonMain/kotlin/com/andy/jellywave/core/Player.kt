@@ -39,6 +39,29 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
     var lyricsLoading by mutableStateOf(false)
         private set
 
+    /** Sleep timer: when to stop (milliseconds since 1970), or stop at the end of this song; neither when off. */
+    var sleepAtMs by mutableStateOf<Long?>(null)
+        private set
+    var sleepAfterSong by mutableStateOf(false)
+        private set
+    private var fading = false
+
+    /** Stops after [minutes], or at the end of the song with [endOfSong]; 0 minutes and false turns it off. */
+    fun setSleep(minutes: Int, endOfSong: Boolean = false) {
+        sleepAfterSong = endOfSong
+        sleepAtMs = if (minutes > 0 && !endOfSong) nowMs() + minutes * 60_000L else null
+        if (fading) { engine.setVolume(app.volume); fading = false }
+        // At the end of the song: nothing lined up after it, so it just stops there.
+        queueNext()
+    }
+
+    private fun sleepNow() {
+        sleepAtMs = null
+        sleepAfterSong = false
+        if (engine.isPlaying()) toggle()
+        if (fading) { engine.setVolume(app.volume); fading = false }
+    }
+
     /** The queue in its original order, to go back to when shuffle is turned off. */
     private var ordered: List<Track> = emptyList()
     private var reported: Track? = null
@@ -59,6 +82,12 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
     }
 
     private fun tick() {
+        sleepAtMs?.let { at ->
+            val left = at - nowMs()
+            // The last 15 seconds fade out, so it doesn't stop with a jolt.
+            if (left <= 0) sleepNow()
+            else if (left < 15_000 && engine.isPlaying()) { fading = true; engine.setVolume(app.volume * left / 15_000f) }
+        }
         if (current == null) return
         playing = engine.isPlaying()
         positionMs = engine.positionMs()
@@ -116,7 +145,7 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
     }
 
     private fun queueNext() {
-        val n = nextIndex()?.let { queue.getOrNull(it) }
+        val n = (if (sleepAfterSong) null else nextIndex())?.let { queue.getOrNull(it) }
         val it = n?.let { item(it) }
         app.scope.launch {
             if (it != null) app.server?.prepareStream(it.url)
@@ -221,6 +250,26 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         if (index == queue.size - 2) queueNext()
     }
 
+    /** Moves the song at [from] to [to] (the one playing keeps playing). */
+    fun move(from: Int, to: Int) {
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        val nextBefore = nextIndex()?.let { queue.getOrNull(it)?.key }
+        val playingKey = current?.key
+        val list = queue.toMutableList()
+        val t = list.removeAt(from)
+        list.add(to, t)
+        queue = list
+        index = when {
+            from == index -> to
+            from < index && to >= index -> index - 1
+            from > index && to <= index -> index + 1
+            else -> index
+        }
+        if (current?.key != playingKey) index = queue.indexOfFirst { it.key == playingKey }.coerceAtLeast(0)
+        if (nextIndex()?.let { queue.getOrNull(it)?.key } != nextBefore) queueNext()
+        saveQueue()
+    }
+
     fun removeAt(i: Int) {
         if (i == index || i !in queue.indices) return
         queue = queue.toMutableList().apply { removeAt(i) }
@@ -251,6 +300,8 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
             reported = null
             queueNext()
             onStarted(queue[n])
+            // Sleep timer set to the end of the song: that song just ended.
+            if (sleepAfterSong) sleepNow()
         }
     }
 
@@ -268,7 +319,15 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
     }
 
     override fun onEnded() {
-        app.scope.launch { playing = false; positionMs = 0 }
+        app.scope.launch {
+            playing = false
+            positionMs = 0
+            // The sleep timer stopped it at the end of the song: the next one waits, paused, for the morning.
+            if (sleepAfterSong) {
+                sleepAfterSong = false
+                nextIndex()?.let { startAt(it, autoPlay = false) }
+            }
+        }
     }
 
     override fun onError(key: String, message: String) {
@@ -314,3 +373,5 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         startAt(q.index.coerceIn(0, list.size - 1), q.positionMs, autoPlay = false)
     }
 }
+
+private fun nowMs(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()

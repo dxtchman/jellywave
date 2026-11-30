@@ -27,6 +27,8 @@ class IosEngine : AudioEngine {
     private var next: AVPlayerItem? = null
     private var nextEngineItem: EngineItem? = null
     private var errorReported: AVPlayerItem? = null
+    /** Playback speed (1 = normal). The pitch stays put (each item stretches time without changing it). */
+    private var speed = 1f
 
     init {
         val session = AVAudioSession.sharedInstance()
@@ -67,7 +69,15 @@ class IosEngine : AudioEngine {
         }
     }
 
-    private fun itemFor(e: EngineItem) = AVPlayerItem(uRL = NSURL(string = e.url))
+    private fun itemFor(e: EngineItem) = AVPlayerItem(uRL = NSURL(string = e.url)).apply {
+        audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral
+    }
+
+    /** Starts (or carries on) playing at the chosen speed. */
+    private fun go() {
+        player.play()
+        if (speed != 1f) player.rate = speed
+    }
 
     override fun setListener(listener: AudioEngine.Listener) { this.listener = listener }
 
@@ -80,7 +90,7 @@ class IosEngine : AudioEngine {
         next = null
         nextEngineItem = null
         if (startMs > 0 && item.offsetMs == 0L) player.seekToTime(CMTimeMakeWithSeconds(startMs / 1000.0, 1000))
-        if (autoPlay) player.play() else player.pause()
+        if (autoPlay) go() else player.pause()
         nowPlaying()
     }
 
@@ -98,7 +108,13 @@ class IosEngine : AudioEngine {
     }
 
     override fun pause() { player.pause(); nowPlaying() }
-    override fun resume() { player.play(); nowPlaying() }
+    override fun resume() { go(); nowPlaying() }
+
+    override fun setSpeed(speed: Float, pitch: Float) {
+        this.speed = speed.coerceIn(0.5f, 2f)
+        if (isPlaying()) player.rate = this.speed
+        nowPlaying()
+    }
     override fun seek(ms: Long) { player.seekToTime(CMTimeMakeWithSeconds(ms / 1000.0, 1000)); nowPlaying() }
 
     override fun stop() {
@@ -140,7 +156,7 @@ class IosEngine : AudioEngine {
             MPMediaItemPropertyAlbumTitle to e.album,
             MPMediaItemPropertyPlaybackDuration to dur / 1000.0,
             MPNowPlayingInfoPropertyElapsedPlaybackTime to positionMs() / 1000.0,
-            MPNowPlayingInfoPropertyPlaybackRate to (if (isPlaying()) 1.0 else 0.0),
+            MPNowPlayingInfoPropertyPlaybackRate to (if (isPlaying()) speed.toDouble() else 0.0),
         )
     }
 

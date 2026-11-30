@@ -58,6 +58,10 @@ interface MediaServer {
     suspend fun setFavorite(id: String, favorite: Boolean)
     /** Makes a playlist on the server with these songs. */
     suspend fun createPlaylist(name: String, ids: List<String>)
+    /** Adds songs to the end of one of the server's playlists. */
+    suspend fun addToPlaylist(playlistId: String, ids: List<String>)
+    /** How the song's file is stored, for the tag at the top of the player ("FLAC • 1,008 kbps"), or null. */
+    suspend fun quality(id: String): String? = null
     /** LRC (or plain) lyrics text, or null. */
     suspend fun lyrics(id: String): String?
     /** Songs like this one (or this album), best first. [library] helps servers without their own mixes. */
@@ -95,6 +99,17 @@ fun serverFor(a: ServerAccount, client: Client): MediaServer = when (a.kind) {
     ServerKind.JELLYFIN, ServerKind.EMBY -> JellyfinClient(a, client)
     ServerKind.PLEX -> PlexClient(a, client)
     ServerKind.SUBSONIC -> SubsonicClient(a, client)
+}
+
+/** "FLAC • 1,008 kbps" from a codec or file type and a bitrate (kbps, 0 when unknown). */
+fun qualityLabel(codec: String, kbps: Long): String {
+    val name = when (val c = codec.lowercase()) {
+        "flac" -> "FLAC"; "alac" -> "ALAC"; "mp3" -> "MP3"; "aac", "m4a" -> "AAC"; "opus" -> "Opus"; "vorbis", "ogg" -> "Ogg Vorbis"
+        "wav", "pcm_s16le", "pcm_s24le" -> "WAV"; "dsd", "dsf" -> "DSD"; "ape" -> "APE"; "wavpack", "wv" -> "WavPack"
+        else -> c.uppercase()
+    }
+    val rate = if (kbps > 0) kbps.toString().reversed().chunked(3).joinToString(",").reversed() + " kbps" else ""
+    return listOf(name, rate).filter { it.isNotBlank() }.joinToString(" • ")
 }
 
 /** "http(s)://..." from what was typed: https for domain names, http for home addresses (like the Android app). */

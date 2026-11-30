@@ -101,7 +101,8 @@ private fun mixSongs(app: AppState, history: List<MixPlay>): List<MixSong> {
     val counts = HashMap<String, Int>()
     val last = HashMap<String, Long>()
     history.forEach { p -> counts[p.key] = (counts[p.key] ?: 0) + 1; if (p.at > (last[p.key] ?: 0)) last[p.key] = p.at }
-    return app.tracks.map { t ->
+    // Songs given a thumbs down never come up in anything made for you.
+    return app.allowed(app.tracks).map { t ->
         MixSong(
             key = t.key, title = t.title, artist = t.artist, albumArtist = t.albumArtist, album = t.album, genres = t.genreList,
             year = t.year, durationMs = t.durationMs, addedAt = t.addedAt, plays = counts[t.key] ?: 0,

@@ -75,8 +75,21 @@ class PlexClient(override val account: ServerAccount, private val client: Client
         send("POST", "/playlists?type=audio&smart=0&title=${urlEnc(name)}&uri=$uri")
     }
 
+    override suspend fun addToPlaylist(playlistId: String, ids: List<String>) {
+        ids.chunked(50).forEach { chunk ->
+            val uri = urlEnc("server://${account.machineId}/com.plexapp.plugins.library/library/metadata/${chunk.joinToString(",") { raw(it) }}")
+            send("PUT", "/playlists/${raw(playlistId)}/items?uri=$uri")
+        }
+    }
+
     override suspend fun setFavorite(id: String, favorite: Boolean) =
         send("PUT", "/:/rate?key=${raw(id)}&identifier=com.plexapp.plugins.library&rating=${if (favorite) 10 else -1}")
+
+    override suspend fun quality(id: String): String? = runCatching {
+        val m = meta(get("/library/metadata/${raw(id)}")).firstOrNull() ?: return null
+        val media = m.arr("Media").objs().firstOrNull() ?: return null
+        qualityLabel(media.str("audioCodec").ifBlank { media.str("container") }, media.long("bitrate")).ifBlank { null }
+    }.getOrNull()
 
     override suspend fun lyrics(id: String): String? = runCatching {
         val m = meta(get("/library/metadata/${raw(id)}")).firstOrNull() ?: return null

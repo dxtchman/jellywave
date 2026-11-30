@@ -67,9 +67,20 @@ class SubsonicClient(override val account: ServerAccount, private val client: Cl
         call(if (favorite) "star" else "unstar", "id=${urlEnc(rawId(id))}")
     }
 
+    override suspend fun addToPlaylist(playlistId: String, ids: List<String>) {
+        ids.chunked(50).forEach { chunk ->
+            call("updatePlaylist", "playlistId=${urlEnc(rawId(playlistId))}&" + chunk.joinToString("&") { "songIdToAdd=${urlEnc(rawId(it))}" })
+        }
+    }
+
     override suspend fun createPlaylist(name: String, ids: List<String>) {
         call("createPlaylist", "name=${urlEnc(name)}" + ids.joinToString("") { "&songId=${urlEnc(rawId(it))}" })
     }
+
+    override suspend fun quality(id: String): String? = runCatching {
+        val s = call("getSong", "id=${urlEnc(rawId(id))}").obj("song") ?: return null
+        qualityLabel(s.str("suffix").ifBlank { s.str("contentType").substringAfter('/') }, s.long("bitRate")).ifBlank { null }
+    }.getOrNull()
 
     override suspend fun lyrics(id: String): String? = runCatching {
         val all = call("getLyricsBySongId", "id=${urlEnc(rawId(id))}").obj("lyricsList")?.arr("structuredLyrics")?.objs().orEmpty()

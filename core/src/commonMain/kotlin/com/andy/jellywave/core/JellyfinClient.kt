@@ -71,6 +71,10 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
 
     override suspend fun playlistTracks(id: String) = tracks(get("/Playlists/${raw(id)}/Items?UserId=$uid&Fields=$fields"))
 
+    override suspend fun addToPlaylist(playlistId: String, ids: List<String>) {
+        ids.chunked(50).forEach { chunk -> send("POST", "/Playlists/${raw(playlistId)}/Items?Ids=${chunk.joinToString(",") { raw(it) }}&UserId=$uid") }
+    }
+
     override suspend fun createPlaylist(name: String, ids: List<String>) {
         if (emby) {
             // Emby takes these as URL parameters, not a JSON body.
@@ -87,6 +91,14 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
 
     override suspend fun setFavorite(id: String, favorite: Boolean) =
         send(if (favorite) "POST" else "DELETE", "/Users/$uid/FavoriteItems/${raw(id)}")
+
+    override suspend fun quality(id: String): String? = runCatching {
+        val src = get("/Users/$uid/Items/${raw(id)}?Fields=MediaSources").arr("MediaSources").objs().firstOrNull() ?: return null
+        val audio = src.arr("MediaStreams").objs().firstOrNull { it.str("Type") == "Audio" }
+        val codec = audio?.str("Codec").orEmpty().ifBlank { src.str("Container") }
+        val bps = audio?.long("BitRate")?.takeIf { it > 0 } ?: src.long("Bitrate")
+        qualityLabel(codec, bps / 1000).ifBlank { null }
+    }.getOrNull()
 
     override suspend fun lyrics(id: String): String? = runCatching {
         if (emby) {

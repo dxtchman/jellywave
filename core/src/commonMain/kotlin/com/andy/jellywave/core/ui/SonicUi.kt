@@ -45,7 +45,7 @@ object SonicUi {
     var creditsFor by mutableStateOf<Track?>(null)
 }
 
-private fun songsFor(app: AppState): List<MixSong> = app.tracks.map { t ->
+private fun songsFor(app: AppState): List<MixSong> = app.allowed(app.tracks).map { t ->
     MixSong(key = t.key, title = t.title, artist = t.artist, albumArtist = t.albumArtist, album = t.album, genres = t.genreList,
         year = t.year, durationMs = t.durationMs, addedAt = t.addedAt, favorite = t.id in app.favorites)
 }
