@@ -203,6 +203,15 @@ class AppState(val platform: Platform, engine: AudioEngine) {
 
     // ---------- Settings ----------
 
+    /** The song shown as a spinning record (true) or its square cover: tap the big one in the player to switch. */
+    var discArt by mutableStateOf(prefs.getBoolean("np_disc", true))
+        private set
+
+    fun toggleDiscArt() {
+        discArt = !discArt
+        prefs.putBoolean("np_disc", discArt)
+    }
+
     /** Streaming quality in kbps; 0 = original files. */
     var quality by mutableStateOf(prefs.getInt("quality", 0))
         private set

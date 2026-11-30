@@ -68,11 +68,13 @@ fun PlayerBar(app: AppState, nav: Nav, wide: Boolean) {
         // Only this reads the playhead, so the rest of the bar doesn't redraw while a song plays.
         Progress(app)
         Row(Modifier.fillMaxWidth().clickable { nav.nowPlaying = true }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(app, t.art, 48.dp, px = 150)
+            SongCover(app, t, 48.dp, corner = 6.dp, px = 300)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = JW.dim, fontSize = 13.sp)
+            androidx.compose.animation.Crossfade(t, Modifier.weight(1f), androidx.compose.animation.core.tween(350), label = "bar song") { s ->
+                Column {
+                    Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = JW.dim, fontSize = 13.sp)
+                }
             }
             if (wide) {
                 IconButton(onClick = { p.toggleShuffle() }) { Icon(JwIcons.Shuffle, "Shuffle", tint = if (p.shuffle) JW.accent else JW.dim) }
@@ -145,16 +147,18 @@ private fun PlayerMain(app: AppState, nav: Nav, modifier: Modifier) {
     val t = p.current ?: return
     Column(modifier) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Cover(app, t.art, maxWidth.coerceAtMost(460.dp), corner = 16.dp, px = 900, modifier = Modifier.align(Alignment.Center))
+            SongCover(app, t, maxWidth.coerceAtMost(460.dp), corner = 16.dp, px = 900, modifier = Modifier.align(Alignment.Center), tapToSwitch = true)
         }
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            androidx.compose.animation.Crossfade(t, Modifier.weight(1f), androidx.compose.animation.core.tween(350), label = "title") { t ->
+            Column {
                 Text(t.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(t.artist, color = JW.accent, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { nav.go(Screen.ArtistDetail(t.artistOrAlbumArtist)) })
                 Text(t.album, color = JW.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { nav.go(Screen.AlbumDetail(t.albumKey)) })
+            }
             }
             IconButton(onClick = { app.toggleFavorite(t) }) {
                 val fav = app.isFavorite(t)
