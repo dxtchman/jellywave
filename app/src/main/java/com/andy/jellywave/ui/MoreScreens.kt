@@ -193,7 +193,7 @@ fun DevicesScreen() {
 // ---------------- Stats and Wrapped ----------------
 
 private val sourceNames = mapOf(
-    "jellywave" to "Jellywave", "spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer",
+    "jellywave" to "Sonicwave", "spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer",
     "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "import" to "imported files",
 )
 
@@ -351,7 +351,7 @@ private fun Wrapped(stats: com.andy.jellywave.mix.ListenStats.Stats, period: Str
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 16.dp)) {
                 if (i > 0) IconButton(onClick = {
                     val bmp = com.andy.jellywave.ShareCard.story(c.top, c.big, c.bottom, c.c1.toInt(), c.c2.toInt())
-                    com.andy.jellywave.ShareCard.share(ctx, bmp, "${c.top}: ${c.big.replace("\n", ", ")} — my Jellywave Wrapped")
+                    com.andy.jellywave.ShareCard.share(ctx, bmp, "${c.top}: ${c.big.replace("\n", ", ")} — my Sonicwave Wrapped")
                 }) { Icon(Icons.Rounded.Share, "Share this card", tint = Color.White) }
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
             }
@@ -519,7 +519,7 @@ fun TagEditorDialog() {
             if (cur == null) CircularProgressIndicator()
             else Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!TagEditor.canWrite()) {
-                    Text("Saving needs All files access, so Android lets Jellywave change the file.", color = JW.dim, fontSize = 13.sp)
+                    Text("Saving needs All files access, so Android lets Sonicwave change the file.", color = JW.dim, fontSize = 13.sp)
                     TextButton(onClick = {
                         runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName))) }
                     }) { Text("Allow file access") }

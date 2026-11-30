@@ -228,7 +228,7 @@ private fun PlexSignIn(app: AppState, done: (ServerAccount) -> Unit) {
             Text("Waiting for the code…", color = JW.dim, fontSize = 13.sp)
         }
         else -> {
-            Text("You'll get a short code to enter at plex.tv/link, where you sign in to Plex. Jellywave never sees your Plex password.", color = JW.dim, fontSize = 15.sp)
+            Text("You'll get a short code to enter at plex.tv/link, where you sign in to Plex. Sonicwave never sees your Plex password.", color = JW.dim, fontSize = 15.sp)
             Spacer(Modifier.height(12.dp))
             Button(onClick = {
                 error = null

@@ -34,12 +34,12 @@ fun main(args: Array<String>) {
 
 /**
  * Startup check for CI and troubleshooting: loads FFmpeg, decodes a moment of generated audio and runs it through
- * the shared sound chain, resampler and tempo stretcher, without a window. Prints "Jellywave check OK" and exits 0
+ * the shared sound chain, resampler and tempo stretcher, without a window. Prints "Sonicwave check OK" and exits 0
  * when the app can play music on this computer.
  */
 private fun check() {
     val p = DesktopPlatform()
-    println("Jellywave on ${p.name} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}")
+    println("Sonicwave on ${p.name} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}")
     println("data folder: ${p.dataDir}")
     val g = org.bytedeco.javacv.FFmpegFrameGrabber("sine=frequency=1000:sample_rate=44100:duration=1")
     g.format = "lavfi"
@@ -63,7 +63,7 @@ private fun check() {
     }.getOrElse { println("sound chain failed: $it"); false }
     val audio = runCatching { javax.sound.sampled.AudioSystem.getMixerInfo().size }.getOrDefault(0)
     println("FFmpeg ${if (ok) "works" else "FAILED"}; sound chain ${if (dsp) "works" else "FAILED"}; sound outputs found: $audio")
-    println(if (ok && dsp) "Jellywave check OK" else "Jellywave check FAILED")
+    println(if (ok && dsp) "Sonicwave check OK" else "Sonicwave check FAILED")
     kotlin.system.exitProcess(if (ok && dsp) 0 else 1)
 }
 
@@ -98,7 +98,7 @@ private fun app() {
                 engine.shutdown()
                 exitApplication()
             },
-            title = "Jellywave",
+            title = "Sonicwave",
             icon = icon,
             state = rememberWindowState(width = 1280.dp, height = 840.dp),
             // Keys no text field took: space plays/pauses, Ctrl(⌘)+arrows skip, Escape goes back.

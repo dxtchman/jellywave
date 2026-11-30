@@ -145,7 +145,7 @@ fun HomeScreen() {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Jellywave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
+            Text("Sonicwave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
             if (Server.signedIn) {
                 if (Library.syncing) {
                     CircularProgressIndicator(Modifier.size(20.dp).padding(2.dp), strokeWidth = 2.dp)
@@ -249,7 +249,7 @@ private fun LibraryEmpty() {
         Settings.sourceFilter == 3 || (Settings.offline && Settings.sourceFilter == 2) ->
             EmptyState("No downloads yet", "Use ⋮ → Download on any ${Server.label} song, album or playlist to keep it on your phone.")
         !Library.hasAudioPermission() && !Server.signedIn -> EmptyState(
-            "Welcome to Jellywave",
+            "Welcome to Sonicwave",
             "Allow access to the music on your phone, or connect your Jellyfin, Emby or Plex server.",
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

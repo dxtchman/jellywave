@@ -19,8 +19,8 @@ fun UpdatePrompt() {
     AlertDialog(
         onDismissRequest = { Settings.updateOffered = ready },
         containerColor = JW.surface,
-        title = { Text("A new Jellywave is ready") },
-        text = { Text("Build $ready has downloaded. Install it now? Jellywave restarts on the new version and keeps everything as it was.") },
+        title = { Text("A new Sonicwave is ready") },
+        text = { Text("Build $ready has downloaded. Install it now? Sonicwave restarts on the new version and keeps everything as it was.") },
         confirmButton = {
             TextButton(onClick = { Settings.updateOffered = ready; Updater.install(ctx) }) { Text("Install now") }
         },

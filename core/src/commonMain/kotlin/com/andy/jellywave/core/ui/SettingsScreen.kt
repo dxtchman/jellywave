@@ -98,7 +98,7 @@ fun SettingsScreen(app: AppState, nav: Nav) {
         SwitchRow("Find lyrics online", "Looks on LRCLIB when the server has no timed lyrics.", app.onlineLyrics) { app.changeOnlineLyrics(it) }
 
         SectionTitle("About")
-        Text("Jellywave for ${app.platform.name}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        Text("Sonicwave for ${app.platform.name}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
         Spacer(Modifier.height(32.dp))
     }
     removing?.let { r ->

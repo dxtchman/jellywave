@@ -5,7 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 
 /**
- * What Android Auto (and other media browsers) see when browsing Jellywave.
+ * What Android Auto (and other media browsers) see when browsing Sonicwave.
  * Songs inside a list get ids like "<listId>|<trackKey>", so tapping one plays the whole list from there.
  */
 object AutoTree {
@@ -48,7 +48,7 @@ object AutoTree {
         else -> null
     }
 
-    fun root(): MediaItem = folder(ROOT, "Jellywave")
+    fun root(): MediaItem = folder(ROOT, "Sonicwave")
 
     fun trackItem(parent: String, t: Track): MediaItem =
         MediaItem.Builder().setMediaId("$parent|${t.key}").setMediaMetadata(Library.metadata(t)).build()
@@ -103,7 +103,7 @@ object AutoTree {
         }
     }
 
-    /** Used by voice search ("Hey Google, play … on Jellywave") and the Auto search screen. */
+    /** Used by voice search ("Hey Google, play … on Sonicwave") and the Auto search screen. */
     fun search(query: String): List<Track> {
         val q = query.trim().lowercase()
         val vis = Library.visible()

@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// The sound chain every Jellywave app uses (Android, Windows, macOS, Linux, iPhone): the same filters, the same
+// The sound chain every Sonicwave app uses (Android, Windows, macOS, Linux, iPhone): the same filters, the same
 // clipping guard, limiter, stereo width, crossfeed and Automix effects, so a song sounds identical everywhere.
 // Plain Kotlin with no platform code; each player hands it samples as floats.
 

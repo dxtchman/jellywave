@@ -201,7 +201,7 @@ private fun settingsSummary(id: String): String = when (id) {
         else "${"%,d".format(Downloads.done.size)} songs • %.1f GB".format(Locale.US, Downloads.totalBytes / 1_073_741_824.0)
     "library" -> "${"%,d".format(Library.local.size)} songs on this phone • ${"%,d".format(com.andy.jellywave.Analysis.count)} analyzed"
     "look" -> JW.accents.getOrElse(Settings.accent) { JW.accents[0] }.first + " • " +
-        (NpThemes.all.firstOrNull { it.id == Settings.npTheme }?.name ?: "Jellywave") + " player"
+        (NpThemes.all.firstOrNull { it.id == Settings.npTheme }?.name ?: "Sonicwave") + " player"
     "gestures" -> "Swipe right: ${swipeName(Settings.swipeRight)} • left: ${swipeName(Settings.swipeLeft)}"
     "sharing" -> listOfNotNull(
         if (com.andy.jellywave.privateSession()) "Private session on" else null,
@@ -243,21 +243,21 @@ fun SettingsScreen() {
         }
         UpdatesCard()
         Text(
-            "Jellywave ${BuildConfigInfo.version(ctx)}",
+            "Sonicwave ${BuildConfigInfo.version(ctx)}",
             color = JW.faint, fontSize = 12.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 40.dp),
         )
     }
 }
 
-/** Updates: whether Jellywave keeps itself up to date, what's happening now, and the button to install. */
+/** Updates: whether Sonicwave keeps itself up to date, what's happening now, and the button to install. */
 @Composable
 private fun UpdatesCard() {
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     SettingsCard("Updates") {
         SwitchRow(
-            "Keep Jellywave up to date",
+            "Keep Sonicwave up to date",
             "Checks for a new version a few times a day and downloads it, ready to install.",
             com.andy.jellywave.Settings.autoUpdate,
         ) { com.andy.jellywave.Settings.autoUpdate = it }
@@ -443,8 +443,8 @@ private fun TasteSettings() {
     if (Server.signedIn) {
         ClickRow("Genres and artists you like", com.andy.jellywave.TasteProfile.describe()) { com.andy.jellywave.TasteProfile.edit() }
     }
-    ClickRow("What Jellywave has learned", com.andy.jellywave.YourTaste.describe()) { nav.push(Route.TasteR) }
-    Note("Jellywave learns from what you play, skip, like and thumbs-down. It shapes the DJ, your mixes and radio.")
+    ClickRow("What Sonicwave has learned", com.andy.jellywave.YourTaste.describe()) { nav.push(Route.TasteR) }
+    Note("Sonicwave learns from what you play, skip, like and thumbs-down. It shapes the DJ, your mixes and radio.")
     Section("Bring your music over")
     ClickRow("Import from other apps", "Plays, liked songs and playlists from Spotify, YouTube Music, Apple Music, Deezer, Last.fm and more") { nav.push(Route.ImportR) }
     ClickRow("Import a playlist file", "An .m3u playlist, matched to songs in your library") { importer.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "*/*")) }
@@ -800,7 +800,7 @@ private fun BackupSettings() {
         if (uri != null) runCatching { com.andy.jellywave.Files.backup(ctx, uri) }.onSuccess { Library.toast("Backup saved") }.onFailure { Library.toast("Backup failed: ${it.message}") }
     }
     val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching { com.andy.jellywave.Files.restore(ctx, uri) }.onSuccess { Library.toast("Restored $it settings. Close and reopen Jellywave.") }.onFailure { Library.toast("Restore failed: ${it.message}") }
+        if (uri != null) runCatching { com.andy.jellywave.Files.restore(ctx, uri) }.onSuccess { Library.toast("Restored $it settings. Close and reopen Sonicwave.") }.onFailure { Library.toast("Restore failed: ${it.message}") }
     }
     // The daily backup kept on the phone: one tap back to how things were.
     var confirmLast by remember { mutableStateOf(false) }
@@ -809,19 +809,19 @@ private fun BackupSettings() {
     ClickRow("Restore last backup", lastWhen?.let { "From $it" } ?: "None yet: the first one is made today") {
         if (last != null) confirmLast = true
     }
-    ClickRow("Save a backup file", "Settings, playlists, favorites, EQ and listening history") { backupLauncher.launch("jellywave-backup.json") }
+    ClickRow("Save a backup file", "Settings, playlists, favorites, EQ and listening history") { backupLauncher.launch("sonicwave-backup.json") }
     ClickRow("Restore from a file", "A backup file you saved before") { restoreLauncher.launch(arrayOf("application/json", "*/*")) }
-    Note("Jellywave also backs itself up once a day and keeps the last 5.")
+    Note("Sonicwave also backs itself up once a day and keeps the last 5.")
     if (confirmLast) {
         AlertDialog(
             onDismissRequest = { confirmLast = false },
             title = { Text("Restore the backup from $lastWhen?") },
-            text = { Text("Settings, playlists, favorites, EQ, listening history and what Jellywave learned about your taste go back to how they were then.") },
+            text = { Text("Settings, playlists, favorites, EQ, listening history and what Sonicwave learned about your taste go back to how they were then.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLast = false
                     runCatching { com.andy.jellywave.Files.restoreLast() }
-                        .onSuccess { Library.toast("Restored. Close and reopen Jellywave.") }
+                        .onSuccess { Library.toast("Restored. Close and reopen Sonicwave.") }
                         .onFailure { Library.toast("Restore failed: ${it.message}") }
                 }) { Text("Restore") }
             },
@@ -892,7 +892,7 @@ fun EqScreen() {
             Switch(enabled, { enabled = it; push(true) }, modifier = Modifier.padding(end = 12.dp))
         }
         Text(
-            "Jellywave's own EQ, the same on speakers, wired and Bluetooth. Tap a band's number to move it or make it wider or narrower.",
+            "Sonicwave's own EQ, the same on speakers, wired and Bluetooth. Tap a band's number to move it or make it wider or narrower.",
             color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp),
         )
         // What you actually hear: every band, bass, treble and the headphone correction together.

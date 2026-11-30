@@ -34,7 +34,7 @@ object AudioDecode {
         try {
             when {
                 src.startsWith("content://") -> ex.setDataSource(Library.app, Uri.parse(src), null)
-                src.startsWith("http") -> ex.setDataSource(src, mapOf("User-Agent" to "Jellywave"))
+                src.startsWith("http") -> ex.setDataSource(src, mapOf("User-Agent" to "Sonicwave"))
                 else -> ex.setDataSource(src)
             }
             var format: MediaFormat? = null

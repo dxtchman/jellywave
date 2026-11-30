@@ -84,13 +84,14 @@ compose.desktop {
         buildTypes.release.proguard { isEnabled.set(false) }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
-            packageName = "Jellywave"
+            packageName = "Sonicwave"
             packageVersion = "1.0." + (System.getenv("JELLYWAVE_BUILD") ?: "0")
             description = "Music player for Jellyfin, Emby and Plex"
-            vendor = "Jellywave"
-            copyright = "Jellywave contributors"
+            vendor = "Sonicwave"
+            copyright = "Sonicwave contributors"
             modules("java.desktop", "java.prefs", "java.naming", "java.sql", "java.management", "jdk.unsupported", "jdk.crypto.ec", "jdk.zipfs")
             linux {
+                // The package keeps the old name, so installing a new build upgrades the one already there.
                 packageName = "jellywave"
                 iconFile.set(project.file("icons/jellywave.png"))
                 debMaintainer = "dxtchman@users.noreply.github.com"
@@ -100,7 +101,7 @@ compose.desktop {
             }
             windows {
                 iconFile.set(project.file("icons/jellywave.ico"))
-                menuGroup = "Jellywave"
+                menuGroup = "Sonicwave"
                 menu = true
                 shortcut = true
                 perUserInstall = true
@@ -109,13 +110,14 @@ compose.desktop {
                 upgradeUuid = "6c3b6f43-2d0e-4c1a-9a55-6f8a1b8f4e21"
             }
             macOS {
+                // Never change: it's how macOS knows a new build is the same app (and keeps its permissions).
                 bundleID = "com.andy.jellywave"
-                dockName = "Jellywave"
+                dockName = "Sonicwave"
                 // Room tuning listens through the microphone; macOS closes apps that ask without saying why.
                 infoPlist {
                     extraKeysRawXml = """
                         <key>NSMicrophoneUsageDescription</key>
-                        <string>Jellywave listens to a test sound through the microphone to tune the EQ to your room.</string>
+                        <string>Sonicwave listens to a test sound through the microphone to tune the EQ to your room.</string>
                         <key>LSApplicationCategoryType</key>
                         <string>public.app-category.music</string>
                     """

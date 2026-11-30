@@ -126,7 +126,7 @@ object ListenStore {
 }
 
 private val sourceNames = mapOf(
-    "jellywave" to "Jellywave", "spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer",
+    "jellywave" to "Sonicwave", "spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer",
     "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "import" to "imported files",
 )
 
@@ -289,7 +289,7 @@ private fun Wrapped(app: AppState, st: ListenStats.Stats, period: String, onClos
                 Text(c.bottom, color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, textAlign = TextAlign.Center)
             }
         }
-        if (sharing) ShareCardDialog(app, 1080, 1920, "Jellywave Wrapped - ${c.top}", "${c.top}: ${c.big.replace("\\n", ", ")} — my Jellywave Wrapped", { sharing = false }) { w ->
+        if (sharing) ShareCardDialog(app, 1080, 1920, "Sonicwave Wrapped - ${c.top}", "${c.top}: ${c.big.replace("\\n", ", ")} — my Sonicwave Wrapped", { sharing = false }) { w ->
             StoryCard(c.top, c.big, c.bottom, Color(c.c1), Color(c.c2), w)
         }
     }

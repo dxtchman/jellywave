@@ -123,7 +123,7 @@ fun ImportScreen() {
         if (com.andy.jellywave.Spotify.available) {
             SectionTitle("Spotify")
             Text(
-                "Sign in to bring over your liked songs and playlists, and your top artists for your picks. Spotify needs the account that made Jellywave's Spotify app to still have Premium, so do this before you cancel.",
+                "Sign in to bring over your liked songs and playlists, and your top artists for your picks. Spotify needs the account that made Sonicwave's Spotify app to still have Premium, so do this before you cancel.",
                 color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp),
             )
             com.andy.jellywave.Spotify.status?.let { Text(it, color = JW.accent, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -168,7 +168,7 @@ fun ImportScreen() {
         if (Server.signedIn) {
             SectionTitle("From your server")
             Text(
-                if (Server.kind == ServerKind.PLEX) "Plex remembers every play (Plexamp too). Brings them all in." else "${Server.label} remembers how often and when you last played each song. Plays already counted by Jellywave aren't added twice.",
+                if (Server.kind == ServerKind.PLEX) "Plex remembers every play (Plexamp too). Brings them all in." else "${Server.label} remembers how often and when you last played each song. Plays already counted by Sonicwave aren't added twice.",
                 color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp),
             )
             OutlinedButton(onClick = { run("Reading your ${Server.label} history…") { History.fromServer() } }, enabled = busy == null, modifier = Modifier.padding(16.dp)) { Text("Import from ${Server.label}") }
@@ -186,7 +186,7 @@ fun ImportScreen() {
         AlertDialog(
             onDismissRequest = { forgetting = false },
             title = { Text("Forget imported history?") },
-            text = { Text("Plays imported from other apps leave your Stats and Wrapped. Your own Jellywave plays, playlists and favorites stay.") },
+            text = { Text("Plays imported from other apps leave your Stats and Wrapped. Your own Sonicwave plays, playlists and favorites stay.") },
             confirmButton = { TextButton(onClick = { History.forgetImported(); forgetting = false; message = "Imported history forgotten." }) { Text("Forget") } },
             dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
         )

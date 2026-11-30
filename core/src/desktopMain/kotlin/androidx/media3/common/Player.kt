@@ -156,7 +156,7 @@ interface Player {
     }
 }
 
-/** The queue's order (no shuffle order: Jellywave shuffles the queue itself). */
+/** The queue's order (no shuffle order: Sonicwave shuffles the queue itself). */
 class Timeline(private val count: Int) {
     fun getNextWindowIndex(i: Int, repeatMode: Int, shuffle: Boolean): Int = when {
         repeatMode == Player.REPEAT_MODE_ONE -> i

@@ -6,7 +6,7 @@ import java.text.Normalizer
 
 /**
  * Jellyfin names songs by where their file is. When files move (Lidarr renaming the library, say), every song
- * comes back from the next sync with a new id, and everything Jellywave kept by the old ids would be orphaned.
+ * comes back from the next sync with a new id, and everything Sonicwave kept by the old ids would be orphaned.
  * This matches each song that disappeared to its new copy (same title, artist, album, disc and track, or the
  * same title and artist at the same length) and moves it all across: your playlists, downloads, play history
  * and counts, favorites, the saved queue, resume spots, unsent plays, saved lyrics, waveforms and analysis.

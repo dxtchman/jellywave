@@ -324,7 +324,7 @@ class StreamSource private constructor(
         private fun request(url: String, headers: Map<String, String>, from: Long, to: Long?): Request =
             Request.Builder().url(url).apply {
                 for ((k, v) in headers) header(k, v)
-                header("User-Agent", "Jellywave/0.3")
+                header("User-Agent", "Sonicwave/0.3")
                 header("Accept-Encoding", "identity")
                 header("Range", "bytes=$from-" + (to?.toString() ?: ""))
             }.build()

@@ -151,7 +151,7 @@ fun HomeScreen() {
         LaunchedEffect(Settings.homeTab) { if (pager.currentPage != Settings.homeTab) pager.scrollToPage(Settings.homeTab.coerceIn(0, tabs.size - 1)) }
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // A wide window has the name, Stats and Settings in its sidebar already.
-            Text(if (wide) tabs[tab] else "Jellywave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
+            Text(if (wide) tabs[tab] else "Sonicwave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
             if (Server.signedIn) {
                 if (Library.syncing) {
                     CircularProgressIndicator(Modifier.size(20.dp).padding(2.dp), strokeWidth = 2.dp)
@@ -255,7 +255,7 @@ private fun LibraryEmpty() {
         Settings.sourceFilter == 3 || (Settings.offline && Settings.sourceFilter == 2) ->
             EmptyState("No downloads yet", "Use ⋮ → Download on any ${Server.label} song, album or playlist to keep it on your phone.")
         !Library.hasAudioPermission() && !Server.signedIn -> EmptyState(
-            "Welcome to Jellywave",
+            "Welcome to Sonicwave",
             "Allow access to the music on your phone, or connect your Jellyfin, Emby or Plex server.",
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

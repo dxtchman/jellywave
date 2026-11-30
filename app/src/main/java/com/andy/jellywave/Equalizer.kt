@@ -17,7 +17,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Jellywave's own equalizer settings. The audio itself is shaped by [EqProcessor],
+ * Sonicwave's own equalizer settings. The audio itself is shaped by [EqProcessor],
  * which runs inside the player, so it works the same on every phone and every output.
  */
 object Eq {

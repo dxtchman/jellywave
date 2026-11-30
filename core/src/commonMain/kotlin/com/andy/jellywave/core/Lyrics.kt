@@ -116,7 +116,7 @@ object Lyrics {
 
     // ---------- LRCLIB ----------
 
-    private const val UA = "Jellywave/0.2 (https://github.com/dxtchman/jellywave)"
+    private const val UA = "Sonicwave/0.2 (https://github.com/dxtchman/jellywave)"
 
     private fun clean(s: String) = s
         .replace(Regex("""\s*[(\[](feat\.?|ft\.?|with|remaster(ed)?|\d{4} remaster|live|explicit|bonus)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE), "")

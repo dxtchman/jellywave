@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Installs Jellywave's own updates (downloaded from its GitHub releases). -->
+    <!-- Installs Sonicwave's own updates (downloaded from its GitHub releases). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
@@ -135,7 +135,7 @@
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.andy.jellywave.CastOptionsProvider" />
 
-        <!-- Lets Android Auto show Jellywave as a music app. -->
+        <!-- Lets Android Auto show Sonicwave as a music app. -->
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />

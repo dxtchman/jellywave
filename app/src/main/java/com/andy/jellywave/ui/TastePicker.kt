@@ -100,7 +100,7 @@ fun TastePicker() {
     fun finish() = TasteProfile.close(genres, picked.values.toList())
     fun skip() = TasteProfile.close(null, null)
     // Only from Run setup again: never on the very first setup or a new phone's first picks (Spotify only lets a
-    // few people sign in through Jellywave, so for most it would fail). It's always on the Import page.
+    // few people sign in through Sonicwave, so for most it would fail). It's always on the Import page.
     var spotifyStep by remember { mutableStateOf(com.andy.jellywave.Spotify.available && TasteProfile.fromSetup && !Setup.firstRun) }
 
     BackHandler { if (step == 1) step = 0 else if (spotifyStep) spotifyStep = false else skip() }
@@ -173,7 +173,7 @@ fun TastePicker() {
 }
 
 /**
- * "Coming from Spotify?": sign in, and Jellywave picks your genres and artists from what you play there, hearts
+ * "Coming from Spotify?": sign in, and Sonicwave picks your genres and artists from what you play there, hearts
  * your liked songs and copies your playlists (only songs in your library; nothing from Spotify is kept).
  */
 @Composable
@@ -204,7 +204,7 @@ private fun SpotifyStep(
     }
 
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Header("Coming from Spotify?", "Sign in and Jellywave picks your genres and artists from what you play there, hearts your liked songs and copies your playlists. Only songs you have are used.")
+        Header("Coming from Spotify?", "Sign in and Sonicwave picks your genres and artists from what you play there, hearts your liked songs and copies your playlists. Only songs you have are used.")
         val p = preview
         Column(Modifier.padding(horizontal = 20.dp)) {
             when {
@@ -289,7 +289,7 @@ private fun Header(title: String, subtitle: String) {
 private fun GenreStep(choices: List<Taste.GenreChoice>, picked: List<String>, images: Map<String, String>, onToggle: (String) -> Unit) {
     if (choices.isEmpty()) {
         Column {
-            Header("What do you like?", "Your songs don't have genre tags Jellywave recognizes yet, so let's go straight to artists.")
+            Header("What do you like?", "Your songs don't have genre tags Sonicwave recognizes yet, so let's go straight to artists.")
         }
         return
     }

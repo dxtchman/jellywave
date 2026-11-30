@@ -82,7 +82,7 @@ object Updater {
 
     /** The newest release's build number and its files (name → address, size). */
     private fun fetchLatest(): Pair<Int, Map<String, Pair<String, Long>>>? {
-        val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").header("User-Agent", "Jellywave").build()
+        val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").header("User-Agent", "Sonicwave").build()
         Server.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) return null
             val o = JSONObject(r.body?.string() ?: return null)
@@ -100,7 +100,7 @@ object Updater {
     private fun download(url: String, to: File, size: Long) {
         val tmp = File(to.path + ".part")
         Server.http.newBuilder().readTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build()
-            .newCall(Request.Builder().url(url).header("User-Agent", "Jellywave").build()).execute().use { r ->
+            .newCall(Request.Builder().url(url).header("User-Agent", "Sonicwave").build()).execute().use { r ->
                 if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
                 val body = r.body ?: throw IllegalStateException("empty download")
                 val total = if (size > 0) size else body.contentLength()

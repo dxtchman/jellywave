@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Jellywave</string>
+    <string name="app_name">Sonicwave</string>
     <string name="widget_desc">Bar: cover, song and controls</string>
     <string name="widget_square_desc">Square: the cover with a play button</string>
     <string name="widget_round_desc">Record: the cover on a round disc</string>

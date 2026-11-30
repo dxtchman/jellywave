@@ -15,7 +15,7 @@ object FfmpegPcm {
         val g = if (stream != null) FFmpegFrameGrabber(stream, Int.MAX_VALUE) else FFmpegFrameGrabber(src)
         return try {
             g.sampleMode = FrameGrabber.SampleMode.SHORT
-            g.setOption("user_agent", "Jellywave/0.3")
+            g.setOption("user_agent", "Sonicwave/0.3")
             g.setOption("rw_timeout", "20000000")
             g.start()
             if (startUs > 0) runCatching { g.timestamp = startUs }

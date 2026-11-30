@@ -69,7 +69,7 @@ object ShareCard {
         body.draw(c)
         c.restore()
         val mark = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = fg; alpha = 160; textSize = 32f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-        c.drawText("Jellywave", pad.toFloat(), (h - pad + 10).toFloat(), mark)
+        c.drawText("Sonicwave", pad.toFloat(), (h - pad + 10).toFloat(), mark)
         return bmp
     }
 
@@ -92,7 +92,7 @@ object ShareCard {
             y += l.height + gap
         }
         val mark = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3FFFFFF.toInt(); textSize = 40f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-        c.drawText("Jellywave Wrapped", pad.toFloat(), h - 110f, mark)
+        c.drawText("Sonicwave Wrapped", pad.toFloat(), h - 110f, mark)
         return bmp
     }
 
@@ -100,7 +100,7 @@ object ShareCard {
     fun share(ctx: Context, bmp: Bitmap, text: String) {
         val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
         dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 3600_000) it.delete() }
-        val f = File(dir, "jellywave-${System.currentTimeMillis()}.png")
+        val f = File(dir, "sonicwave-${System.currentTimeMillis()}.png")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".share", f)
         val send = Intent(Intent.ACTION_SEND).apply {

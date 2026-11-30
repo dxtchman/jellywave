@@ -96,7 +96,7 @@ class PlaybackService : MediaLibraryService() {
             arrayOf<Renderer>(MediaCodecAudioRenderer(ctx, MediaCodecSelector.DEFAULT, handler, audioListener, sink))
         }
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("Jellywave/0.2")
+            .setUserAgent("Sonicwave/0.2")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)

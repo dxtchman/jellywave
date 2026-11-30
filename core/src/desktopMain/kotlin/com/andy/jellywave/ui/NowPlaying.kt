@@ -297,8 +297,8 @@ fun MiniPlayer(onOpen: () -> Unit) {
             trackColor = Color.Transparent,
         )
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The song playing as a small spinning record, like the big one in the player.
-            SpinningDisc(t, PlayerUi.isPlaying, Modifier.size(46.dp), speed = PlayerUi.speed)
+            // The song playing as a small spinning record (or its cover), like the big one in the player.
+            CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 150, speed = PlayerUi.speed)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -425,7 +425,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
-            Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
                 AnimatedContent(lyricsHere, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
                     if (lyrics) {
                         LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize())
@@ -437,14 +437,15 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             // while the lyrics fade in and out.
                             val pulse = Settings.vizPulse
                             val side = minOf(maxWidth * 0.88f, maxHeight) - (if (pulse) 28.dp else 0.dp)
-                            // The song as a spinning disc (the cover printed on it), with the beat ring round it when the visualizer is on.
-                            if (pulse) DiscVizRing(side, vizColor, Modifier.size(side + 28.dp))
-                            SpinningDisc(
+                            // The song as a spinning disc (the cover printed on it) or its square cover: tap to switch.
+                            // With the beat ring (or border) round it when the visualizer is on.
+                            if (pulse) { if (Settings.discArt) DiscVizRing(side, vizColor, Modifier.size(side + 28.dp)) else ArtVizBorder(side, vizColor, Modifier.size(side + 28.dp)) }
+                            CoverArt(
                                 t,
                                 PlayerUi.isPlaying,
                                 Modifier.size(side)
                                     .pointerInput("viz") {
-                                        detectTapGestures(onLongPress = {
+                                        detectTapGestures(onTap = { Settings.discArt = !Settings.discArt }, onLongPress = {
                                             Settings.vizPulse = !Settings.vizPulse
                                             Library.toast(if (Settings.vizPulse) "Cover and play button visualizer on" else "Cover and play button visualizer off")
                                         })
@@ -458,6 +459,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                             onHorizontalDrag = { _, a -> drag += a },
                                         )
                                     },
+                                corner = 18.dp,
+                                artSize = 1000,
                                 speed = PlayerUi.speed,
                                 fps = if (DesktopUi.software) 30 else 0,
                             )
@@ -521,7 +524,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
             val ll = lyricLines
             if (!lyricsHere && !wideNp) {
-                Box(Modifier.fillMaxWidth().height(70.dp)) {
+                // Just tall enough for two lines of the lyric being sung (the next line shows when that's one line).
+                Box(Modifier.fillMaxWidth().height(10.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 44.sp.toDp() })) {
                     if (ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) LyricPreview(ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
                 }
             }
@@ -571,7 +575,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
                 ActionButton(Icons.Rounded.FormatQuote, "Lyrics", if (wideNp) DesktopNp.rightPane == "lyrics" else showLyrics) {
                     if (wideNp) DesktopNp.rightPane = "lyrics" else { showLyrics = !showLyrics; Settings.lyricsOpen = showLyrics }
@@ -1087,7 +1090,8 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
     val head by rememberPlayhead()
     val now = scrubMs ?: head
     val idx = lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS }
-    // The line being sung (up to two lines long) and, dimmer, the one after it.
+    // The line being sung (up to two lines long) and, dimmer, the one after it when that fits.
+    var wrapped by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp).clickable(onClick = onOpen)) {
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
@@ -1097,9 +1101,10 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
             lineHeight = 22.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { wrapped = it.lineCount > 1 },
         )
         val next = lines.drop(idx + 1).firstOrNull { it.text.isNotBlank() }?.text
-        if (next != null) {
+        if (next != null && !wrapped) {
             Text(next, color = JW.dim, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
     }

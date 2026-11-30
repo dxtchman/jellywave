@@ -33,6 +33,7 @@ class DesktopPlatform : Platform {
 
     override val dataDir: String = run {
         val home = System.getProperty("user.home")
+        // The app's old name: kept, so settings, downloads and history carry over.
         val dir = when (name) {
             "Windows" -> File(System.getenv("APPDATA") ?: "$home/AppData/Roaming", "Jellywave")
             "macOS" -> File(home, "Library/Application Support/Jellywave")
@@ -65,9 +66,9 @@ class DesktopPlatform : Platform {
         return out
     }
 
-    /** Saves the picture to Pictures/Jellywave and puts it on the clipboard, ready to paste anywhere. */
+    /** Saves the picture to Pictures/Sonicwave and puts it on the clipboard, ready to paste anywhere. */
     override fun shareImage(png: ByteArray, name: String, text: String): String {
-        val dir = File(System.getProperty("user.home"), "Pictures/Jellywave").apply { mkdirs() }
+        val dir = File(System.getProperty("user.home"), "Pictures/Sonicwave").apply { mkdirs() }
         val f = File(dir, name.replace(Regex("[^A-Za-z0-9 ._-]"), "").ifBlank { "jellywave" } + ".png")
         f.writeBytes(png)
         val copied = runCatching {

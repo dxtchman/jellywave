@@ -103,7 +103,7 @@ object Podcasts {
     }
 
     private suspend fun fetch(feed: String): List<Track> = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(feed).header("User-Agent", "Jellywave").build()
+        val req = Request.Builder().url(feed).header("User-Agent", "Sonicwave").build()
         Server.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
             val parser = Xml.newPullParser()

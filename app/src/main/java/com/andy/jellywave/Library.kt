@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-/** Everything Jellywave knows about: phone songs, Jellyfin songs, playlists and favorites. */
+/** Everything Sonicwave knows about: phone songs, Jellyfin songs, playlists and favorites. */
 object Library {
     lateinit var app: Context
         private set

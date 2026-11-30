@@ -68,8 +68,8 @@ object SystemUpdater : Updater.Installer {
         when {
             Outputs.isMac -> {
                 val bundle = appPath?.let { File(it).parentFile?.parentFile?.parentFile }?.takeIf { it.name.endsWith(".app") }
-                    ?: return openFile(file, "Open the downloaded Jellywave and drag it to Applications")
-                if (!bundle.parentFile.canWrite()) return openFile(file, "Drag the new Jellywave into Applications to replace this one")
+                    ?: return openFile(file, "Open the downloaded Sonicwave and drag it to Applications")
+                if (!bundle.parentFile.canWrite()) return openFile(file, "Drag the new Sonicwave into Applications to replace this one")
                 val script = File.createTempFile("jellywave-update", ".sh")
                 script.writeText(
                     """
@@ -78,8 +78,9 @@ object SystemUpdater : Updater.Installer {
                     MNT=${'$'}(mktemp -d)
                     hdiutil attach -nobrowse -quiet -mountpoint "${'$'}MNT" "${file.path}" || exit 1
                     APP="${bundle.path}"
+                    NEW=${'$'}(ls -d "${'$'}MNT"/*.app | head -1)
                     rm -rf "${'$'}APP.old"
-                    if mv "${'$'}APP" "${'$'}APP.old" && ditto "${'$'}MNT/Jellywave.app" "${'$'}APP"; then rm -rf "${'$'}APP.old"; else rm -rf "${'$'}APP"; mv "${'$'}APP.old" "${'$'}APP"; fi
+                    if mv "${'$'}APP" "${'$'}APP.old" && ditto "${'$'}NEW" "${'$'}APP"; then rm -rf "${'$'}APP.old"; else rm -rf "${'$'}APP"; mv "${'$'}APP.old" "${'$'}APP"; fi
                     hdiutil detach -quiet "${'$'}MNT"
                     xattr -dr com.apple.quarantine "${'$'}APP" 2>/dev/null
                     open "${'$'}APP"
@@ -111,7 +112,7 @@ object SystemUpdater : Updater.Installer {
                 handOver(target.path)
             }
             linuxPackage != null -> {
-                if (!has("pkexec")) return openFile(file, "Install the downloaded package, then reopen Jellywave")
+                if (!has("pkexec")) return openFile(file, "Install the downloaded package, then reopen Sonicwave")
                 val cmd = when {
                     linuxPackage == "rpm" && has("dnf") -> arrayOf("pkexec", "dnf", "install", "-y", file.path)
                     linuxPackage == "rpm" && has("zypper") -> arrayOf("pkexec", "zypper", "--non-interactive", "install", "--allow-unsigned-rpm", file.path)

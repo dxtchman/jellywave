@@ -14,7 +14,7 @@ import java.io.File
  * For testing the desktop app without a mouse (developers only, off unless JELLYWAVE_DEBUG is set): commands
  * written one per line to <data folder>/debug.cmd are run, and the player's state is written to debug.out.
  * Commands: shuffle, play, toggle, next, prev, seek:<ms>, dj, player, close, nav:<home|eq|settings|search|stats|taste|import>,
- * tab:<n>, lyrics, queue, automix:<on|off>, status, wheel:<x>:<y>:<notches>:<times>:<ms between>.
+ * tab:<n>, lyrics, disc (record or cover), queue, automix:<on|off>, status, wheel:<x>:<y>:<notches>:<times>:<ms between>.
  */
 object DebugControl {
     private val on = System.getenv("JELLYWAVE_DEBUG") != null
@@ -87,6 +87,7 @@ object DebugControl {
             c == "player" -> setPlayer(true)
             c == "close" -> setPlayer(false)
             c == "lyrics" -> { Settings.lyricsOpen = !Settings.lyricsOpen }
+            c == "disc" -> { Settings.discArt = !Settings.discArt }
             c == "queue" -> { DesktopNp.rightPane = if (DesktopNp.rightPane == "queue") "lyrics" else "queue" }
             c.startsWith("automix:") -> Settings.beatmatch = c.endsWith("on")
             c.startsWith("tab:") -> { Settings.homeTab = c.removePrefix("tab:").toInt(); nav.push(Route.Home) }

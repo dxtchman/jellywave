@@ -38,7 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * What Jellywave has learned about your taste (YourTaste / mix/TasteModel): your sounds, the artists and genres
+ * What Sonicwave has learned about your taste (YourTaste / mix/TasteModel): your sounds, the artists and genres
  * you lean toward, and the songs it leaves out, with a way to let one back in or start over.
  */
 @Composable
@@ -112,7 +112,7 @@ fun TasteScreen() {
         }
         Spacer(Modifier.height(20.dp))
         OutlinedButton(onClick = { confirm = true }, enabled = !resetting, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-            Text(if (resetting) "Starting over…" else "Reset what Jellywave learned")
+            Text(if (resetting) "Starting over…" else "Reset what Sonicwave learned")
         }
         Text(
             "Your likes, playlists and play counts on the server aren't touched.",
@@ -124,7 +124,7 @@ fun TasteScreen() {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Start over?") },
-            text = { Text("Jellywave forgets what it learned from your listening, on this phone and your other devices. Mixes and the DJ go back to your likes, play counts and picked genres until it learns again.") },
+            text = { Text("Sonicwave forgets what it learned from your listening, on this phone and your other devices. Mixes and the DJ go back to your likes, play counts and picked genres until it learns again.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

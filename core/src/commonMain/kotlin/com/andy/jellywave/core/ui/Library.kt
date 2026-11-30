@@ -83,14 +83,14 @@ private fun NoServer(app: AppState, nav: Nav) {
 fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
     val albums = rememberAlbums(app)
     if (app.tracks.isEmpty()) {
-        Column { TopBar("Jellywave", nav); NoServer(app, nav) }
+        Column { TopBar("Sonicwave", nav); NoServer(app, nav) }
         return
     }
     val recent = remember(albums) { albums?.sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }?.take(20).orEmpty() }
     val favs = remember(app.tracks, app.favorites) { app.tracks.filter { it.id in app.favorites } }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            TopBar("Jellywave", nav) {
+            TopBar("Sonicwave", nav) {
                 IconButton(onClick = { nav.go(Screen.Stats) }) { Icon(JwIcons.BarChart, "Your stats and Wrapped") }
                 if (app.syncing) CircularProgressIndicator(Modifier.padding(12.dp).width(20.dp), strokeWidth = 2.dp)
                 else IconButton(onClick = { app.sync() }) { Icon(Icons.Rounded.Refresh, "Sync") }

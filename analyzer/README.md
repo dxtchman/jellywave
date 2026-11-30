@@ -1,4 +1,4 @@
-# Jellywave analyzer
+# Sonicwave analyzer
 
 Measures every song in a Jellyfin music library on the computer that has the files, so phones don't have to
 stream songs to measure them. It uses the same math as the app (`shared/src`), so DJ beat-matching lines up

@@ -82,7 +82,7 @@ fun RoomTuneScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar("Tune to your room", "For ${OutputRoute.name}")
         Text(
-            "Jellywave plays a 6-second sweep through your speaker and listens with your phone's microphone, then evens out what your speaker and room do to the sound: boomy bass, harsh or dull spots.",
+            "Sonicwave plays a 6-second sweep through your speaker and listens with your phone's microphone, then evens out what your speaker and room do to the sound: boomy bass, harsh or dull spots.",
             color = JW.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp),
         )
         val r = result

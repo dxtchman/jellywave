@@ -110,7 +110,7 @@ fun LyricCard(app: AppState, art: String?, title: String, artist: String, lines:
                 fontSize = (u.value * if (long) 5.4f else 6.8f).sp, lineHeight = (u.value * if (long) 6.6f else 8.2f).sp,
                 modifier = Modifier.weight(1f),
             )
-            Text("Jellywave", color = Color.White.copy(alpha = 0.7f), fontSize = (u.value * 3f).sp, fontWeight = FontWeight.Bold)
+            Text("Sonicwave", color = Color.White.copy(alpha = 0.7f), fontSize = (u.value * 3f).sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -127,7 +127,7 @@ fun StoryCard(top: String, big: String, bottom: String, c1: Color, c2: Color, wi
             Spacer(Modifier.height(u * 3))
             Text(bottom, color = Color.White.copy(alpha = 0.85f), fontSize = (u.value * 4.2f).sp)
         }
-        Text("Jellywave Wrapped", color = Color.White.copy(alpha = 0.7f), fontSize = (u.value * 3.6f).sp, fontWeight = FontWeight.Bold,
+        Text("Sonicwave Wrapped", color = Color.White.copy(alpha = 0.7f), fontSize = (u.value * 3.6f).sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.BottomStart).padding(u * 9))
     }
 }

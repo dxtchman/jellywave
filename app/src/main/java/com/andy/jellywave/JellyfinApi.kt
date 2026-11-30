@@ -36,7 +36,7 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     private fun uid() = Settings.userId
     private fun key() = keyParam(kind)
 
-    /** The id Jellywave uses for a server id, and back. */
+    /** The id Sonicwave uses for a server id, and back. */
     private fun wrap(raw: String) = if (ns.isEmpty() || raw.isEmpty()) raw else "$ns~$raw"
     private fun raw(id: String) = id.substringAfter('~')
     private fun raws(ids: List<String>) = ids.joinToString(",") { raw(it) }
@@ -200,7 +200,7 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         return (0 until items.length()).map { items.getJSONObject(it).str("Name") }.filter { it.isNotBlank() }
     }
 
-    // Jellywave's own per-user settings live in the user's display preferences on the server, so they follow the
+    // Sonicwave's own per-user settings live in the user's display preferences on the server, so they follow the
     // user to other phones.
     private fun prefsPath() = "/DisplayPreferences/jellywave?userId=${uid()}&client=jellywave"
 
@@ -371,7 +371,7 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
 
         fun authValue(token: String?): String {
             val device = (Build.MODEL ?: "Android").replace("\"", "")
-            var h = "MediaBrowser Client=\"Jellywave\", Device=\"$device\", DeviceId=\"${Settings.deviceId}\", Version=\"$VERSION\""
+            var h = "MediaBrowser Client=\"Sonicwave\", Device=\"$device\", DeviceId=\"${Settings.deviceId}\", Version=\"$VERSION\""
             if (!token.isNullOrEmpty()) h += ", Token=\"$token\""
             return h
         }

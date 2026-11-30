@@ -17,7 +17,7 @@ fun RoomTune.record(ctx: Context, progress: (Float) -> Unit): Pair<DoubleArray, 
     val total = pre + sweep.size + post
     val fmt = AudioFormat(sr.toFloat(), 16, 1, true, false)
     val mic = runCatching { AudioSystem.getTargetDataLine(fmt).apply { open(fmt, sr) } }.getOrElse {
-        throw IllegalStateException("Couldn't open the microphone. Check that one is connected and allowed for Jellywave.")
+        throw IllegalStateException("Couldn't open the microphone. Check that one is connected and allowed for Sonicwave.")
     }
     val outFmt = AudioFormat(sr.toFloat(), 16, 1, true, false)
     val spk = runCatching { AudioSystem.getSourceDataLine(outFmt).apply { open(outFmt, sr) } }.getOrElse {

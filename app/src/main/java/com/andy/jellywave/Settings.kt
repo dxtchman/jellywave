@@ -146,6 +146,8 @@ object Settings {
     var visualizer by Pref("visualizer", true)
     /** The cover's border and the play button move with the music. Off unless turned on (Settings → Look, or long-press either). */
     var vizPulse by Pref("viz_pulse_v2", false)
+    /** The song shown as a spinning record (true) or its square cover: tap the big one in the player to switch. */
+    var discArt by Pref("np_disc", true)
     var waveform by Pref("waveform", true)
     var analyze by Pref("analyze", true)
 

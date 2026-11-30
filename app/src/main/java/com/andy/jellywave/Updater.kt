@@ -17,7 +17,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Updates from inside the app: the newest Jellywave release on GitHub is checked a few times a day, its APK is
+ * Updates from inside the app: the newest Sonicwave release on GitHub is checked a few times a day, its APK is
  * downloaded in the background, and one tap installs it over this one (same signing key, so everything is kept).
  * After the app has installed an update once, Android lets it install the next ones without asking again.
  */
@@ -59,8 +59,8 @@ object Updater {
             val (build, url, size) = latest
             if (build <= cur) { status = "Up to date (build $cur)"; return }
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-            dir.listFiles()?.filter { it.name != "Jellywave-$build.apk" }?.forEach { it.delete() }
-            val f = File(dir, "Jellywave-$build.apk")
+            dir.listFiles()?.filter { it.name != "Sonicwave-$build.apk" }?.forEach { it.delete() }
+            val f = File(dir, "Sonicwave-$build.apk")
             if (!(f.exists() && (size <= 0 || f.length() == size))) {
                 status = "Downloading build $build…"
                 withContext(Dispatchers.IO) { download(url, f, size) }
@@ -78,23 +78,22 @@ object Updater {
 
     /** (build number, APK address, size) of the newest release, or null. */
     private fun fetchLatest(): Triple<Int, String, Long>? {
-        val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").header("User-Agent", "Jellywave").build()
+        val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").header("User-Agent", "Sonicwave").build()
         Server.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) return null
             val o = JSONObject(r.body?.string() ?: return null)
             val build = o.optString("tag_name").removePrefix("build-").toIntOrNull() ?: return null
             val assets = o.optJSONArray("assets") ?: return null
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.optString("name") == "Jellywave.apk") return Triple(build, a.optString("browser_download_url"), a.optLong("size"))
-            }
-            return null
+            // Releases from before the rename only have Jellywave.apk.
+            val all = (0 until assets.length()).map { assets.getJSONObject(it) }
+            val a = all.firstOrNull { it.optString("name") == "Sonicwave.apk" } ?: all.firstOrNull { it.optString("name") == "Jellywave.apk" } ?: return null
+            return Triple(build, a.optString("browser_download_url"), a.optLong("size"))
         }
     }
 
     private fun download(url: String, to: File, size: Long) {
         val tmp = File(to.path + ".part")
-        Server.http.newCall(Request.Builder().url(url).header("User-Agent", "Jellywave").build()).execute().use { r ->
+        Server.http.newCall(Request.Builder().url(url).header("User-Agent", "Sonicwave").build()).execute().use { r ->
             if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
             val body = r.body ?: throw IllegalStateException("empty download")
             val total = if (size > 0) size else body.contentLength()
@@ -116,11 +115,11 @@ object Updater {
         if (!tmp.renameTo(to)) throw IllegalStateException("couldn't save the update")
     }
 
-    /** Installs the downloaded update (Android asks to confirm the first time, and to allow installs from Jellywave). */
+    /** Installs the downloaded update (Android asks to confirm the first time, and to allow installs from Sonicwave). */
     fun install(ctx: Context) {
         val f = readyFile ?: return
         if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
-            status = "Allow Jellywave to install updates, then tap Install again"
+            status = "Allow Sonicwave to install updates, then tap Install again"
             runCatching {
                 ctx.startActivity(
                     Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))

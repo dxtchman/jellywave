@@ -112,7 +112,7 @@ class PlexClient(override val account: ServerAccount, private val client: Client
             "&mediaIndex=0&partIndex=0&protocol=http&directPlay=0&directStream=0&hasMDE=1" +
             "&musicBitrate=$kbps&maxAudioBitrate=$kbps&session=$session&X-Plex-Session-Identifier=$session" +
             (if (startMs > 0) "&offset=${startMs / 1000}" else "") +
-            "&X-Plex-Product=Jellywave&X-Plex-Platform=${urlEnc(client.platform)}&X-Plex-Client-Identifier=${urlEnc(client.deviceId)}&X-Plex-Token=$token"
+            "&X-Plex-Product=Sonicwave&X-Plex-Platform=${urlEnc(client.platform)}&X-Plex-Client-Identifier=${urlEnc(client.deviceId)}&X-Plex-Token=$token"
     }
 
     override fun streamUrl(t: Track, kbps: Int, profile: StreamProfile, startMs: Long): String {
@@ -175,7 +175,7 @@ class PlexClient(override val account: ServerAccount, private val client: Client
 
         fun headers(client: Client, token: String?): Map<String, String> = buildMap {
             put("Accept", "application/json")
-            put("X-Plex-Product", "Jellywave")
+            put("X-Plex-Product", "Sonicwave")
             put("X-Plex-Version", client.version)
             put("X-Plex-Platform", client.platform)
             put("X-Plex-Device", client.platform)

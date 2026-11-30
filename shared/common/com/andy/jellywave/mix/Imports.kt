@@ -85,10 +85,10 @@ object Importers {
                     val at = (o["uts"] as? Number)?.toLong() ?: Dates.parse(o.s("date")) ?: return@mapNotNull null
                     Listen(at, GUESS_MS, o.s("artist"), o.s("track"), o.s("album"), source = "lastfm")
                 })
-                else -> ImportBatch(notes = listOf("$name: not a format Jellywave knows"))
+                else -> ImportBatch(notes = listOf("$name: not a format Sonicwave knows"))
             }
         }
-        val o = root as? Map<*, *> ?: return ImportBatch(notes = listOf("$name: not a format Jellywave knows"))
+        val o = root as? Map<*, *> ?: return ImportBatch(notes = listOf("$name: not a format Sonicwave knows"))
         var batch = ImportBatch()
         // Spotify YourLibrary.json: liked songs.
         (o["tracks"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.let { ts ->
@@ -106,7 +106,7 @@ object Importers {
         ((o["payload"] as? Map<*, *>)?.get("listens") as? List<*>)?.filterIsInstance<Map<*, *>>()?.let { ls ->
             batch += ImportBatch(ls.mapNotNull { listenBrainz(it) })
         }
-        return if (batch.isEmpty && batch.notes.isEmpty()) ImportBatch(notes = listOf("$name: nothing Jellywave can use in it")) else batch
+        return if (batch.isEmpty && batch.notes.isEmpty()) ImportBatch(notes = listOf("$name: nothing Sonicwave can use in it")) else batch
     }
 
     private fun listenBrainz(o: Map<*, *>): Listen? {

@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-/** The kinds of media server Jellywave can sign in to. */
+/** The kinds of media server Sonicwave can sign in to. */
 enum class ServerKind(val label: String, val keyPrefix: String) {
     JELLYFIN("Jellyfin", "jf"),
     EMBY("Emby", "emby"),
@@ -65,7 +65,7 @@ data class ServerAccount(
 }
 
 /**
- * Everything Jellywave needs from a media server. One server is active at a time ([Server.api]); song ids passed in
+ * Everything Sonicwave needs from a media server. One server is active at a time ([Server.api]); song ids passed in
  * are [Track.id]s of that server's songs.
  */
 interface MediaServer {
@@ -112,7 +112,7 @@ interface MediaServer {
     fun reportProgress(itemId: String, posMs: Long, paused: Boolean)
     fun reportStop(itemId: String, posMs: Long)
 
-    /** One of Jellywave's own per-user settings kept on the server, or null if never set. */
+    /** One of Sonicwave's own per-user settings kept on the server, or null if never set. */
     suspend fun getServerPref(key: String): String?
     suspend fun setServerPref(key: String, value: String)
 

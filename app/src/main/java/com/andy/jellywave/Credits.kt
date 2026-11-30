@@ -18,7 +18,7 @@ object Credits {
     data class Person(val name: String, val role: String)
     data class Result(val groups: List<Pair<String, List<Person>>>, val link: String?, val source: String = "MusicBrainz")
 
-    private const val UA = "Jellywave/0.3 (https://github.com/dxtchman/jellywave)"
+    private const val UA = "Sonicwave/0.3 (https://github.com/dxtchman/jellywave)"
     private const val KEEP_MS = 30L * 86400_000
     private const val NONE_MS = 3L * 86400_000
     private fun dir() = File(Library.app.filesDir, "credits2").apply { mkdirs() }

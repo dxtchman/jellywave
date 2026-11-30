@@ -341,7 +341,7 @@ private fun PlexSignIn(done: () -> Unit) {
             }
             else -> {
                 Text(
-                    "You'll get a short code to enter at plex.tv/link, where you sign in to Plex. Jellywave never sees your Plex password.",
+                    "You'll get a short code to enter at plex.tv/link, where you sign in to Plex. Sonicwave never sees your Plex password.",
                     color = JW.dim, fontSize = 15.sp,
                 )
                 Spacer(Modifier.height(12.dp))

@@ -3,7 +3,7 @@ package com.andy.jellywave.mix
 import kotlin.math.max
 
 /**
- * One time a song was listened to: from Jellywave itself or imported from another service. [key] is the song in
+ * One time a song was listened to: from Sonicwave itself or imported from another service. [key] is the song in
  * your library when it's there; imported songs you don't own still count (by artist and title).
  */
 data class Listen(

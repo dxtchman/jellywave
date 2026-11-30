@@ -19,7 +19,7 @@ class IosPlatform : Platform {
     override val name = "iOS"
     override val deviceName: String = UIDevice.currentDevice.name
     override val dataDir: String =
-        ((NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String) ?: "") + "/Jellywave"
+        ((NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String) ?: "") + "/Jellywave" // the old name, kept so saved data carries over
     override val settings: Settings = NSUserDefaultsSettings(NSUserDefaults.standardUserDefaults)
 
     /** What Apple's player plays as it is; anything else (Ogg, Opus, WMA...) the server converts to MP3. */

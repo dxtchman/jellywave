@@ -145,7 +145,7 @@ object Scrobbler {
         val payload = JSONArray()
         items.forEach { (t, ts) ->
             val meta = JSONObject().put("artist_name", mainArtist(t)).put("track_name", t.title).put("release_name", t.album)
-                .put("additional_info", JSONObject().put("media_player", "Jellywave").put("duration_ms", t.durationMs))
+                .put("additional_info", JSONObject().put("media_player", "Sonicwave").put("duration_ms", t.durationMs))
             val o = JSONObject().put("track_metadata", meta)
             if (type != "playing_now") o.put("listened_at", ts)
             payload.put(o)
@@ -228,9 +228,9 @@ object DiscordShare {
                     .put("title", t.title)
                     .put("description", "${t.artist}\n*${t.album}*")
                     .put("color", 0xB66CF0)
-                    .put("footer", JSONObject().put("text", "Jellywave"))
+                    .put("footer", JSONObject().put("text", "Sonicwave"))
                 if (art != null && !Settings.server.contains("192.168.") && !Settings.server.contains("://10.")) embed.put("thumbnail", JSONObject().put("url", art))
-                val body = JSONObject().put("username", "Jellywave").put("embeds", JSONArray().put(embed))
+                val body = JSONObject().put("username", "Sonicwave").put("embeds", JSONArray().put(embed))
                 val req = Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType())).build()
                 Server.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("HTTP ${r.code}") }
                 if (manual) withContext(Dispatchers.Main) { Library.toast("Shared to Discord") }

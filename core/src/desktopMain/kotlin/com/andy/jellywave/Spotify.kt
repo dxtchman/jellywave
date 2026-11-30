@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
  * Spotify needs the developer app's owner to have Premium, so this works while you still have it.
  */
 object Spotify {
-    /** From the Jellywave app at developer.spotify.com/dashboard (not secret: PKCE doesn't use one). */
+    /** From the app at developer.spotify.com/dashboard, registered under the old name, Jellywave (not secret: PKCE doesn't use one). */
     const val CLIENT_ID = "d1d87d5bc4024622a6206fc85b09db48"
     private const val PORT = 8977
     const val REDIRECT = "http://127.0.0.1:$PORT/spotify-callback"
@@ -146,18 +146,18 @@ object Spotify {
                 val code = q.getQueryParameter("code")
                 when {
                     q.getQueryParameter("state") != state -> {
-                        reply(s, 400, "That sign-in was for an older attempt. Go back to Jellywave and try again.")
+                        reply(s, 400, "That sign-in was for an older attempt. Go back to Sonicwave and try again.")
                         answers.offer(kotlin.Result.failure(IllegalStateException("Spotify sign-in expired: try again")))
                     }
                     err != null -> {
-                        reply(s, 200, "Spotify said no ($err). You can go back to Jellywave.")
-                        answers.offer(kotlin.Result.failure(IllegalStateException(if (err == "access_denied") "You didn't allow Jellywave on Spotify" else "Spotify: $err")))
+                        reply(s, 200, "Spotify said no ($err). You can go back to Sonicwave.")
+                        answers.offer(kotlin.Result.failure(IllegalStateException(if (err == "access_denied") "You didn't allow Sonicwave on Spotify" else "Spotify: $err")))
                     }
                     code != null -> {
-                        reply(s, 200, "Connected! Going back to Jellywave…")
+                        reply(s, 200, "Connected! Going back to Sonicwave…")
                         answers.offer(kotlin.Result.success(code))
                     }
-                    else -> reply(s, 400, "Something was missing. Go back to Jellywave and try again.")
+                    else -> reply(s, 400, "Something was missing. Go back to Sonicwave and try again.")
                 }
             }
         }
@@ -167,9 +167,9 @@ object Spotify {
     private fun reply(s: java.net.Socket, code: Int, text: String) {
         val back = "intent://spotify-done#Intent;scheme=jellywave;package=${Library.app.packageName};end"
         val html = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-            |<meta http-equiv="refresh" content="0;url=$back"><title>Jellywave</title></head>
+            |<meta http-equiv="refresh" content="0;url=$back"><title>Sonicwave</title></head>
             |<body style="background:#0E0F14;color:#fff;font-family:sans-serif;text-align:center;padding:60px 24px">
-            |<h2>$text</h2><p><a href="jellywave://spotify-done" style="display:inline-block;margin-top:16px;padding:14px 28px;border-radius:26px;background:#FF7A1A;color:#000;text-decoration:none;font-weight:bold">Back to Jellywave</a></p>
+            |<h2>$text</h2><p><a href="jellywave://spotify-done" style="display:inline-block;margin-top:16px;padding:14px 28px;border-radius:26px;background:#FF7A1A;color:#000;text-decoration:none;font-weight:bold">Back to Sonicwave</a></p>
             |</body></html>""".trimMargin()
         val body = html.toByteArray()
         val head = "HTTP/1.1 $code OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"

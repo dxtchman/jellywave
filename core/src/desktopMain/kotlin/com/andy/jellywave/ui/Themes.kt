@@ -127,7 +127,7 @@ object NpThemes {
     class Info(val id: String, val name: String, val description: String)
 
     val all = listOf(
-        Info("default", "Jellywave", "The standard player: blurred cover art, waveform and visualizer."),
+        Info("default", "Sonicwave", "The standard player: blurred cover art, waveform and visualizer."),
         Info("glass", "Glass", "Big cover that shrinks when paused, flowing colors from the album, clean thin controls."),
         Info("wheel", "Click Wheel", "A classic pocket MP3 player: little screen, scroll wheel to scrub, MENU to go back."),
         Info("turntable", "Turntable", "A spinning record with the cover as its label. The arm follows the song; drag the record to scratch."),

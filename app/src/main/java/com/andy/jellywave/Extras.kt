@@ -198,7 +198,8 @@ object Files {
             }
             o.put(k, e)
         }
-        val root = JSONObject().put("app", "Jellywave").put("version", 2).put("at", System.currentTimeMillis()).put("prefs", o)
+        val root = JSONObject().put("app", "Jellywave") // the old name, so every build can read every backup
+            .put("version", 2).put("at", System.currentTimeMillis()).put("prefs", o)
         val files = JSONObject()
         Library.app.filesDir.listFiles()?.filter { it.isFile && backupFiles.matches(it.name) }?.forEach { files.put(it.name, it.readText()) }
         root.put("files", files)
@@ -241,7 +242,7 @@ object Files {
 
     private fun restoreJson(text: String): Int {
         val root = JSONObject(text)
-        if (root.optString("app") != "Jellywave") throw IllegalArgumentException("That isn't a Jellywave backup")
+        if (root.optString("app") !in setOf("Jellywave", "Sonicwave")) throw IllegalArgumentException("That isn't a Sonicwave backup")
         val o = root.getJSONObject("prefs")
         val e = Settings.prefs.edit()
         var n = 0

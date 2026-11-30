@@ -111,7 +111,7 @@ object ShareCard {
         line(title, 44f, fg, true, avail).paint(c, tx, pad + 18f)
         line(artist, 38f, (fg and 0x00FFFFFF) or (190 shl 24), false, avail).paint(c, tx, pad + 76f)
         body.paint(c, pad.toFloat(), (pad + header + 50).toFloat())
-        line("Jellywave", 32f, (fg and 0x00FFFFFF) or (160 shl 24), true, 600).paint(c, pad.toFloat(), (h - pad - 26).toFloat())
+        line("Sonicwave", 32f, (fg and 0x00FFFFFF) or (160 shl 24), true, 600).paint(c, pad.toFloat(), (h - pad - 26).toFloat())
         return surf.makeImageSnapshot()
     }
 
@@ -132,15 +132,15 @@ object ShareCard {
             l.paint(c, pad.toFloat(), y)
             y += l.height + gap
         }
-        line("Jellywave Wrapped", 40f, 0xB3FFFFFF.toInt(), true, 800).paint(c, pad.toFloat(), h - 150f)
+        line("Sonicwave Wrapped", 40f, 0xB3FFFFFF.toInt(), true, 800).paint(c, pad.toFloat(), h - 150f)
         return surf.makeImageSnapshot()
     }
 
-    /** Desktop sharing: saves the picture to Pictures/Jellywave and puts it on the clipboard, ready to paste anywhere. */
+    /** Desktop sharing: saves the picture to Pictures/Sonicwave and puts it on the clipboard, ready to paste anywhere. */
     fun share(ctx: Context, bmp: Bitmap, text: String) {
         val png = bmp.encodeToData(EncodedImageFormat.PNG)?.bytes ?: return Library.toast("Couldn't make the picture")
-        val dir = File(System.getProperty("user.home"), "Pictures/Jellywave").apply { mkdirs() }
-        val f = File(dir, "jellywave-${System.currentTimeMillis()}.png")
+        val dir = File(System.getProperty("user.home"), "Pictures/Sonicwave").apply { mkdirs() }
+        val f = File(dir, "sonicwave-${System.currentTimeMillis()}.png")
         f.writeBytes(png)
         val copied = runCatching {
             val img = ImageIO.read(png.inputStream())

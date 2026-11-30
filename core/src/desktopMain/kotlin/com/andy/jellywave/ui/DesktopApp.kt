@@ -457,7 +457,7 @@ private fun Sidebar(root: Route, current: Route, go: (Route, Int?) -> Unit) {
         Modifier.width(232.dp).fillMaxHeight().background(JW.surface).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 14.dp),
     ) {
         Row(Modifier.padding(start = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Jellywave", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = JW.text)
+            Text("Sonicwave", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = JW.text)
         }
         // The DJ, front and centre, like on the phone's For You page.
         Row(
@@ -573,8 +573,8 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                     Modifier.weight(1f, fill = false).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // The song playing as a small spinning record, like the big one in the player.
-                    SpinningDisc(t, PlayerUi.isPlaying, Modifier.size(58.dp), speed = PlayerUi.speed, fps = if (DesktopUi.software) 30 else 0)
+                    // The song playing as a small spinning record (or its cover), like the big one in the player.
+                    CoverArt(t, PlayerUi.isPlaying, Modifier.size(58.dp), corner = 8.dp, artSize = 200, speed = PlayerUi.speed, fps = if (DesktopUi.software) 30 else 0)
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

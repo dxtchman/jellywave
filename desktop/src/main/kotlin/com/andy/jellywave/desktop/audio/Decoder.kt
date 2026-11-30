@@ -69,7 +69,7 @@ class Decoder(val item: EngineItem, startMs: Long) {
                 setOption("reconnect_on_network_error", "1")
                 setOption("reconnect_delay_max", "10")
                 setOption("rw_timeout", "20000000")
-                setOption("user_agent", "Jellywave/0.3")
+                setOption("user_agent", "Sonicwave/0.3")
                 if (item.headers.isNotEmpty()) setOption("headers", item.headers.entries.joinToString("") { "${it.key}: ${it.value}\r\n" })
                 // MP3: jump by the file's table of contents or its constant bitrate (one read) instead of reading
                 // through it to find the spot.

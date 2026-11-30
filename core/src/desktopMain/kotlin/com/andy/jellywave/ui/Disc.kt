@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.andy.jellywave.Settings
 import com.andy.jellywave.Track
 import kotlin.math.PI
 import kotlin.math.abs
@@ -122,6 +123,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.discOverlay() {
                 r,
             )
         }
+}
+
+/**
+ * The song as the spinning record or as its square cover with rounded [corner]s, whichever was picked by tapping the
+ * big one in the player (everywhere the song is shown follows it), fading from one to the other.
+ */
+@Composable
+fun CoverArt(t: Track, playing: Boolean, modifier: Modifier, corner: Dp, artSize: Int, speed: Float = 1f, fps: Int = 0) {
+    androidx.compose.animation.Crossfade(Settings.discArt, modifier, label = "cover") { disc ->
+        if (disc) SpinningDisc(t, playing, Modifier.fillMaxSize(), speed, fps)
+        else Art(t.art, Modifier.fillMaxSize(), corner = corner, size = artSize, track = t)
+    }
 }
 
 /** The cover visualizer for the disc: bars all the way round it, moving with the music, and a glow on the beat. */

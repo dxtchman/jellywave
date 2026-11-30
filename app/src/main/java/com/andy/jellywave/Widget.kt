@@ -141,10 +141,10 @@ object Widget {
         val c = if (haveArt) colors else defaultColors
         // (The round widget has no text: setting a view a layout doesn't have makes the whole widget fail to load.)
         if (shape != Shape.ROUND) {
-            v.setTextViewText(R.id.w_title, t?.title ?: "Jellywave")
+            v.setTextViewText(R.id.w_title, t?.title ?: "Sonicwave")
             v.setTextViewText(R.id.w_artist, t?.artist ?: "Tap play to start")
         } else {
-            v.setContentDescription(R.id.w_art, t?.let { "${it.title}, ${it.artist}" } ?: "Jellywave")
+            v.setContentDescription(R.id.w_art, t?.let { "${it.title}, ${it.artist}" } ?: "Sonicwave")
         }
         v.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
         v.setInt(R.id.w_play, "setColorFilter", c.onAccent)

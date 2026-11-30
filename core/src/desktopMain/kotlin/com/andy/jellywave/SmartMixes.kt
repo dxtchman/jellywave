@@ -103,7 +103,7 @@ object SmartMixes {
 
 /**
  * The sentences you've made playlists from, newest first (30 kept), with what was understood and the first songs.
- * Kept on the phone and in your Jellywave settings on the server, so they can be looked at to make the playlist
+ * Kept on the phone and in your Sonicwave settings on the server, so they can be looked at to make the playlist
  * maker smarter.
  */
 object PromptHistory {

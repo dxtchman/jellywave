@@ -39,13 +39,19 @@ jobs:
           msg=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' errs.txt)
           echo "::error title=Build errors::$msg"
 
+      # Jellywave.apk is the same file under the app's old name: phones on builds from before the rename
+      # look for that name to update.
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Jellywave.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Sonicwave.apk
+          cp Sonicwave.apk Jellywave.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Jellywave
-          path: Jellywave.apk
+          name: android
+          path: |
+            Sonicwave.apk
+            Jellywave.apk
 
       # Only builds of main become releases; branch builds just keep their files on the run page.
       - name: Publish release (direct APK download)
@@ -53,9 +59,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Jellywave build ${{ github.run_number }}
-          body: Tap Jellywave.apk below to download, then open it to install.
-          files: Jellywave.apk
+          name: Sonicwave build ${{ github.run_number }}
+          body: Tap Sonicwave.apk below to download, then open it to install.
+          files: |
+            Sonicwave.apk
+            Jellywave.apk
           make_latest: true
 
   # ---------------- Desktop: Windows, macOS (Apple Silicon and Intel), Linux ----------------
@@ -129,13 +137,13 @@ jobs:
         shell: bash
         run: |
           app=desktop/build/compose/binaries/main/app
-          if [ -d "$app/Jellywave.app" ]; then "$app/Jellywave.app/Contents/MacOS/Jellywave" --check; else "$app/Jellywave/bin/Jellywave" --check; fi
+          if [ -d "$app/Sonicwave.app" ]; then "$app/Sonicwave.app/Contents/MacOS/Sonicwave" --check; else "$app/Sonicwave/bin/Sonicwave" --check; fi
       - name: Check the app starts (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "desktop/build/compose/binaries/main/app/Jellywave/Jellywave.exe" -ArgumentList "--check" -Wait -PassThru -NoNewWindow
-          if ($p.ExitCode -ne 0) { throw "Jellywave --check failed: $($p.ExitCode)" }
+          $p = Start-Process -FilePath "desktop/build/compose/binaries/main/app/Sonicwave/Sonicwave.exe" -ArgumentList "--check" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Sonicwave --check failed: $($p.ExitCode)" }
 
       - name: Collect installers
         shell: bash
@@ -145,9 +153,9 @@ jobs:
           for f in $(find desktop/build/compose/binaries/main -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' \)); do
             ext="${f##*.}"
             case "${{ matrix.name }}" in
-              linux) cp "$f" "out/Jellywave-$n-linux-x86_64.$ext" ;;
-              windows) cp "$f" "out/Jellywave-$n-windows-setup.$ext" ;;
-              *) cp "$f" "out/Jellywave-$n-${{ matrix.name }}.$ext" ;;
+              linux) cp "$f" "out/Sonicwave-$n-linux-x86_64.$ext" ;;
+              windows) cp "$f" "out/Sonicwave-$n-windows-setup.$ext" ;;
+              *) cp "$f" "out/Sonicwave-$n-${{ matrix.name }}.$ext" ;;
             esac
           done
           ls -la out
@@ -159,7 +167,7 @@ jobs:
           wget -q -O appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           desktop/linux/make-appimage.sh "$PWD/appimagetool"
-          mv Jellywave-x86_64.AppImage "out/Jellywave-${{ github.run_number }}-linux-x86_64.AppImage"
+          mv Sonicwave-x86_64.AppImage "out/Sonicwave-${{ github.run_number }}-linux-x86_64.AppImage"
 
       # The Flatpak is built in its own job (it needs Flatpak's build container). Packed as a tar so file
       # permissions survive the trip.
@@ -168,7 +176,7 @@ jobs:
         shell: bash
         run: |
           src=$(mktemp -d)
-          cp -r desktop/build/compose/binaries/main/app/Jellywave "$src/app"
+          cp -r desktop/build/compose/binaries/main/app/Sonicwave "$src/app"
           cp desktop/icons/jellywave.png desktop/linux/io.github.dxtchman.Jellywave.* "$src/"
           tar czf flatpak-src.tar.gz -C "$src" .
 
@@ -197,7 +205,7 @@ jobs:
         run: mkdir flatpak-src && tar xzf flatpak-src.tar.gz -C flatpak-src
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: Jellywave-${{ github.run_number }}-linux-x86_64.flatpak
+          bundle: Sonicwave-${{ github.run_number }}-linux-x86_64.flatpak
           manifest-path: flatpak-src/io.github.dxtchman.Jellywave.yml
           cache: false
 
@@ -244,7 +252,7 @@ jobs:
           test -d build/Build/Products/Release-iphoneos/Jellywave.app
           mkdir Payload
           cp -r build/Build/Products/Release-iphoneos/Jellywave.app Payload/
-          zip -qr "../Jellywave-${{ github.run_number }}-ios-unsigned.ipa" Payload
+          zip -qr "../Sonicwave-${{ github.run_number }}-ios-unsigned.ipa" Payload
 
       - name: Report Xcode errors
         if: failure()
@@ -257,7 +265,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ios
-          path: Jellywave-*-ios-unsigned.ipa
+          path: Sonicwave-*-ios-unsigned.ipa
 
   # ---------------- Adds the desktop and iPhone files to main's release ----------------
   publish-apps:
@@ -270,13 +278,13 @@ jobs:
           path: dist
           merge-multiple: true
       - name: List files
-        run: rm -f dist/flatpak-src.tar.gz dist/Jellywave.apk; ls -la dist
+        run: rm -f dist/flatpak-src.tar.gz dist/Sonicwave.apk dist/Jellywave.apk; ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Jellywave build ${{ github.run_number }}
+          name: Sonicwave build ${{ github.run_number }}
           body: |
-            **Android:** tap Jellywave.apk below to download, then open it to install.
+            **Android:** tap Sonicwave.apk below to download, then open it to install.
 
             **Windows:** the `windows-setup.msi` (or `.exe`). **Mac:** the `.dmg` for your Mac (Apple Silicon = M1 and newer, Intel = older); right-click the app and choose Open the first time, since it isn't signed by Apple.
             **Linux:** `.rpm` (Fedora, openSUSE), `.deb` (Ubuntu, Debian, Mint), `.AppImage` (any distro: make it executable and run it) or `.flatpak` (`flatpak install --user` the file).

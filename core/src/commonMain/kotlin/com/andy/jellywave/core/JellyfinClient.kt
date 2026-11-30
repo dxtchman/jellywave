@@ -197,7 +197,7 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
 
         private fun authValue(client: Client, token: String?): String {
             val device = client.deviceName.replace("\"", "")
-            var h = "MediaBrowser Client=\"Jellywave\", Device=\"$device\", DeviceId=\"${client.deviceId}\", Version=\"${client.version}\""
+            var h = "MediaBrowser Client=\"Sonicwave\", Device=\"$device\", DeviceId=\"${client.deviceId}\", Version=\"${client.version}\""
             if (!token.isNullOrEmpty()) h += ", Token=\"$token\""
             return h
         }

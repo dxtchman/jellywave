@@ -21,7 +21,7 @@ import java.util.TimeZone
 import java.util.zip.ZipInputStream
 
 /**
- * Your whole listening history: plays in Jellywave (PlayLog) plus history imported from other services (shared
+ * Your whole listening history: plays in Sonicwave (PlayLog) plus history imported from other services (shared
  * importers in shared/common Imports.kt), for Stats, Wrapped, the daylist and mixes.
  */
 object History {
@@ -34,7 +34,7 @@ object History {
 
     fun imported(): List<Listen> = imported ?: runCatching { ListenFile.read(file().readText()) }.getOrDefault(emptyList()).also { imported = it }
 
-    /** Plays in Jellywave, as listens. */
+    /** Plays in Sonicwave, as listens. */
     private fun local(): List<Listen> = PlayLog.all().mapNotNull { p ->
         val t = Library.get(p.key) ?: return@mapNotNull null
         Listen(p.at, p.ms, t.artistOrAlbumArtist, t.title, t.album.takeUnless { it.startsWith("Unknown") }.orEmpty(), t.genre, t.key, "jellywave")
@@ -156,7 +156,7 @@ object History {
 
     // ---------- Accounts ----------
 
-    private fun get(url: String): String = Server.http.newCall(Request.Builder().url(url).header("User-Agent", "Jellywave/0.2").build()).execute().use { r ->
+    private fun get(url: String): String = Server.http.newCall(Request.Builder().url(url).header("User-Agent", "Sonicwave/0.2").build()).execute().use { r ->
         if (r.code == 404) throw IOException("That user wasn't found")
         if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
         r.body?.string().orEmpty()
@@ -197,7 +197,7 @@ object History {
     /** Your history on the active media server: Plex keeps every play; Jellyfin and Emby keep play counts. */
     suspend fun fromServer(): ImportBatch = withContext(Dispatchers.IO) {
         val listens = Server.api.playHistory()
-        // Plays Jellywave already counted itself aren't added again.
+        // Plays Sonicwave already counted itself aren't added again.
         val mine = PlayLog.all().groupingBy { it.key }.eachCount().toMutableMap()
         val fresh = listens.filter { l ->
             val k = l.key ?: return@filter true

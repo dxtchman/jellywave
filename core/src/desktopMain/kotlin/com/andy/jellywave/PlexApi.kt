@@ -245,7 +245,7 @@ class PlexApi(private val ns: String) : MediaServer {
         return "${base()}$TRANSCODE_START?path=${urlEnc("/library/metadata/$id")}" +
             "&mediaIndex=0&partIndex=0&protocol=http&directPlay=0&directStream=0&hasMDE=1" +
             "&musicBitrate=$kbps&maxAudioBitrate=$kbps&session=$session&X-Plex-Session-Identifier=$session" +
-            "&X-Plex-Product=Jellywave&X-Plex-Platform=Android&X-Plex-Client-Identifier=${urlEnc(Settings.deviceId)}&X-Plex-Token=${token()}"
+            "&X-Plex-Product=Sonicwave&X-Plex-Platform=Android&X-Plex-Client-Identifier=${urlEnc(Settings.deviceId)}&X-Plex-Token=${token()}"
     }
 
     override fun streamUrl(t: Track): String {
@@ -297,7 +297,7 @@ class PlexApi(private val ns: String) : MediaServer {
 
         fun headers(token: String?): Map<String, String> = buildMap {
             put("Accept", "application/json")
-            put("X-Plex-Product", "Jellywave")
+            put("X-Plex-Product", "Sonicwave")
             put("X-Plex-Version", "0.1")
             put("X-Plex-Platform", "Android")
             put("X-Plex-Device", "Android")

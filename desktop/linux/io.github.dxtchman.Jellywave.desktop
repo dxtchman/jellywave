@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Jellywave
+Name=Sonicwave
 GenericName=Music Player
 Comment=Music player for Jellyfin, Emby and Plex
 Exec=jellywave

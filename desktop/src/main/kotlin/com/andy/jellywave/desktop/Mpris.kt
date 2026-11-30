@@ -35,7 +35,7 @@ interface MediaPlayer2Player : DBusInterface {
 }
 
 /**
- * Linux media controls: Jellywave as an MPRIS player on the session bus, so the desktop's media widget (KDE,
+ * Linux media controls: Sonicwave as an MPRIS player on the session bus, so the desktop's media widget (KDE,
  * GNOME, the lock screen), media keys and headset buttons show the song and control it, shuffle and repeat
  * included. (MPRIS has no heart or thumbs-down; those stay in the app.)
  */
@@ -114,7 +114,7 @@ object Mpris {
             "CanQuit" to Variant(false),
             "CanRaise" to Variant(true),
             "HasTrackList" to Variant(false),
-            "Identity" to Variant("Jellywave"),
+            "Identity" to Variant("Sonicwave"),
             "DesktopEntry" to Variant("jellywave"),
             "SupportedUriSchemes" to Variant(emptyList<String>(), "as"),
             "SupportedMimeTypes" to Variant(emptyList<String>(), "as"),

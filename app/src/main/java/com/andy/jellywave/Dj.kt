@@ -13,7 +13,7 @@ import java.util.concurrent.Executors
 import kotlin.random.Random
 
 /**
- * Jellywave's DJ, like Spotify's: an endless queue built in short sets from your mixes, with a voice that talks
+ * Sonicwave's DJ, like Spotify's: an endless queue built in short sets from your mixes, with a voice that talks
  * the way Spotify's does.
  *
  * Starting is instant: the next session is always being prepared in the background ([prepare]): its first set
