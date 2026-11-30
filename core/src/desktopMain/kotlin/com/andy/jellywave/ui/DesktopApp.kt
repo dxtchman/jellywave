@@ -46,7 +46,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -306,7 +306,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             TastePicker()
             ServerSetup()
             UpdatePrompt()
-            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 124.dp else 88.dp))
+            DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 112.dp else 88.dp))
             DebugControl.Hook(nav) { playerOpen = it }
             }
         }
@@ -362,7 +362,7 @@ private val sideLibrary = listOf(
     SideItem("Albums", Icons.Rounded.Album, Route.Home, 2),
     SideItem("Artists", Icons.Rounded.Person, Route.Home, 3),
     SideItem("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay, Route.Home, 4),
-    SideItem("Genres", Icons.Rounded.Category, Route.Home, 7),
+    SideItem("Genres", Icons.Rounded.GridView, Route.Home, 7),
 )
 private val sideMore = listOf(
     SideItem("Stats", Icons.Rounded.BarChart, Route.StatsR),
@@ -444,7 +444,7 @@ private fun SideRow(item: SideItem, on: Boolean, go: (Route, Int?) -> Unit) {
 private fun DesktopPlayerBar(playerOpen: Boolean, onOpen: () -> Unit) {
     // The whole bar drawn a little smaller than the rest of the app: the same look, less height.
     val base = androidx.compose.ui.platform.LocalDensity.current
-    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * 0.86f, base.fontScale)) {
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * 0.8f, base.fontScale)) {
         PlayerBarContent(playerOpen, onOpen)
     }
 }
@@ -466,7 +466,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().height(138.dp).background(JW.surface)
+        Modifier.fillMaxWidth().height(126.dp).background(JW.surface)
             .background(Brush.horizontalGradient(listOf(lerp(JW.surface, tint, 0.34f), lerp(JW.surface, tint, 0.08f), JW.surface)))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +493,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
         }
         // The controls and the seek bar.
         // The controls and waveform sit a little down from the bar's top edge, with room around them.
-        Column(Modifier.weight(1.25f).widthIn(max = 640.dp).padding(top = 10.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1.25f).widthIn(max = 640.dp).padding(top = 8.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconButton(onClick = PlayerUi::toggleShuffle) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = PlayerUi::previous) { Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(28.dp)) }
@@ -516,7 +516,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
             var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
             LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
             Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                SongWaveform(pos, dur, wave, live = Settings.visualizer && !playerOpen, height = 44.dp) {}
+                SongWaveform(pos, dur, wave, live = Settings.visualizer && !playerOpen, height = 38.dp) {}
             }
         }
         // Lyrics, queue, Automix, EQ, volume.
