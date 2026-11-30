@@ -356,8 +356,12 @@ internal fun androidx.compose.foundation.layout.BoxScope.BlurredArt(t: Track) {
         shown = model
     }
     androidx.compose.animation.Crossfade(shown, Modifier.matchParentSize(), tween(SONG_FADE_MS + 150), label = "background") { m ->
+        // Asked for once more straight from the server if it doesn't load (a bad copy kept on the phone).
+        var retried by remember(m) { mutableStateOf(false) }
         coil.compose.AsyncImage(
-            model = m,
+            model = if (!retried) m else ImageRequest.Builder(ctx).data(m)
+                .diskCachePolicy(coil.request.CachePolicy.WRITE_ONLY).memoryCachePolicy(coil.request.CachePolicy.WRITE_ONLY).build(),
+            onError = { e -> android.util.Log.w("JW-Art", "background didn't load: $m", e.result.throwable); retried = true },
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             alpha = 0.75f,

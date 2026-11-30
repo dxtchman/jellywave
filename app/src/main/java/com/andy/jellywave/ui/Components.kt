@@ -177,6 +177,10 @@ object UiState {
 @Composable
 fun Art(art: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, size: Int = 300, track: Track? = null) {
     var failed by remember(art) { mutableStateOf(false) }
+    // A cover that doesn't load is asked for once more, straight from the server (a bad copy kept on the phone
+    // made it show the empty cover everywhere it was used, for good), before giving up on it.
+    var retried by remember(art, size) { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val found = track?.let { ArtLookup.urls[it.albumKey] }?.takeIf { it.isNotEmpty() }
     if (track != null && art == null) LaunchedEffect(track.albumKey) { ArtLookup.request(track) }
     Box(
@@ -187,11 +191,18 @@ fun Art(art: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, size: In
         val model: Any? = if ((failed || art == null) && found != null) found else if (art != null && !failed) Library.artModel(art, size) else null
         if (model != null) {
             AsyncImage(
-                model = model,
+                model = if (!retried || model === found) model else coil.request.ImageRequest.Builder(ctx).data(model)
+                    .diskCachePolicy(coil.request.CachePolicy.WRITE_ONLY).memoryCachePolicy(coil.request.CachePolicy.WRITE_ONLY).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                onError = { if (model !== found) { failed = true; track?.let { ArtLookup.request(it) } } },
+                onError = { e ->
+                    android.util.Log.w("JW-Art", "cover didn't load (retried=$retried): $model", e.result.throwable)
+                    if (model !== found) {
+                        if (!retried) retried = true
+                        else { failed = true; track?.let { ArtLookup.request(it) } }
+                    }
+                },
             )
         }
     }
