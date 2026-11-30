@@ -72,7 +72,9 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
     Box(modifier.clip(CircleShape), contentAlignment = Alignment.Center) {
         Art(
             t.art,
-            Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.floatValue },
+            // A touch larger than the disc, so covers that come with a thin white frame don't show it as a square
+            // edge going round.
+            Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.floatValue; scaleX = 1.1f; scaleY = 1.1f },
             corner = 2000.dp,
             size = 1000,
             track = t,

@@ -530,7 +530,10 @@ private fun GenresTab(tracks: List<Track>) {
     when {
         list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
         list.isEmpty() -> EmptyState("No genres", "Your songs don't have genre tags yet.")
-        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+        // Columns by the space there is: two on a phone-sized window, up to seven big cards on a wide screen.
+        else -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val cols = (maxWidth / 330.dp).let { kotlin.math.round(it).toInt() }.coerceIn(2, 7)
+            LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
             items(list.size, key = { list[it].first.id }) { i ->
                 val (g, ts) = list[i]
                 val face = faces[g.id]
@@ -541,7 +544,7 @@ private fun GenresTab(tracks: List<Track>) {
                         .background(Brush.linearGradient(listOf(Color(g.c1), Color(g.c2))))
                         .clickable { nav.push(Route.GenreR(g.id)) },
                 ) {
-                    val k = (maxWidth / 156.dp).coerceIn(1f, 2.2f)
+                    val k = (maxWidth / 156.dp).coerceIn(1f, 2.6f)
                     if (face != null) {
                         // Tilted in the corner, like the genre cards in other music apps.
                         Art(
@@ -554,12 +557,15 @@ private fun GenresTab(tracks: List<Track>) {
                         )
                     }
                     Column(Modifier.fillMaxSize().padding(12.dp * k)) {
-                        Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp * k, lineHeight = 20.sp * k, maxLines = 2,
-                            modifier = Modifier.fillMaxWidth(0.72f))
+                        // The name grows more gently than the card, so long names like Alternative still fit on a line.
+                        val tk = 1f + (k - 1f) * 0.55f
+                        Text(g.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp * tk, lineHeight = 20.sp * tk, maxLines = 2,
+                            modifier = Modifier.fillMaxWidth(0.66f))
                         Spacer(Modifier.weight(1f))
-                        Text("${"%,d".format(ts.size)} songs", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp * k)
+                        Text("${"%,d".format(ts.size)} songs", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp * (1f + (k - 1f) * 0.55f))
                     }
                 }
+            }
             }
         }
     }

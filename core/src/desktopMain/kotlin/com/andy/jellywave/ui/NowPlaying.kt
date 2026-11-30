@@ -171,7 +171,7 @@ import kotlin.math.abs
  * this one, so they always look the same.
  */
 @Composable
-internal fun SongWaveform(pos: Long, dur: Long, wave: FloatArray?, live: Boolean = Settings.visualizer, onScrub: (Long?) -> Unit) {
+internal fun SongWaveform(pos: Long, dur: Long, wave: FloatArray?, live: Boolean = Settings.visualizer, height: androidx.compose.ui.unit.Dp = 56.dp, onScrub: (Long?) -> Unit) {
     // During an Automix blend the waveform morphs from the old song's shape into the new one's.
     val blend = com.andy.jellywave.Automix.now
     val fromWave by androidx.compose.runtime.produceState<FloatArray?>(null, blend?.fromKey) {
@@ -191,7 +191,7 @@ internal fun SongWaveform(pos: Long, dur: Long, wave: FloatArray?, live: Boolean
     SeekBar(
         pos, dur, wave ?: FlatWave.takeIf { Settings.waveform }, fromWave.takeIf { blend != null }, morph,
         blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" },
-        live = live, onScrub = onScrub,
+        live = live, height = height, onScrub = onScrub,
     )
 }
 
