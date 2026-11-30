@@ -1,5 +1,9 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.foundation.layout.wrapContentWidth
+
+import androidx.compose.ui.draw.drawBehind
+
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 
 import androidx.compose.ui.draw.drawWithCache
@@ -328,6 +332,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var wave by remember(t?.key) { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(t?.key, Settings.waveform) { wave = if (t != null && Settings.waveform) Waveforms.load(t) else null }
     var sheet by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(DesktopNp.openSheet) { DesktopNp.openSheet?.let { sheet = it; DesktopNp.openSheet = null } }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(UiState.pendingOpen) {
         if (UiState.pendingOpen == "menu" && t != null) menu = true
@@ -540,7 +545,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 // A small "hold" under the button (outside the round button, whose clip would cut it off).
                 Box(contentAlignment = Alignment.Center) {
                     Box(
-                        Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                        Modifier.size(48.dp).clip(CircleShape).onRightClick { sheet = "radio" }.combinedClickable(
                             onClick = PlayerUi::cycleRepeat,
                             onLongClick = {
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
@@ -560,7 +565,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         )
                     }
                     // Always there: holding opens what plays after the queue (radio and more).
-                    Text("hold", fontSize = 10.sp, color = JW.dim, modifier = Modifier.align(Alignment.BottomCenter).offset(y = 14.dp))
+                    // On a computer it's a right-click (holding still works too).
+                    Text("right click", fontSize = 10.sp, color = JW.dim, maxLines = 1, softWrap = false,
+                        modifier = Modifier.align(Alignment.BottomCenter).offset(y = 14.dp).wrapContentWidth(unbounded = true))
                 }
             }
 
@@ -576,7 +583,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 // Tap: on or off. Hold: style, length and the other Automix options.
                 ActionButton(Icons.Rounded.AllInclusive, "Automix", Settings.beatmatch, onLongClick = { sheet = "automix" }) {
                     Settings.beatmatch = !Settings.beatmatch
-                    com.andy.jellywave.Library.toast(if (Settings.beatmatch) "Automix on (hold the button for styles and options)" else "Automix off")
+                    com.andy.jellywave.Library.toast(if (Settings.beatmatch) "Automix on (right-click the button for styles and options)" else "Automix off")
                 }
                 ActionButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", wideNp && DesktopNp.rightPane == "queue") { if (wideNp) DesktopNp.rightPane = "queue" else sheet = "queue" }
             }
@@ -610,7 +617,20 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         }
     }
 
-    if (sheet != null) {
+    if (sheet != null && LocalWide.current) {
+        DesktopPopup({ sheet = null }) {
+            when (sheet) {
+                "queue" -> QueueSheet()
+                "sleep" -> SleepSheet { sheet = null }
+                "radio" -> RadioSheet { sheet = null }
+                "automix" -> Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 16.dp)) {
+                    Text("Automix", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    AutomixOptions()
+                }
+                else -> SpeedSheet()
+            }
+        }
+    } else if (sheet != null) {
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = sheet == "queue")
         ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = state, containerColor = JW.surface) {
             when (sheet) {
@@ -678,7 +698,8 @@ private fun sleepLabel(): String {
 @OptIn(ExperimentalFoundationApi::class)
 private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(
-        Modifier.clip(CircleShape).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        Modifier.clip(CircleShape).then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, label, tint = if (on) JW.accent else JW.text, modifier = Modifier.size(22.dp))
@@ -1179,7 +1200,17 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                     val lineHovered by lineHover.collectIsHoveredAsState()
                     val rowMod = Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isPicked) JW.accent.copy(alpha = 0.28f) else Color.Transparent)
+                        .background(
+                            androidx.compose.animation.animateColorAsState(
+                                if (isPicked) JW.accent.copy(alpha = 0.16f) else Color.Transparent, androidx.compose.animation.core.tween(140), label = "pick",
+                            ).value,
+                        )
+                        .drawBehind {
+                            // (drawContext.size: "size" here is the lyric's font size.)
+                            val h = drawContext.size.height
+                            if (isPicked) drawRoundRect(JW.accent, androidx.compose.ui.geometry.Offset(0f, h * 0.2f),
+                                androidx.compose.ui.geometry.Size(3.dp.toPx(), h * 0.6f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                        }
                         .combinedClickable(
                             interactionSource = lineHover,
                             indication = null,
@@ -1189,7 +1220,7 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                             },
                             onLongClick = { if (line.text.isNotBlank()) { if (isPicked) picked.remove(i) else if (picked.size < 8) picked.add(i) } },
                         )
-                        .padding(vertical = if (synced) 8.dp else 3.dp, horizontal = if (isPicked) 6.dp else 0.dp)
+                        .padding(vertical = if (synced) 8.dp else 3.dp, horizontal = 10.dp)
                     // Word by word: always in sing mode, and in normal lyrics when the file times each word.
                     if (synced && active && !scrubbing && !picking && (sing || line.cues.isNotEmpty()) && line.text.isNotBlank()) {
                         KaraokeLine(line, l.getOrNull(i + 1)?.timeMs, now, size, rowMod)
@@ -1418,13 +1449,21 @@ private fun QueueSheet() {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 1.dp).clip(RoundedCornerShape(10.dp))
                             .background(
-                                when {
-                                    dragging -> JW.surface2
-                                    isCur -> Color.White.copy(alpha = 0.10f)
-                                    hovered -> Color.White.copy(alpha = 0.05f)
-                                    else -> Color.Transparent
-                                },
+                                androidx.compose.animation.animateColorAsState(
+                                    when {
+                                        dragging -> JW.surface2
+                                        hovered -> Color.White.copy(alpha = 0.06f)
+                                        isCur -> Color.White.copy(alpha = 0.035f)
+                                        else -> Color.Transparent
+                                    },
+                                    androidx.compose.animation.core.tween(140), label = "row",
+                                ).value,
                             )
+                            .drawBehind {
+                                // The song playing: a short accent bar at the left edge.
+                                if (isCur) drawRoundRect(JW.accent, androidx.compose.ui.geometry.Offset(0f, size.height * 0.22f),
+                                    androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height * 0.56f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                            }
                             .clickable(interactionSource = hover, indication = null) { PlayerUi.jumpTo(w) }
                             .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1440,7 +1479,7 @@ private fun QueueSheet() {
                 }
                 Box(
                     if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.offset; shadowElevation = 12f }
-                    else Modifier.animateItem(),
+                    else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                 ) {
                     if (isCur || reorder.draggingIndex != null) row() else SwipeToRemove(onRemove = { PlayerUi.removeAt(w) }) { row() }
                 }

@@ -1,5 +1,13 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+
+import androidx.compose.foundation.layout.heightIn
+
+import androidx.compose.foundation.border
+
+import androidx.compose.ui.draw.shadow
+
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -132,6 +140,34 @@ suspend fun frameSlot(ms: Long = 33) {
     val now = System.currentTimeMillis()
     val target = ((now + maxOf(ms, slot)) / slot) * slot
     delay((target - now).coerceAtLeast(1))
+}
+
+/** Right-click (a computer's way of "hold"), alongside a long press, which still works. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.onRightClick(action: () -> Unit): Modifier =
+    onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press) { e -> if (e.buttons.isSecondaryPressed) action() }
+
+/**
+ * The player's options (radio, sleep timer, speed, Automix) on a computer: a card in the middle of the window over a
+ * dimmed page, instead of the phone's bottom sheet. Click outside it or press Escape to close.
+ */
+@Composable
+internal fun DesktopPopup(onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    BackHandler { onDismiss() }
+    val outside = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(interactionSource = outside, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.widthIn(max = 480.dp).fillMaxWidth(0.9f).heightIn(max = 680.dp)
+                .shadow(24.dp, RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(22.dp)).background(JW.surface)
+                .border(1.dp, JW.text.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                .padding(top = 16.dp, bottom = 10.dp),
+        ) { content() }
+    }
 }
 
 /** True in a wide desktop window (sidebar and player bar): pages leave out what the sidebar already has. */
@@ -344,9 +380,30 @@ private fun RouteContent(route: Route) {
 
 @Composable
 private fun DesktopMessage(modifier: Modifier) {
-    val m = DesktopUi.message ?: return
-    LaunchedEffect(m) { delay(3500); if (DesktopUi.message == m) DesktopUi.message = null }
-    Snackbar(modifier.padding(horizontal = 16.dp).widthIn(max = 640.dp), containerColor = JW.surface2, contentColor = JW.text) { Text(m) }
+    val m = DesktopUi.message
+    LaunchedEffect(m) { if (m != null) { delay(5000); if (DesktopUi.message == m) DesktopUi.message = null } }
+    // Kept on screen while it fades out.
+    var shown by remember { mutableStateOf(m) }
+    if (m != null) shown = m
+    androidx.compose.animation.AnimatedVisibility(
+        m != null, modifier,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+        exit = androidx.compose.animation.fadeOut(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp).widthIn(min = 420.dp, max = 820.dp)
+                .shadow(16.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp)).background(JW.surface2)
+                .border(1.dp, JW.accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                .clickable { DesktopUi.message = null }
+                .padding(horizontal = 26.dp, vertical = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(JW.accent))
+            Spacer(Modifier.width(16.dp))
+            Text(shown.orEmpty(), color = JW.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
+        }
+    }
 }
 
 // ------------------------------------------------------------------ sidebar (wide windows)
@@ -608,4 +665,6 @@ private fun VolumeSlider(value: Float, modifier: Modifier = Modifier, onChange: 
 /** What the full player shows beside the cover in a wide window: the lyrics or what's up next. */
 object DesktopNp {
     var rightPane by mutableStateOf("lyrics")
+    /** Opens one of the player's options from outside it (the bar, testing). */
+    var openSheet by mutableStateOf<String?>(null)
 }

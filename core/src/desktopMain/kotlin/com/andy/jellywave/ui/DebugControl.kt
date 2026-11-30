@@ -92,6 +92,8 @@ object DebugControl {
                 else -> Route.Home
             })
             c == "back" -> nav.pop()
+            c.startsWith("sheet:") -> DesktopNp.openSheet = c.removePrefix("sheet:")
+            c.startsWith("toast:") -> Library.toast(c.removePrefix("toast:"))
             c == "update" -> UiState.scope.launch { com.andy.jellywave.Updater.check(Library.app, manual = true) }
             c.startsWith("shot:") -> screenshot?.invoke(c.removePrefix("shot:"))
         }
