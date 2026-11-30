@@ -43,6 +43,7 @@ object R {
         const val ic_logo_jellyfin = "drawable/ic_logo_jellyfin.xml"
         const val ic_logo_emby = "drawable/ic_logo_emby.xml"
         const val ic_logo_plex = "drawable/ic_logo_plex.xml"
+        const val ic_logo_subsonic = "drawable/ic_logo_subsonic.xml"
         const val ic_launcher_foreground = "drawable/ic_launcher_foreground.xml"
         const val ic_notif = "drawable/ic_launcher_foreground.xml"
     }

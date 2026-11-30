@@ -14,7 +14,9 @@ import java.util.concurrent.TimeUnit
 enum class ServerKind(val label: String, val keyPrefix: String) {
     JELLYFIN("Jellyfin", "jf"),
     EMBY("Emby", "emby"),
-    PLEX("Plex", "plex");
+    PLEX("Plex", "plex"),
+    /** Navidrome, or any other Subsonic-compatible server. */
+    SUBSONIC("Subsonic", "sub");
 
     companion object {
         fun of(name: String?): ServerKind = entries.firstOrNull { it.name == name } ?: JELLYFIN
@@ -146,8 +148,8 @@ object Server {
 
     val kind: ServerKind get() = ServerKind.of(Settings.serverKind)
 
-    /** "Jellyfin", "Emby" or "Plex". */
-    val label: String get() = kind.label
+    /** "Jellyfin", "Emby", "Plex", or what a Subsonic server calls itself ("Navidrome"). */
+    val label: String get() = if (kind == ServerKind.SUBSONIC) Servers.active()?.serverName?.ifBlank { null } ?: kind.label else kind.label
 
     private var cached: Pair<String, MediaServer>? = null
 
@@ -161,6 +163,7 @@ object Server {
                 ServerKind.JELLYFIN -> JellyfinApi(ServerKind.JELLYFIN, ns)
                 ServerKind.EMBY -> JellyfinApi(ServerKind.EMBY, ns)
                 ServerKind.PLEX -> PlexApi(ns)
+                ServerKind.SUBSONIC -> SubsonicApi(ns)
             }
             cached = k to s
             return s
@@ -216,7 +219,7 @@ object Server {
     }
 
     /** True for art strings that are images on the media server. */
-    fun isServerArt(art: String): Boolean = art.startsWith("jfimg:") || art.startsWith("plximg:")
+    fun isServerArt(art: String): Boolean = art.startsWith("jfimg:") || art.startsWith("plximg:") || art.startsWith("subimg:")
 
     /** The image URL for a server art string, or null when signed out. */
     fun imageUrl(art: String, size: Int = 600): String? = if (Settings.server.isEmpty()) null else api.imageUrl(art, size)

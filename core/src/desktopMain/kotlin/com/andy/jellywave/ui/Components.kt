@@ -203,6 +203,7 @@ fun ServerLogo(kind: com.andy.jellywave.ServerKind, modifier: Modifier = Modifie
                 com.andy.jellywave.ServerKind.JELLYFIN -> com.andy.jellywave.R.drawable.ic_logo_jellyfin
                 com.andy.jellywave.ServerKind.EMBY -> com.andy.jellywave.R.drawable.ic_logo_emby
                 com.andy.jellywave.ServerKind.PLEX -> com.andy.jellywave.R.drawable.ic_logo_plex
+                com.andy.jellywave.ServerKind.SUBSONIC -> com.andy.jellywave.R.drawable.ic_logo_subsonic
             },
         ),
         contentDescription = kind.label,

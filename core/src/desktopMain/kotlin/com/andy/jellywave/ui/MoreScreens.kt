@@ -194,7 +194,7 @@ fun DevicesScreen() {
 
 private val sourceNames = mapOf(
     "jellywave" to "Sonicwave", "spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer",
-    "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "import" to "imported files",
+    "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "subsonic" to "Navidrome / Subsonic", "import" to "imported files",
 )
 
 private fun hourName(h: Int) = when { h == 0 -> "12 AM"; h < 12 -> "$h AM"; h == 12 -> "12 PM"; else -> "${h - 12} PM" }

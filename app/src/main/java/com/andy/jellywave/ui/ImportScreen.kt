@@ -222,7 +222,7 @@ private fun PreviewCard(p: History.Preview, showMissing: Boolean, toggleMissing:
     var savedPlays by remember(p) { mutableStateOf(false) }
     var savedLists by remember(p) { mutableStateOf(false) }
     var hearting by remember(p) { mutableStateOf<String?>(null) }
-    val names = mapOf("spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer", "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "import" to "your files")
+    val names = mapOf("spotify" to "Spotify", "youtube" to "YouTube Music", "apple" to "Apple Music", "deezer" to "Deezer", "lastfm" to "Last.fm", "listenbrainz" to "ListenBrainz", "plex" to "Plex", "jellyfin" to "Jellyfin", "emby" to "Emby", "subsonic" to "Navidrome / Subsonic", "import" to "your files")
     val source = p.from ?: p.sources.maxByOrNull { it.value }?.key?.let { names[it] ?: it } ?: "import"
     Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(JW.surface).padding(16.dp)) {
         Text("Ready to import", fontWeight = FontWeight.Bold, fontSize = 18.sp)

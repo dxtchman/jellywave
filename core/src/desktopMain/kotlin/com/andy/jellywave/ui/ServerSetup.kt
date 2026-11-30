@@ -144,9 +144,10 @@ fun ServerSetup() {
                     KindCard({ ServerLogo(ServerKind.JELLYFIN, it) }, "Jellyfin", "Free and open source. Password or Quick Connect code.") { kind = ServerKind.JELLYFIN }
                     KindCard({ ServerLogo(ServerKind.EMBY, it) }, "Emby", "Sign in with your Emby username and password.") { kind = ServerKind.EMBY }
                     KindCard({ ServerLogo(ServerKind.PLEX, it) }, "Plex", "Sign in with your Plex account at plex.tv/link.") { kind = ServerKind.PLEX }
+                    KindCard({ ServerLogo(ServerKind.SUBSONIC, it) }, "Navidrome / Subsonic", "Navidrome, Gonic, Airsonic or any Subsonic server: user name and password.") { kind = ServerKind.SUBSONIC }
                     KindCard({ Icon(Icons.Rounded.PhoneAndroid, null, tint = JW.accent, modifier = it) }, "Just this phone", "Play the music files on this phone. You can add a server later.") { Setup.close(false) }
                 } else {
-                    Text("Sign in to ${k.label}", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text("Sign in to ${if (k == ServerKind.SUBSONIC) "Navidrome / Subsonic" else k.label}", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
                     ServerSignIn(k) { Setup.close(true) }
                 }
@@ -238,7 +239,7 @@ private fun PasswordSignIn(kind: ServerKind, done: () -> Unit) {
                     error = null
                     scope.launch {
                         try {
-                            finish(JellyfinApi.login(kind, server, user.trim(), pass), done)
+                            finish(if (kind == ServerKind.SUBSONIC) com.andy.jellywave.SubsonicApi.login(server, user.trim(), pass) else JellyfinApi.login(kind, server, user.trim(), pass), done)
                         } catch (e: Exception) {
                             error = e.message ?: e.toString()
                         }
