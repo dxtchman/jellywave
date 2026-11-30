@@ -82,6 +82,8 @@ class PlaybackService : MediaLibraryService() {
     private var countedKey: String? = null
     private var localGainPending = false
     private var errorsInARow = 0
+    /** The queue entry that was just given a second try after an error (one retry per song before skipping it). */
+    private var retriedUid: String? = null
 
     // Volume is made of a few parts multiplied together, so fades, DJ voice-overs and the sleep timer don't fight.
     private var fadeVol = 1f
@@ -209,6 +211,8 @@ class PlaybackService : MediaLibraryService() {
     private val tick = object : Runnable {
         override fun run() {
             lastPos = player.currentPosition
+            // Ten seconds of playing: whatever went wrong before is over.
+            errorsInARow = 0
             reportedId?.let { id -> val pos = lastPos; io.launch { Server.api.reportProgress(id, pos, false) } }
             countPlayIfHalfway()
             saveResume()
@@ -342,7 +346,8 @@ class PlaybackService : MediaLibraryService() {
             reportedId?.let { id -> val pos = lastPos; io.launch { Server.api.reportProgress(id, pos, !isPlaying) } }
             main.removeCallbacks(tick)
             if (isPlaying) {
-                errorsInARow = 0
+                // (The errors-in-a-row count resets after ten seconds of playing, in tick: a song that plays for a
+                // split second and fails again mustn't reset it, or a bad patch skips through the whole queue.)
                 main.postDelayed(tick, 10_000)
             } else {
                 saveQueue()
@@ -361,13 +366,33 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlayerError(error: PlaybackException) {
             // AI karaoke stems this phone can't play: back to the normal song, same spot.
             if (AiKaraoke.recover()) return
+            val item = player.currentMediaItem
+            val title = Library.get(item?.mediaId)?.title ?: "song"
+            val uid = "${player.currentMediaItemIndex}|${item?.mediaId}"
+            // First, one more try at the same song from the same spot (most of these are a passing hiccup).
+            if (retriedUid != uid) {
+                retriedUid = uid
+                PlayErrors.record(title, item?.mediaId, error, retried = false)
+                val pos = player.currentPosition
+                main.postDelayed({
+                    if (player.currentMediaItem?.mediaId == item?.mediaId) {
+                        player.seekTo(pos)
+                        player.prepare()
+                        player.play()
+                    }
+                }, 600)
+                return
+            }
+            PlayErrors.record(title, item?.mediaId, error, retried = true)
             errorsInARow++
-            val title = Library.get(player.currentMediaItem?.mediaId)?.title ?: "song"
-            Library.toast("Couldn't play $title: ${error.errorCodeName}")
-            if (errorsInARow < 5 && player.hasNextMediaItem()) {
+            if (errorsInARow < 3 && player.hasNextMediaItem()) {
+                Library.toast("Couldn't play $title (${PlayErrors.short(error)}), skipping it")
                 player.seekToNextMediaItem()
                 player.prepare()
                 player.play()
+            } else {
+                // Several in a row: stop rather than skip through the queue.
+                Library.toast("Songs keep failing to play (${PlayErrors.short(error)}). Stopped. Settings → Updates → Share the error log.")
             }
         }
     }

@@ -597,14 +597,50 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             if (Settings.visualizer && !showLyrics && wave == null) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
             // Turning Sing on from the cover opens the lyrics (that's where you sing along).
             val onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true } }
-            // The vocal slider while singing, and the DJ's Switch it up: a row of their own only while in use.
-            if (Karaoke.on || com.andy.jellywave.Dj.active) SingControls(onSing = onSing)
-            // The title, album and artist in the middle; Sing, block and thumbs down down the left; share, add to a
-            // playlist and the heart down the right.
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    SideButton(Icons.Rounded.Mic, "Sing", Karaoke.on) { val was = Karaoke.on; Karaoke.toggle(); if (!was) onSing() }
-                    SideButton(Icons.Rounded.Block, "Block this song", false) { UiState.blocking = t }
+            // The vocal slider, only while singing.
+            if (Karaoke.on) SingControls(onSing = onSing)
+            val ll = lyricLines
+            // Above the title: Sing on the left, the DJ on the right, and the lyric being sung between them (just the
+            // two buttons while all the lyrics are open above).
+            Row(
+                Modifier.fillMaxWidth().height(if (showLyrics) 48.dp else 12.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 52.sp.toDp() }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LabeledSideButton(Icons.Rounded.Mic, "Sing", Karaoke.on) { val was = Karaoke.on; Karaoke.toggle(); if (!was) onSing() }
+                Box(Modifier.weight(1f).fillMaxSize()) {
+                    if (!showLyrics) androidx.compose.animation.Crossfade(ll, Modifier.fillMaxSize(), tween(SONG_FADE_MS), label = "lyric") { lines ->
+                        if (lines != null && lines.isNotEmpty() && lines.first().timeMs >= 0) LyricPreview(lines, scrubMs, songColors.first) { showLyrics = true; Settings.lyricsOpen = true }
+                    }
+                }
+                DjSideButton()
+            }
+            // The title, album and artist, centered.
+            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "title") { s ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.basicMarquee())
+                    Text(
+                        s.album.ifBlank { " " },
+                        fontSize = 15.sp,
+                        color = JW.text.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 2.dp).clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
+                    )
+                    Text(
+                        s.artist,
+                        fontSize = 15.sp,
+                        color = JW.dim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
+                    )
+                }
+            }
+            // Under it: thumbs down and block on the left; share, add to a playlist and the heart on the right.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row {
                     val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
                     SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked) {
                         if (disliked) {
@@ -616,31 +652,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             com.andy.jellywave.PlayerUi.next()
                         }
                     }
+                    SideButton(Icons.Rounded.Block, "Block this song", false) { UiState.blocking = t }
                 }
-                androidx.compose.animation.Crossfade(t, Modifier.weight(1f), tween(SONG_FADE_MS), label = "title") { s ->
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.basicMarquee())
-                        Text(
-                            s.album.ifBlank { " " },
-                            fontSize = 15.sp,
-                            color = JW.text.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 2.dp).clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
-                        )
-                        Text(
-                            s.artist,
-                            fontSize = 15.sp,
-                            color = JW.dim,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
-                        )
-                    }
-                }
-                Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     val shareScope = androidx.compose.runtime.rememberCoroutineScope()
                     SideButton(Icons.Rounded.Share, "Share", false) { shareScope.launch { shareSong(ctx, t) } }
@@ -649,17 +663,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp) { Library.toggleFavorite(t) }
                 }
             }
-
-            val ll = lyricLines
-            if (!showLyrics) {
-                // Tall enough for two lines of the lyric being sung (the next line shows when that's one line).
-                Box(Modifier.fillMaxWidth().height(12.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 52.sp.toDp() })) {
-                    androidx.compose.animation.Crossfade(ll, Modifier.fillMaxSize(), tween(SONG_FADE_MS), label = "lyric") { lines ->
-                        if (lines != null && lines.isNotEmpty() && lines.first().timeMs >= 0) LyricPreview(lines, scrubMs, songColors.first) { showLyrics = true; Settings.lyricsOpen = true }
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
             // During an Automix blend the waveform morphs from the old song's shape into the new one's.
             val blend = com.andy.jellywave.Automix.now
             val fromWave by androidx.compose.runtime.produceState<FloatArray?>(null, blend?.fromKey) {
@@ -1262,7 +1265,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Colo
     // The line being sung (up to two lines long) and, dimmer, the one after it when that fits.
     var wrapped by remember { mutableStateOf(false) }
     val measured = remember { { r: androidx.compose.ui.text.TextLayoutResult -> wrapped = r.lineCount > 1 } }
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clickable(onClick = onOpen), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().clickable(onClick = onOpen), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
             color = if (scrubMs != null) highlight else JW.text.copy(alpha = 0.92f),
@@ -1475,11 +1478,8 @@ private fun SingControls(onSing: () -> Unit = {}) {
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val sing = Karaoke.on
-        if (sing) TextButton(onClick = { val was = Karaoke.on; Karaoke.toggle(); if (!was) onSing() }) {
-            Icon(Icons.Rounded.Mic, null, tint = if (sing) JW.accent else JW.dim, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Sing", color = if (sing) JW.accent else JW.dim, fontWeight = if (sing) FontWeight.Bold else FontWeight.Medium)
-        }
+        // (Sing itself is the button above the title; this row is just the vocals slider while singing.)
+        if (sing) Spacer(Modifier.width(8.dp))
         if (!sing) Spacer(Modifier.weight(1f))
         if (sing) {
             Icon(Icons.Rounded.MicOff, "Vocals off", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(0f) })
@@ -1491,8 +1491,8 @@ private fun SingControls(onSing: () -> Unit = {}) {
             Icon(Icons.Rounded.Mic, "Vocals full", tint = JW.dim, modifier = Modifier.size(18.dp).clickable { Karaoke.changeVocals(1f) })
             Spacer(Modifier.width(12.dp))
         }
-        if (com.andy.jellywave.Dj.active) {
-            // Switch it up, on the right of Sing, with the DJ's icon (in the player and in the lyrics).
+        if (com.andy.jellywave.Dj.active && !sing) {
+            // Switch it up, with the DJ's icon (in the lyrics view; the player has it above the title).
             SwitchItUpButton()
         }
     }
@@ -1671,8 +1671,8 @@ private fun SpeedSheet() {
 
 /** One of the round buttons beside the title (Sing, block, thumbs down, share, add, heart). */
 @Composable
-private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, size: androidx.compose.ui.unit.Dp = 25.dp, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, size: androidx.compose.ui.unit.Dp = 26.dp, onClick: () -> Unit) {
+    Box(Modifier.size(46.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = if (active) JW.accent else JW.text, modifier = Modifier.size(size))
     }
 }
@@ -1682,4 +1682,39 @@ private suspend fun shareSong(ctx: android.content.Context, t: Track) {
     val cover = runCatching { com.andy.jellywave.ShareCard.cover(ctx, t) }.getOrNull()
     val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.andy.jellywave.ShareCard.song(t.title, t.artist, t.album, cover) }
     com.andy.jellywave.ShareCard.share(ctx, bmp, "${t.title} — ${t.artist}")
+}
+
+/** An icon with its name under it, beside the lyric above the title (Sing, DJ). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LabeledSideButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    Column(
+        Modifier.width(52.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, label, tint = if (active) JW.accent else JW.text, modifier = Modifier.size(24.dp))
+        Text(label, fontSize = 11.sp, color = if (active) JW.accent else JW.dim, maxLines = 1)
+    }
+}
+
+/** The DJ, above the title on the right: "Start DJ" while it's off; while it's on, tap to switch it up and hold to ask for anything. */
+@Composable
+private fun DjSideButton() {
+    var asking by remember { mutableStateOf(false) }
+    val active = com.andy.jellywave.Dj.active
+    val working = com.andy.jellywave.Dj.working
+    LabeledSideButton(
+        Icons.Rounded.GraphicEq,
+        when { !active -> "Start DJ"; working -> "Mixing…"; else -> "Switch" },
+        active,
+        onLongClick = { asking = true },
+    ) {
+        when {
+            !active -> com.andy.jellywave.PlayerUi.startDj()
+            !working -> com.andy.jellywave.PlayerUi.djSwitch()
+        }
+    }
+    if (asking) AskDjDialog { asking = false }
 }

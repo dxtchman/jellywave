@@ -271,6 +271,9 @@ private fun UpdatesCard() {
                 status.ifBlank { "You have build ${com.andy.jellywave.Updater.currentBuild(ctx)}" },
             ) { scope.launch { com.andy.jellywave.Updater.check(ctx, manual = true) } }
         }
+        ClickRow("Share the error log", "What went wrong the last times a song couldn't play, to send to the developer") {
+            com.andy.jellywave.ShareCard.shareText(ctx, "Sonicwave build ${com.andy.jellywave.Updater.currentBuild(ctx)} playback errors\n\n" + com.andy.jellywave.PlayErrors.text())
+        }
         com.andy.jellywave.Updater.progress?.let { p ->
             androidx.compose.material3.LinearProgressIndicator(
                 progress = { p }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), color = JW.accent,
