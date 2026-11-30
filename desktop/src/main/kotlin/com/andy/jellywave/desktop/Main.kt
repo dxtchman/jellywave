@@ -73,7 +73,11 @@ private fun app() {
     OutputRoute.detect = SystemOutput::detect
     MediaControls.impl = SystemMediaControls.create(platform.dataDir)
     startDesktop(platform.dataDir, engine, platform::openUrl)
-    Runtime.getRuntime().addShutdownHook(Thread { runCatching { Outputs.shutdown() } })
+    // Quitting any way (⌘Q, the menu, logging out) saves the queue and gives the sound card back as it was.
+    Runtime.getRuntime().addShutdownHook(Thread {
+        runCatching { DesktopPlayback.saveQueue() }
+        runCatching { Outputs.shutdown() }
+    })
 
     application {
         val icon = remember { BitmapPainter(useResource("jellywave.png", ::loadImageBitmap)) }
@@ -100,6 +104,10 @@ private fun app() {
                 }
             },
         ) {
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(1500)
+                com.andy.jellywave.ui.DesktopUi.software = window.renderApi.name.startsWith("SOFTWARE")
+            }
             DesktopWindowContent(platform.dataDir)
         }
     }

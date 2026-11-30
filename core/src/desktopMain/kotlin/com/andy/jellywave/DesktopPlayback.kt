@@ -333,6 +333,13 @@ object DesktopPlayback {
         override fun run() {
             main.postDelayed(this, 100)
             if (soundSeen != Eq.version) applySound()
+            // The engine's blend, for the player's waveforms sliding into each other.
+            val b = Engine.audio?.blend()
+            val shown = Automix.now
+            if (b == null) { if (shown != null) Automix.now = null }
+            else if (shown == null || shown.toKey != b.toKey) {
+                Automix.now = Automix.Transition(b.fromKey, b.toKey, android.os.SystemClock.elapsedRealtime() - (b.progress * b.ms).toLong(), b.ms, b.style, b.beatMatched)
+            }
             val ok = optionsKey()
             if (ok != lastOptions) { lastOptions = ok; player.refreshNext() }
             if (!player.isPlaying) return

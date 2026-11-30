@@ -161,6 +161,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
+/** A waveform in the seek bar's style, flat, while a song's own is still being measured. */
+internal val FlatWave = FloatArray(com.andy.jellywave.Waveform.BARS) { 0.32f }
+
 /** Pulls a color out of the cover art for the background, like Poweramp does. */
 @Composable
 fun rememberArtColor(art: String?): Color {
@@ -185,13 +188,18 @@ fun rememberArtColor(art: String?): Color {
 internal fun androidx.compose.foundation.layout.BoxScope.BlurredArt(t: Track) {
     if (!Settings.dynamicColors) return
     val model = Library.artModel(t.art ?: com.andy.jellywave.ArtLookup.urlFor(t), 300) ?: return
-    coil3.compose.AsyncImage(
-        model = model,
-        contentDescription = null,
-        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-        alpha = 0.75f,
-        modifier = Modifier.matchParentSize().blur(70.dp),
-    )
+    // Blurred once, small, and drawn stretched: the same look as blurring live, at a fraction of the cost (live
+    // blurring redrew the whole window's blur on every frame of the spinning disc).
+    val blurred by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, model) {
+        value = withContext(Dispatchers.IO) { com.andy.jellywave.ArtColors.blurred(model.toString()) }
+    }
+    val img = blurred
+    androidx.compose.animation.Crossfade(img, Modifier.matchParentSize(), androidx.compose.animation.core.tween(700), label = "blur") { b ->
+        if (b != null) androidx.compose.foundation.Image(
+            b, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.75f,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low, modifier = Modifier.fillMaxSize(),
+        )
+    }
     Box(
         Modifier.matchParentSize().background(
             Brush.verticalGradient(
@@ -213,7 +221,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
         while (true) {
             val d = PlayerUi.duration()
             progress = if (d > 0) (PlayerUi.position().toFloat() / d).coerceIn(0f, 1f) else 0f
-            delay(500)
+            frameSlot(500)
         }
     }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -290,7 +298,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         while (true) {
             pos = PlayerUi.position()
             dur = PlayerUi.duration()
-            delay(if (showLyrics) 100 else 250)
+            frameSlot(if (showLyrics) 100 else 250)
         }
     }
 
@@ -395,6 +403,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                         )
                                     },
                                 speed = PlayerUi.speed,
+                                fps = if (DesktopUi.software) 30 else 0,
                             )
                         }
                     }
@@ -402,7 +411,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
 
             // The visualizer lives inside the waveform now; songs without one still get the bars.
-            if (Settings.visualizer && !lyricsHere && wave == null) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
+            if (Settings.visualizer && !lyricsHere && !Settings.waveform) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
             // Sing on the left, Switch it up on the right, in the same spot with or without the lyrics. Turning Sing on
             // from the cover opens the lyrics (that's where you sing along).
             SingControls(onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true }; DesktopNp.rightPane = "lyrics" })
@@ -472,10 +481,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     val p = ((android.os.SystemClock.elapsedRealtime() - b.startedAt).toFloat() / b.ms.coerceAtLeast(1)).coerceIn(0f, 1f)
                     value = p
                     if (p >= 1f) break
-                    delay(33)
+                    frameSlot()
                 }
             }
-            SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }) { scrubMs = it }
+            // The waveform is always there: a flat one in the same style until the song's own is ready.
+            SeekBar(pos, dur, wave ?: FlatWave.takeIf { Settings.waveform }, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }) { scrubMs = it }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = PlayerUi::toggleShuffle) {
@@ -634,7 +644,7 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 @Composable
-private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? = null, morph: Float = 1f, blendLabel: String? = null, onScrub: (Long?) -> Unit = {}) {
+internal fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? = null, morph: Float = 1f, blendLabel: String? = null, height: androidx.compose.ui.unit.Dp = 56.dp, times: Boolean = true, live: Boolean = Settings.visualizer, onScrub: (Long?) -> Unit = {}) {
     var dragging by remember { mutableStateOf(false) }
     var value by remember { mutableFloatStateOf(0f) }
     // After a seek, keep showing where you let go until the player has actually moved there.
@@ -669,7 +679,7 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
     }
     Column {
         if (wave != null) {
-            WaveBar(wave, shown, if (dragging) played else null, onChange, onDone, from, morph, Settings.visualizer)
+            WaveBar(wave, shown, if (dragging) played else null, onChange, onDone, from, morph, live, height)
         } else {
             Slider(
                 value = shown,
@@ -682,7 +692,7 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
                 ),
             )
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        if (times) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Text(
                 formatTime(shownMs), fontSize = 12.sp, modifier = Modifier.weight(1f),
                 color = if (dragging) JW.accent else JW.dim, fontWeight = if (dragging) FontWeight.Bold else null,
@@ -706,7 +716,7 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
 @Composable
 private fun WaveBar(
     wave: FloatArray, progress: Float, playing: Float?, onChange: (Float) -> Unit, onDone: () -> Unit,
-    from: FloatArray? = null, morph: Float = 1f, live: Boolean = false,
+    from: FloatArray? = null, morph: Float = 1f, live: Boolean = false, height: androidx.compose.ui.unit.Dp = 56.dp,
 ) {
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
@@ -718,7 +728,7 @@ private fun WaveBar(
     LaunchedEffect(moving) {
         while (moving) {
             clock = (System.nanoTime() / 1_000_000_000.0).toFloat() % 1000f
-            delay(33)
+            frameSlot()
         }
     }
     @Suppress("UNUSED_VARIABLE") val tick = LiveViz.frame
@@ -730,7 +740,7 @@ private fun WaveBar(
     val bright = lerp(accent, Color.White, 0.35f)
     val rest = Color.White.copy(alpha = 0.22f)
     Canvas(
-        Modifier.fillMaxWidth().height(56.dp).padding(vertical = 4.dp).pointerInput(Unit) {
+        Modifier.fillMaxWidth().height(height).padding(vertical = 4.dp).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
@@ -872,7 +882,7 @@ private fun LiveVizDriver(active: Boolean) {
         while (active && (moving || LiveViz.levels.any { it > 0.01f })) {
             Viz.spectrum(tmp)
             LiveViz.update(tmp, moving)
-            delay(33)
+            frameSlot()
         }
     }
 }
@@ -968,7 +978,7 @@ private fun VizBars(modifier: Modifier) {
                 levels[i] = if (v > levels[i]) levels[i] * 0.4f + v * 0.6f else levels[i] * 0.86f + v * 0.14f
             }
             frame++
-            delay(33)
+            frameSlot()
         }
     }
     Canvas(modifier) {
@@ -999,8 +1009,8 @@ internal fun rememberPlayhead(): State<Long> {
         // About 30 times a second while playing: plenty for lyrics and the seek bar. Every frame (120 a second on
         // some phones) redrew the whole Now Playing screen nonstop and made taps feel stuck.
         while (true) {
-            if (PlayerUi.isPlaying) { s.longValue = PlayerUi.position(); delay(33) }
-            else { s.longValue = PlayerUi.position(); delay(250) }
+            if (PlayerUi.isPlaying) { s.longValue = PlayerUi.position(); frameSlot() }
+            else { s.longValue = PlayerUi.position(); frameSlot(250) }
         }
     }
     return s

@@ -111,12 +111,27 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import javax.swing.SwingUtilities
 
+/**
+ * Waits for the next animation slot. Every moving part of the player (the disc, the waveform's ripple, the
+ * visualizer, the lyrics) wakes on the same clock-aligned slots, so they share one redraw instead of each causing
+ * its own: on a window drawn without the GPU that is the difference between ~30 and ~100 full redraws a second.
+ * Slots are 33 ms (40 ms when drawing without the GPU); longer waits are rounded to a slot boundary.
+ */
+suspend fun frameSlot(ms: Long = 33) {
+    val slot = if (DesktopUi.software) 40L else 33L
+    val now = System.currentTimeMillis()
+    val target = ((now + maxOf(ms, slot)) / slot) * slot
+    delay((target - now).coerceAtLeast(1))
+}
+
 /** True in a wide desktop window (sidebar and player bar): pages leave out what the sidebar already has. */
 val LocalWide = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** The desktop window's own bits: its message bar. */
 object DesktopUi {
     var message by mutableStateOf<String?>(null)
+    /** True when the window draws without the GPU (some Linux setups): animations run at a lower rate. */
+    @Volatile var software = false
     private var shownAt = 0L
 
     fun show(m: String) {
@@ -424,7 +439,7 @@ private fun DesktopPlayerBar(onOpen: () -> Unit) {
         while (true) {
             pos = PlayerUi.position()
             dur = PlayerUi.duration()
-            delay(250)
+            frameSlot(250)
         }
     }
     Row(
@@ -473,16 +488,18 @@ private fun DesktopPlayerBar(onOpen: () -> Unit) {
                     )
                 }
             }
+            // The song's waveform as the seek bar, the same one as on the phone's player.
+            var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
+            LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
+            val blend = com.andy.jellywave.Automix.now
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val shown = scrub?.let { (it * dur).toLong() } ?: pos
                 Text(formatTime(shown), color = JW.dim, fontSize = 11.sp, modifier = Modifier.width(44.dp))
-                Slider(
-                    value = scrub ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
-                    onValueChange = { scrub = it },
-                    onValueChangeFinished = { scrub?.let { PlayerUi.seekTo((it * dur).toLong()) }; scrub = null },
-                    modifier = Modifier.weight(1f).height(20.dp),
-                    colors = SliderDefaults.colors(thumbColor = JW.text, activeTrackColor = JW.accent, inactiveTrackColor = JW.text.copy(alpha = 0.18f)),
-                )
+                Box(Modifier.weight(1f)) {
+                    SeekBar(pos, dur, wave ?: FlatWave.takeIf { Settings.waveform }, blendLabel = blend?.let { if (it.beatMatched) "Automix" else "Blend" }, height = 34.dp, times = false, live = false) { ms ->
+                        scrub = ms?.let { if (dur > 0) it.toFloat() / dur else 0f }
+                    }
+                }
                 Text("-" + formatTime((dur - shown).coerceAtLeast(0)), color = JW.dim, fontSize = 11.sp, modifier = Modifier.width(48.dp).padding(start = 6.dp))
             }
         }

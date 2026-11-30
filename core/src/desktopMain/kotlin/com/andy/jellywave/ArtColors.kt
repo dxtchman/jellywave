@@ -1,5 +1,6 @@
 package com.andy.jellywave
 
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import okhttp3.Request
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Color
@@ -19,6 +20,24 @@ object ArtColors {
         val c = of(img) ?: return null
         synchronized(cache) { if (cache.size > 300) cache.clear(); cache[url] = c }
         return c
+    }
+
+    private val blurCache = HashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+    /** The cover blurred heavily (once, small), for the player's background. */
+    fun blurred(url: String): androidx.compose.ui.graphics.ImageBitmap? {
+        synchronized(blurCache) { blurCache[url]?.let { return it } }
+        val img = runCatching {
+            Server.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
+        }.getOrNull() ?: return null
+        val n = 96
+        val surf = Surface.makeRasterN32Premul(n, n)
+        val paint = org.jetbrains.skia.Paint().apply { imageFilter = org.jetbrains.skia.ImageFilter.makeBlur(7f, 7f, org.jetbrains.skia.FilterTileMode.CLAMP) }
+        // Drawn a little larger than the picture so the blur doesn't fade at the edges.
+        surf.canvas.drawImageRect(img, Rect.makeXYWH(-10f, -10f, n + 20f, n + 20f), paint)
+        val out = surf.makeImageSnapshot().toComposeImageBitmap()
+        synchronized(blurCache) { if (blurCache.size > 40) blurCache.clear(); blurCache[url] = out }
+        return out
     }
 
     /** The most vivid mid-bright color in the picture, or its average when it has none. */

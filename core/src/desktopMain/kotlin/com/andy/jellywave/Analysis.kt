@@ -307,12 +307,13 @@ object Waveforms {
         val w: FloatArray? = if (f.exists() && f.length() == N.toLong()) {
             Waveform.fromBytes(f.readBytes())
         } else {
-            val src = Analysis.source(t)?.takeIf { !it.startsWith("http") }
-            val drawn = if (src != null) {
-                Waveform.compute(t.durationMs) { s, m, cb -> AudioDecode.decode(src, s, m, cb) }?.let(Waveform::toBytes)
-            } else if (t.source == Source.JELLYFIN) {
-                runCatching { fetch(t) }.getOrNull()
-            } else null
+            // The server's drawing first (one small download); otherwise the desktop measures it itself, straight
+            // from the stream (FFmpeg reads it directly), so the seek bar is always the song's waveform.
+            val fromServer = if (t.source == Source.JELLYFIN) runCatching { fetch(t) }.getOrNull() else null
+            val src = if (fromServer == null) Analysis.source(t) else null
+            val drawn = fromServer ?: src?.let { s0 ->
+                Waveform.compute(t.durationMs) { s, m, cb -> AudioDecode.decode(s0, s, m, cb) }?.let(Waveform::toBytes)
+            }
             drawn?.let { b ->
                 runCatching { f.writeBytes(b) }
                 Waveform.fromBytes(b)

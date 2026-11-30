@@ -8,6 +8,11 @@ plugins {
 
 kotlin { jvmToolchain(17) }
 
+// Rendering experiments: -PskikoVersion=... -PjvmExtra="-Dskiko.renderApi=OPENGL"
+(project.findProperty("skikoVersion") as String?)?.let { v ->
+    configurations.all { resolutionStrategy.eachDependency { if (requested.group == "org.jetbrains.skiko") useVersion(v) } }
+}
+
 /** FFmpeg's native libraries for the computer this is built on (each OS builds its own installer). */
 val ffmpegPlatform: String = run {
     val os = System.getProperty("os.name").lowercase()
@@ -32,6 +37,9 @@ dependencies {
     // Core Audio (Mac sample-rate switching), WASAPI exclusive (Windows) and the system media controls.
     implementation("net.java.dev.jna:jna:5.15.0")
     implementation("net.java.dev.jna:jna-platform:5.15.0")
+    // Linux media controls (MPRIS over D-Bus).
+    implementation("com.github.hypfvieh:dbus-java-core:5.1.0")
+    implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.1.0")
 }
 
 dependencies {
@@ -63,6 +71,7 @@ compose.desktop {
     application {
         mainClass = "com.andy.jellywave.desktop.MainKt"
         jvmArgs += listOf("-Xmx768m", "-Dfile.encoding=UTF-8")
+        (project.findProperty("jvmExtra") as String?)?.split(' ')?.filter { it.isNotBlank() }?.let { jvmArgs += it }
         buildTypes.release.proguard { isEnabled.set(false) }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
@@ -93,6 +102,15 @@ compose.desktop {
             macOS {
                 bundleID = "com.andy.jellywave"
                 dockName = "Jellywave"
+                // Room tuning listens through the microphone; macOS closes apps that ask without saying why.
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>Jellywave listens to a test sound through the microphone to tune the EQ to your room.</string>
+                        <key>LSApplicationCategoryType</key>
+                        <string>public.app-category.music</string>
+                    """
+                }
                 project.file("icons/jellywave.icns").takeIf { it.exists() }?.let { iconFile.set(it) }
             }
         }

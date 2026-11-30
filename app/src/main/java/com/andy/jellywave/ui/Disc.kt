@@ -37,16 +37,18 @@ import kotlin.math.sin
  * easing to a stop when paused. Read it only while drawing, so the disc turning redraws the disc, not the screen.
  */
 @Composable
-fun rememberDiscSpin(degPerSec: Float, playing: Boolean): FloatState {
+fun rememberDiscSpin(degPerSec: Float, playing: Boolean, fps: Int = 0): FloatState {
     val angleState = remember { mutableFloatStateOf(0f) }
     var angle by angleState
     var vel by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(degPerSec, playing) {
         var last = 0L
         while (true) {
+            // [fps] > 0 turns it at most that many times a second (cheaper where drawing is done without a GPU).
+            if (fps > 0) kotlinx.coroutines.delay(1000L / fps)
             withFrameNanos { now ->
                 if (last != 0L) {
-                    val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
+                    val dt = ((now - last) / 1e9f).coerceAtMost(if (fps > 0) 0.2f else 0.05f)
                     val target = if (playing) degPerSec else 0f
                     vel += (target - vel) * min(1f, dt * 1.8f)
                     angle = (angle + vel * dt) % 360f
@@ -65,8 +67,8 @@ fun rememberDiscSpin(degPerSec: Float, playing: Boolean): FloatState {
  * coasting to a stop on pause. The light on it doesn't turn, so it reads as a real, shiny disc.
  */
 @Composable
-fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, speed: Float = 1f) {
-    val spin = rememberDiscSpin(45f * speed.coerceIn(0.5f, 2f), playing)
+fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, speed: Float = 1f, fps: Int = 0) {
+    val spin = rememberDiscSpin(45f * speed.coerceIn(0.5f, 2f), playing, fps)
     Box(modifier.clip(CircleShape), contentAlignment = Alignment.Center) {
         Art(
             t.art,
