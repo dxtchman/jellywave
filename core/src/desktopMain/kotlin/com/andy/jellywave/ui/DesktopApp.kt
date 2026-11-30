@@ -483,7 +483,8 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                     Modifier.weight(1f, fill = false).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Art(t.art, Modifier.size(56.dp), corner = 8.dp, size = 200, track = t)
+                    // The song playing as a small spinning record, like the big one in the player.
+                    SpinningDisc(t, PlayerUi.isPlaying, Modifier.size(58.dp), speed = PlayerUi.speed, fps = if (DesktopUi.software) 30 else 0)
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

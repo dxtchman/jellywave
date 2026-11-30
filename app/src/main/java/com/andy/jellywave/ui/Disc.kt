@@ -86,7 +86,8 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
             var k = 0
             while (rr > r * 0.30f) {
                 drawCircle(Color.Black.copy(alpha = if (k % 11 == 0) 0.16f else 0.05f), rr, style = Stroke(1.2f))
-                rr -= r * 0.012f
+                // At least ~2 px apart, so a small record (the mini player) isn't muddied by grooves.
+                rr -= maxOf(r * 0.012f, 2.2f)
                 k++
             }
             // The rim and the label ring round the middle.

@@ -293,7 +293,8 @@ fun MiniPlayer(onOpen: () -> Unit) {
             trackColor = Color.Transparent,
         )
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Art(t.art, Modifier.size(44.dp), corner = 6.dp, size = 150, track = t)
+            // The song playing as a small spinning record, like the big one in the player.
+            SpinningDisc(t, PlayerUi.isPlaying, Modifier.size(46.dp), speed = PlayerUi.speed)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
