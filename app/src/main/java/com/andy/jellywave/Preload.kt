@@ -38,7 +38,7 @@ object StreamKey {
     }
 
     /** Converted streams (anything but the original file) can't safely be resumed from the middle. */
-    fun isConverted(url: String) = !url.contains("static=true") && !url.contains("/library/parts/")
+    fun isConverted(url: String) = !url.contains("static=true") && !url.contains("/library/parts/") && !url.contains("format=raw")
 }
 
 /**
@@ -54,6 +54,42 @@ object Preload {
     private val lock = Object()
     private val main = Handler(Looper.getMainLooper())
 
+    /**
+     * Server songs saved whole in the cache (played, or saved ahead): with "Keep played music" on they show and
+     * play in offline mode, like downloads. Worked out at start, and again for each song as it finishes.
+     */
+    var kept by mutableStateOf(setOf<String>())
+        private set
+
+    /** The address a kept song is saved under (its original file, or the quality it was played at). */
+    fun keptUrl(t: Track): String? {
+        val c = synchronized(lock) { cache } ?: return null
+        return listOf(Server.api.originalUrl(t), Server.api.streamUrl(t)).firstOrNull { complete(c, StreamKey.of(it)) }
+    }
+
+    /** Looks through the whole library for kept songs (in the background). */
+    fun findKept(ctx: Context) {
+        thread(name = "jw-kept", isDaemon = true, priority = Thread.MIN_PRIORITY) {
+            val c = runCatching { cache(ctx) }.getOrNull() ?: return@thread
+            val out = HashSet<String>()
+            for (t in Library.remote.toList()) {
+                if (!Server.owns(t)) continue
+                val ok = runCatching { listOf(Server.api.originalUrl(t), Server.api.streamUrl(t)).any { complete(c, StreamKey.of(it)) } }.getOrDefault(false)
+                if (ok) out += t.key
+            }
+            main.post { kept = out }
+        }
+    }
+
+    private fun recheck(key: String) {
+        val t = Library.get(key) ?: return
+        if (t.source != Source.JELLYFIN || !Server.owns(t)) return
+        thread(name = "jw-kept", isDaemon = true) {
+            val ok = runCatching { keptUrl(t) != null }.getOrDefault(false)
+            main.post { kept = if (ok) kept + key else kept - key }
+        }
+    }
+
     /** Keys of upcoming songs that are completely saved, for the UI. */
     var ready by mutableStateOf(setOf<String>())
         private set
@@ -67,6 +103,7 @@ object Preload {
     @Volatile private var standby: List<Target> = emptyList()
     @Volatile private var appCtx: Context? = null
     @Volatile private var playingKey: String? = null
+    private var lastSong: String? = null
     @Volatile private var writing: Target? = null
     @Volatile private var writer: CacheWriter? = null
     private var worker: Thread? = null
@@ -168,6 +205,11 @@ object Preload {
     }
 
     fun update(ctx: Context, player: Player) {
+        player.currentMediaItem?.mediaId?.let { now ->
+            val before = lastSong
+            lastSong = now
+            if (before != null && before != now) recheck(before)
+        }
         appCtx = ctx.applicationContext
         val count = Settings.preloadCount
         val allowed = count > 0 && !Settings.offline && !Engine.casting &&

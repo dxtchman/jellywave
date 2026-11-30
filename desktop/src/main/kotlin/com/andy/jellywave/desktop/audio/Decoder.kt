@@ -116,6 +116,13 @@ class Decoder(val item: EngineItem, startMs: Long) {
                 eof = true
             }
         } finally {
+            // Streamed whole: kept for next time (and offline) when "Keep played music" is on. First: letting go of
+            // FFmpeg closes the stream, which deletes its file.
+            stream?.let { s ->
+                if (LOG) System.err.println("[keep] letting go of ${item.key}: whole=${s.complete}")
+                runCatching { if (s.complete) com.andy.jellywave.PlayedCache.offer(item.key, item.url) { dest -> s.keepTo(dest).also { ok -> if (LOG) System.err.println("[keep] saved=$ok") } } }
+                    .onFailure { if (LOG) System.err.println("[keep] failed: $it") }
+            }
             runCatching { g?.stop() }
             runCatching { g?.release() }
             stream?.close()

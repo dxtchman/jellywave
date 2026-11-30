@@ -602,6 +602,11 @@ private fun StreamingSettings() {
         listOf(256 to "256 MB", 512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 4096 to "4 GB", 8192 to "8 GB"),
         Settings.streamCacheMb,
     ) { Settings.streamCacheMb = it }
+    SwitchRow(
+        "Keep played music",
+        "Songs you play stay on this computer (in the space above) and play without internet, even in offline mode.",
+        Settings.keepPlayed,
+    ) { Settings.keepPlayed = it }
     Note("Streamed songs stay on the phone until this space fills up, so playing them again uses no data.")
 }
 

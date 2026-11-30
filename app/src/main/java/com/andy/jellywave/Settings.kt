@@ -78,6 +78,8 @@ object Settings {
     var preloadOnMobile by Pref("preload_mobile", true)
     /** Space for streamed songs kept on the phone (recent and upcoming), in MB. */
     var streamCacheMb by Pref("stream_cache_mb", 1024)
+    /** Songs you play stay on this device (in [streamCacheMb]) and play without internet, like downloads. */
+    var keepPlayed by Pref("keep_played", true)
 
     // Library
     /** 0 all, 1 phone, 2 Jellyfin, 3 downloaded */

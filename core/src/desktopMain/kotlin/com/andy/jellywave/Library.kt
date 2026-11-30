@@ -116,6 +116,8 @@ object Library {
             extra.putAll(b.associateBy { it.key })
             reindex()
             loaded = true
+            // Which server songs are kept from playing them (they play offline).
+            scope.launch(Dispatchers.IO) { runCatching { PlayedCache.refresh() } }
             loadedSignal.complete(Unit)
             Widget.refresh(app)
         }
@@ -206,7 +208,9 @@ object Library {
 
     fun visible(): List<Track> {
         val offline = Settings.offline
-        val jf = if (offline) remote.filter { Downloads.done.contains(it.id) } else remote
+        // Offline: downloads, and the songs kept from playing them (Settings → Keep played music).
+        val kept = if (Settings.keepPlayed) PlayedCache.kept else emptySet()
+        val jf = if (offline) remote.filter { Downloads.done.contains(it.id) || it.key in kept } else remote
         return when (Settings.sourceFilter) {
             1 -> local
             2 -> jf
@@ -282,7 +286,8 @@ object Library {
             Source.LOCAL -> t.uri
             Source.PODCAST -> if (Settings.offline) return null else t.uri
             Source.JELLYFIN -> {
-                val f = Downloads.file(t.id)
+                // A download, or the file kept from playing it before (plays at once, and offline).
+                val f = Downloads.file(t.id) ?: PlayedCache.file(t.key)
                 when {
                     f != null -> Uri.fromFile(f).toString()
                     Settings.offline || !Server.signedIn || !Server.owns(t) -> return null
@@ -355,7 +360,7 @@ object Library {
                 if (moved > 0) toast("${Server.label} moved $moved songs: your playlists, downloads and history came along")
                 // Only replace the list when it really changed: every screen showing the library redraws when it does.
                 val same = withContext(Dispatchers.Default) { tracks == before }
-                if (!same) remote = tracks
+                if (!same) { remote = tracks; scope.launch(Dispatchers.IO) { runCatching { PlayedCache.refresh() } } }
                 jfFavorites = favs
                 remotePlaylists = pls
                 lastSync = System.currentTimeMillis()

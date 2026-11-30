@@ -119,6 +119,8 @@ object Library {
             extra.putAll(b.associateBy { it.key })
             reindex()
             loaded = true
+            // Which server songs are kept from playing them (they play offline).
+            Preload.findKept(app)
             loadedSignal.complete(Unit)
             Widget.refresh(app)
         }
@@ -209,7 +211,9 @@ object Library {
 
     fun visible(): List<Track> {
         val offline = Settings.offline
-        val jf = if (offline) remote.filter { Downloads.done.contains(it.id) } else remote
+        // Offline: downloads, and the songs kept from playing them (Settings → Keep played music).
+        val kept = if (Settings.keepPlayed) Preload.kept else emptySet()
+        val jf = if (offline) remote.filter { Downloads.done.contains(it.id) || it.key in kept } else remote
         return when (Settings.sourceFilter) {
             1 -> local
             2 -> jf
@@ -288,7 +292,9 @@ object Library {
                 val f = Downloads.file(t.id)
                 when {
                     f != null -> Uri.fromFile(f).toString()
-                    Settings.offline || !Server.signedIn || !Server.owns(t) -> return null
+                    !Server.signedIn || !Server.owns(t) -> return null
+                    // Offline, a song kept from playing it plays from the stream cache.
+                    Settings.offline -> if (Settings.keepPlayed && t.key in Preload.kept) Preload.keptUrl(t) ?: return null else return null
                     else -> Server.api.streamUrl(t)
                 }
             }
@@ -351,7 +357,7 @@ object Library {
                 if (moved > 0) toast("${Server.label} moved $moved songs: your playlists, downloads and history came along")
                 // Only replace the list when it really changed: every screen showing the library redraws when it does.
                 val same = withContext(Dispatchers.Default) { tracks == before }
-                if (!same) remote = tracks
+                if (!same) { remote = tracks; Preload.findKept(app) }
                 jfFavorites = favs
                 remotePlaylists = pls
                 lastSync = System.currentTimeMillis()

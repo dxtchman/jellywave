@@ -280,6 +280,19 @@ class StreamSource private constructor(
     override fun mark(readlimit: Int) {}
     override fun reset() { synchronized(lock) { pos = 0 } }
 
+    /** Whether every byte of the song is here. */
+    val complete: Boolean get() = length > 0 && synchronized(lock) { firstGap() == null }
+
+    /** Moves the whole song to [dest] (instead of deleting it on close). False when it isn't all here. */
+    fun keepTo(dest: File): Boolean {
+        if (!complete) return false
+        runCatching { ch.force(false) }
+        val tmp = File(dest.path + ".tmp")
+        val ok = runCatching { file.copyTo(tmp, overwrite = true); tmp.renameTo(dest) }.getOrDefault(false)
+        if (!ok) tmp.delete()
+        return ok
+    }
+
     override fun close() {
         if (closed) return
         closed = true

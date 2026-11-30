@@ -14,10 +14,11 @@ object CastItems { fun item(key: String): MediaItem? = null }
 /** Music files on this computer: the folders picked in Settings → Library (see [LocalFolders]). */
 object LocalSource { fun scan(ctx: Context, minMs: Long): List<Track> = LocalFolders.scan(minMs) }
 
+/** The desktop's stream cache is the songs kept from playing them ([PlayedCache]). */
 object Preload {
     fun standby() {}
-    fun usedBytes(): Long = 0L
-    fun clear() {}
+    fun usedBytes(): Long = java.io.File(Library.app.filesDir, "played").listFiles()?.sumOf { it.length() } ?: 0L
+    fun clear() = PlayedCache.clear()
 }
 
 /** Art inside a song file on the phone (not used on the desktop). */
