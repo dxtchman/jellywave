@@ -310,13 +310,15 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
                         holder.removeState(stack.last().toString())
                         stack = stack.dropLast(1)
                     }
+                    // A page opened on its own (the DJ Deck from the sidebar): back goes Home.
+                    stack.last() != Route.Home -> stack = listOf(Route.Home)
                 }
             },
             openPlayer = { playerOpen = true },
         )
     }
     LaunchedEffect(nav) { onNav(nav) }
-    BackHandler(enabled = playerOpen || stack.size > 1 || UiState.selected.isNotEmpty()) { nav.pop() }
+    BackHandler(enabled = playerOpen || stack.size > 1 || stack.last() != Route.Home || UiState.selected.isNotEmpty()) { nav.pop() }
 
     CompositionLocalProvider(LocalNav provides nav) {
         BoxWithConstraints(Modifier.fillMaxSize().background(JW.bg)) {

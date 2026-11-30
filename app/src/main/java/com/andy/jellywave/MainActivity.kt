@@ -154,12 +154,14 @@ fun App() {
                         holder.removeState(stack.last().toString())
                         stack = stack.dropLast(1)
                     }
+                    // A page opened on its own (the DJ Deck from the sidebar): back goes Home.
+                    stack.last() != Route.Home -> stack = listOf(Route.Home)
                 }
             },
             openPlayer = { playerOpen = true },
         )
     }
-    BackHandler(enabled = playerOpen || stack.size > 1 || UiState.selected.isNotEmpty()) { nav.pop() }
+    BackHandler(enabled = playerOpen || stack.size > 1 || stack.last() != Route.Home || UiState.selected.isNotEmpty()) { nav.pop() }
 
     CompositionLocalProvider(LocalNav provides nav) {
         Box(Modifier.fillMaxSize().background(JW.bg)) {
@@ -196,7 +198,8 @@ fun App() {
                     }
                 }
                 SelectionBar()
-                MiniPlayer(onOpen = { playerOpen = true })
+                // The DJ Deck has its own transport and mixer: no mini player over its crossfader.
+                if (stack.last() != Route.DjR) MiniPlayer(onOpen = { playerOpen = true })
                 Spacer(Modifier.navigationBarsPadding())
             }
             AnimatedVisibility(

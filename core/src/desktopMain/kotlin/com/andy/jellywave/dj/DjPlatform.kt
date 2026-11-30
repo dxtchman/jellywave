@@ -84,6 +84,9 @@ object DjPlatform {
     /** A deck started: the normal player pauses, so they don't play over each other. */
     fun onDeckPlay() = post { if (PlayerUi.isPlaying) PlayerUi.toggle() }
 
+    @androidx.compose.runtime.Composable
+    fun sideInsets(m: androidx.compose.ui.Modifier): androidx.compose.ui.Modifier = m
+
     // ------------------------------------------------------------------ MIDI controllers
 
     private val inputs = HashMap<String, MidiDevice>()

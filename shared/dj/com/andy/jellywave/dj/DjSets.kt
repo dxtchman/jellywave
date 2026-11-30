@@ -88,10 +88,13 @@ object DjSets {
             p to (rnd.nextDouble() + fav + plays)
         }.sortedByDescending { it.second }
         val perArtist = HashMap<String, Int>()
+        val seen = HashSet<String>()
         val chosen = ArrayList<Pick>()
         for ((p, _) in scored) {
             val a = p.track.artist.lowercase().substringBefore(" feat").substringBefore(",").trim()
             if ((perArtist[a] ?: 0) >= 2) continue
+            // The same song from another album or single only once.
+            if (!seen.add(a + "|" + p.track.title.lowercase().substringBefore(" (").substringBefore(" [").trim())) continue
             perArtist[a] = (perArtist[a] ?: 0) + 1
             chosen += p
             if (chosen.size >= size) break

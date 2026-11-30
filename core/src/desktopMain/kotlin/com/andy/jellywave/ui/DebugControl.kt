@@ -22,6 +22,8 @@ object DebugControl {
     @Volatile var screenshot: ((String) -> Unit)? = null
     /** Turns the mouse wheel over the window at (x, y) by this many notches, without moving the real pointer (set by the desktop app). */
     @Volatile var wheel: ((Int, Int, Int) -> Unit)? = null
+    /** Resizes the window (to preview phone-sized layouts), set by the desktop app. */
+    @Volatile var resize: ((Int, Int) -> Unit)? = null
 
     @Composable
     fun Hook(nav: Nav, setPlayer: (Boolean) -> Unit) {
@@ -124,6 +126,7 @@ object DebugControl {
             c.startsWith("djpress:") -> com.andy.jellywave.dj.DjControls.press(c.removePrefix("djpress:"), true)
             c.startsWith("djrelease:") -> com.andy.jellywave.dj.DjControls.press(c.removePrefix("djrelease:"), false)
             c.startsWith("djval:") -> { val p = c.removePrefix("djval:").split(':'); com.andy.jellywave.dj.DjControls.value(p[0], p[1].toFloat()) }
+            c.startsWith("size:") -> { val p = c.removePrefix("size:").split(':'); resize?.invoke(p[0].toInt(), p[1].toInt()) }
             c.startsWith("wheel:") -> {
                 val p = c.removePrefix("wheel:").split(':').map { it.toInt() }
                 UiState.scope.launch { repeat(p.getOrElse(3) { 1 }) { wheel?.invoke(p[0], p[1], p[2]); delay(p.getOrElse(4) { 16 }.toLong()) } }

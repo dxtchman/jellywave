@@ -170,6 +170,9 @@ fun DjDeckScreen() {
     }
     var help by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    // Back (the arrow, the phone's back gesture): the decks stop and the DJ Deck closes.
+    val leave = { DjEngine.leave(); nav.pop() }
+    androidx.activity.compose.BackHandler { leave() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val held = remember { HashSet<Key>() }
@@ -205,7 +208,13 @@ fun DjDeckScreen() {
                     true
                 },
         ) {
-            val wide = maxWidth >= 900.dp
+            // Big window: the full layout. Sideways phone (or a short window): decks either side of the mixer.
+            // Upright phone: decks side by side above the mixer and the songs.
+            val wide = maxWidth >= 900.dp && maxHeight >= 560.dp
+            val sideways = !wide && maxWidth > maxHeight
+            val compact = maxWidth < 600.dp
+            var songs by remember { mutableStateOf(false) }
+            androidx.activity.compose.BackHandler(enabled = songs) { songs = false }
             // The crossfader glides while an arrow key is held.
             LaunchedEffect(DjUi.xfadeKey) {
                 val dir = DjUi.xfadeKey
@@ -214,9 +223,30 @@ fun DjDeckScreen() {
                     delay(16)
                 }
             }
-            Column(Modifier.fillMaxSize()) {
-                TopRow(wide, onBack = nav.pop, onHelp = { help = true }, onSettings = { settings = true })
-                if (wide) WideLayout() else PhoneLayout()
+            Column(DjPlatform.sideInsets(Modifier.fillMaxSize())) {
+                TopRow(wide, compact = compact, onBack = leave, onHelp = { help = true }, onSettings = { settings = true },
+                    onSongs = if (!wide) ({ songs = true }) else null)
+                when {
+                    wide -> WideLayout()
+                    sideways -> SidewaysLayout()
+                    else -> PhoneLayout()
+                }
+            }
+            if (songs) {
+                // Sideways: the song list over the decks (tap a deck letter to load, or close it).
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                ) { songs = false }) {
+                    Column(DjPlatform.sideInsets(Modifier.fillMaxSize()).padding(horizontal = 24.dp, vertical = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Songs", color = JW.text, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { songs = false }) { Icon(Icons.Rounded.Close, "Close", tint = JW.text) }
+                        }
+                        Browser(Modifier.fillMaxWidth().weight(1f).clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                        ) {})
+                    }
+                }
             }
             DjEngine.message?.let { m ->
                 Text(
@@ -238,24 +268,30 @@ object DjUi {
 }
 
 @Composable
-private fun TopRow(wide: Boolean, onBack: () -> Unit, onHelp: () -> Unit, onSettings: () -> Unit) {
+private fun TopRow(wide: Boolean, compact: Boolean, onBack: () -> Unit, onHelp: () -> Unit, onSettings: () -> Unit, onSongs: (() -> Unit)?) {
     @Suppress("UNUSED_VARIABLE") val v = DjEngine.version
-    Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(if (compact || onSongs != null) 44.dp else 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = JW.text) }
-        Text("DJ Deck", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = JW.text)
+        Text("DJ Deck", fontWeight = FontWeight.Bold, fontSize = if (compact) 16.sp else 18.sp, color = JW.text, maxLines = 1)
         if (wide) {
             Spacer(Modifier.width(14.dp))
             Text(DjEngine.outputLabel, color = JW.dim, fontSize = 12.sp, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
+        if (onSongs != null) Chip("Songs", true, null, onSongs)
         Chip("Quantize", DjEngine.quantize, "mix.quantize") { DjEngine.toggleQuantize() }
-        Chip(if (DjEngine.sharpCurve) "Sharp fade" else "Smooth fade", DjEngine.sharpCurve, "mix.curve") { DjEngine.toggleCurve() }
-        val ctl = DjMidi.devices.firstOrNull()
-        Chip(if (DjMidi.learning) "Learning…" else ctl ?: "No controller", DjMidi.learning || ctl != null, null) {
-            DjMidi.learning = !DjMidi.learning
-            DjMidi.learnTarget = null
+        // On a phone the crossfader curve sits by the crossfader, and the controller is in settings.
+        if (!compact) {
+            Chip(if (DjEngine.sharpCurve) "Sharp fade" else "Smooth fade", DjEngine.sharpCurve, "mix.curve") { DjEngine.toggleCurve() }
         }
-        if (DjPlatform.isComputer) IconButton(onClick = onHelp) { Icon(Icons.Rounded.Keyboard, "Keyboard keys", tint = JW.dim) }
+        val ctl = DjMidi.devices.firstOrNull()
+        if (!compact || ctl != null || DjMidi.learning) {
+            Chip(if (DjMidi.learning) "Learning…" else if (compact) (ctl ?: "").take(10) else ctl ?: "No controller", DjMidi.learning || ctl != null, null) {
+                DjMidi.learning = !DjMidi.learning
+                DjMidi.learnTarget = null
+            }
+        }
+        if (DjPlatform.isComputer && !compact) IconButton(onClick = onHelp) { Icon(Icons.Rounded.Keyboard, "Keyboard keys", tint = JW.dim) }
         IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "DJ Deck settings", tint = JW.dim) }
     }
     if (DjMidi.learning) {
@@ -314,26 +350,132 @@ private fun WideLayout() {
 
 @Composable
 private fun PhoneLayout() {
-    var songs by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-        ZoomWave(0, Modifier.fillMaxWidth().height(54.dp))
-        Spacer(Modifier.height(3.dp))
-        ZoomWave(1, Modifier.fillMaxWidth().height(54.dp))
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
-            CompactDeck(0, Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            CompactDeck(1, Modifier.weight(1f))
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        // Sized from the screen so the decks and the mixer fill it without scrolling (the songs open from "Songs").
+        val waveH = (maxHeight * 0.07f).coerceIn(38.dp, 64.dp)
+        val platter = minOf((maxWidth - 24.dp) / 2 - 24.dp, maxHeight * 0.2f).coerceIn(80.dp, 180.dp)
+        Column(Modifier.fillMaxSize().padding(bottom = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                ZoomWave(0, Modifier.fillMaxWidth().height(waveH))
+                Spacer(Modifier.height(3.dp))
+                ZoomWave(1, Modifier.fillMaxWidth().height(waveH))
+            }
+            Row(Modifier.fillMaxWidth()) {
+                CompactDeck(0, platter, Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CompactDeck(1, platter, Modifier.weight(1f))
+            }
+            CompactMixer()
         }
-        Spacer(Modifier.height(8.dp))
-        CompactMixer()
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = { songs = !songs }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (songs) "Hide songs" else "Choose songs to load", color = JW.accent)
-        }
-        if (songs) Browser(Modifier.fillMaxWidth().height(420.dp))
-        Spacer(Modifier.height(24.dp))
     }
+}
+
+/** Sideways phone: each deck on its own side of the mixer, the waveforms across the top. */
+@Composable
+private fun SidewaysLayout() {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        val waveH = (maxHeight * 0.12f).coerceIn(30.dp, 52.dp)
+        val mixerW = (maxWidth * 0.24f).coerceIn(170.dp, 230.dp)
+        val rowH = maxHeight - waveH * 2 - 14.dp
+        val deckW = (maxWidth - mixerW - 12.dp) / 2
+        val platter = minOf(rowH - 16.dp, deckW * 0.42f).coerceIn(70.dp, 200.dp)
+        Column(Modifier.fillMaxSize()) {
+            ZoomWave(0, Modifier.fillMaxWidth().height(waveH))
+            Spacer(Modifier.height(3.dp))
+            ZoomWave(1, Modifier.fillMaxWidth().height(waveH))
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().weight(1f).padding(bottom = 6.dp)) {
+                SideDeck(0, platter, Modifier.weight(1f).fillMaxHeight())
+                SideMixer(Modifier.width(mixerW).fillMaxHeight().padding(horizontal = 6.dp))
+                SideDeck(1, platter, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideDeck(i: Int, platter: Dp, modifier: Modifier) {
+    @Suppress("UNUSED_VARIABLE") val v = DjEngine.version
+    val d = DjEngine.decks[i]
+    val color = deckColor(i)
+    Row(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF14161C)).border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(12.dp)).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val side: @Composable () -> Unit = {
+            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                if (i == 1) TempoFader(i, Modifier.width(40.dp).fillMaxHeight(), small = true)
+                Platter(i, platter)
+                if (i == 0) TempoFader(i, Modifier.width(40.dp).fillMaxHeight(), small = true)
+            }
+        }
+        if (i == 0) { side(); Spacer(Modifier.width(6.dp)) }
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                DeckHeader(i, compact = true)
+                Spacer(Modifier.height(3.dp))
+                Overview(i, Modifier.fillMaxWidth().height(20.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DjButton("CUE", "${d.name}.cue", d.cueHeld || d.hotHeld >= 0, Color(0xFFFFC53D), Modifier.weight(1f).height(36.dp))
+                DjButton("", "${d.name}.play", d.playing, Color(0xFF46A758), Modifier.weight(1f).height(36.dp), icon = if (d.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DjButton("SYNC", "${d.name}.sync", d.sync, color, Modifier.weight(1f).height(30.dp))
+                DjButton("LOOP ${fmtBeats(d.loopBeats)}", "${d.name}.loop", d.looping, color, Modifier.weight(1.2f).height(30.dp))
+                DjButton("KEY", "${d.name}.keylock", d.keylock, color, Modifier.weight(0.8f).height(30.dp))
+            }
+            HotCues(i, rows = 1)
+        }
+        if (i == 1) { Spacer(Modifier.width(6.dp)); side() }
+    }
+}
+
+@Composable
+private fun SideMixer(modifier: Modifier) {
+    @Suppress("UNUSED_VARIABLE") val v = DjEngine.version
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF14161C)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            for (i in 0..1) {
+                val d = DjEngine.decks[i]
+                val n = d.name
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                val oneRow = maxWidth >= 96.dp
+                val k = if (oneRow) 20.dp else 24.dp
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val hi: @Composable () -> Unit = { Knob((d.eqHi + 1f) / 2f, true, "HI", "$n.eqHi", k, color = deckColor(i), onReset = { DjEngine.setEq(i, 2, 0f) }) { DjEngine.setEq(i, 2, it * 2f - 1f) } }
+                    val md: @Composable () -> Unit = { Knob((d.eqMid + 1f) / 2f, true, "MID", "$n.eqMid", k, color = deckColor(i), onReset = { DjEngine.setEq(i, 1, 0f) }) { DjEngine.setEq(i, 1, it * 2f - 1f) } }
+                    val lo: @Composable () -> Unit = { Knob((d.eqLo + 1f) / 2f, true, "LOW", "$n.eqLo", k, color = deckColor(i), onReset = { DjEngine.setEq(i, 0, 0f) }) { DjEngine.setEq(i, 0, it * 2f - 1f) } }
+                    val fl: @Composable () -> Unit = { Knob((d.filter + 1f) / 2f, true, "FLT", "$n.filter", k, color = deckColor(i), onReset = { DjEngine.setFilter(i, 0f) }) { DjEngine.setFilter(i, it * 2f - 1f) } }
+                    // Room for all four in a row (taller faders), or two rows of two.
+                    if (oneRow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { hi(); md(); lo(); fl() }
+                    else { Row { hi(); md() }; Row { lo(); fl() } }
+                    Row(Modifier.weight(1f).padding(top = 4.dp)) {
+                        Meter(i, Modifier.width(5.dp).fillMaxHeight())
+                        Spacer(Modifier.width(3.dp))
+                        VSlider(d.fader, "$n.fader", deckColor(i), modifier = Modifier.width(28.dp).fillMaxHeight(), onReset = { DjEngine.setFader(i, 1f) }) { DjEngine.setFader(i, it) }
+                    }
+                }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        HSlider(
+            value = (DjEngine.crossfader + 1f) / 2f, cid = "mix.xfader", color = JW.text, center = true,
+            modifier = Modifier.fillMaxWidth().height(28.dp), onReset = { DjEngine.setCrossfader(0f) },
+        ) { DjEngine.setCrossfader(it * 2f - 1f) }
+        CurveToggle()
+    }
+}
+
+/** The crossfader curve, under the crossfader on small screens. */
+@Composable
+private fun CurveToggle() {
+    @Suppress("UNUSED_VARIABLE") val v = DjEngine.version
+    Text(
+        if (DjEngine.sharpCurve) "Sharp fade" else "Smooth fade", color = JW.dim, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { if (!learnClick("mix.curve")) DjEngine.toggleCurve() }.padding(horizontal = 8.dp, vertical = 2.dp),
+    )
 }
 
 // ---------------------------------------------------------------------- waveforms
@@ -637,7 +779,7 @@ private fun DeckPanel(i: Int, platter: Dp, modifier: Modifier) {
 }
 
 @Composable
-private fun CompactDeck(i: Int, modifier: Modifier) {
+private fun CompactDeck(i: Int, platter: Dp, modifier: Modifier) {
     @Suppress("UNUSED_VARIABLE") val v = DjEngine.version
     val d = DjEngine.decks[i]
     val color = deckColor(i)
@@ -646,7 +788,7 @@ private fun CompactDeck(i: Int, modifier: Modifier) {
         Spacer(Modifier.height(4.dp))
         Overview(i, Modifier.fillMaxWidth().height(24.dp))
         Spacer(Modifier.height(6.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Platter(i, 120.dp) }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Platter(i, platter) }
         Spacer(Modifier.height(6.dp))
         HTempo(i)
         Spacer(Modifier.height(6.dp))
@@ -743,22 +885,22 @@ private fun Platter(i: Int, size: Dp) {
 
 /** The tempo fader: up and down in the middle of its range (as on DJ decks: down = faster), with the range under it. */
 @Composable
-private fun TempoFader(i: Int, modifier: Modifier) {
+private fun TempoFader(i: Int, modifier: Modifier, small: Boolean = false) {
     @Suppress("UNUSED_VARIABLE") val v = DjEngine.version
     val d = DjEngine.decks[i]
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("TEMPO", color = JW.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        if (!small) Text("TEMPO", color = JW.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         VSlider(
             // Top = slower, bottom = faster, like Pioneer decks.
             value = ((1f - d.tempo.coerceIn(-1f, 1f)) / 2f), cid = "${d.name}.tempo", color = deckColor(i), center = true,
-            modifier = Modifier.weight(1f).width(40.dp),
+            modifier = Modifier.weight(1f).width(if (small) 30.dp else 40.dp),
             onReset = { DjEngine.resetTempo(i) },
         ) { DjEngine.setTempo(i, 1f - it * 2f) }
         Text(
             "±${(d.range * 100).toInt()}%", color = JW.dim, fontSize = 11.sp,
             modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { if (!learnClick("${d.name}.range")) DjEngine.cycleRange(i) }.padding(4.dp),
         )
-        Row {
+        if (!small) Row {
             SmallKey("${d.name}.tempoDown", "–")
             SmallKey("${d.name}.tempoUp", "+")
         }
@@ -925,29 +1067,37 @@ private fun Strip(i: Int, knob: Dp, modifier: Modifier) {
 @Composable
 private fun CompactMixer() {
     @Suppress("UNUSED_VARIABLE") val v = DjEngine.version
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF14161C)).padding(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF14161C)).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        // Each deck's EQ and filter on its own side, with its colour between them.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             for (i in 0..1) {
                 val d = DjEngine.decks[i]
                 val n = d.name
-                Knob((d.eqHi + 1f) / 2f, true, "HI", "$n.eqHi", 30.dp, onReset = { DjEngine.setEq(i, 2, 0f) }) { DjEngine.setEq(i, 2, it * 2f - 1f) }
-                Knob((d.eqMid + 1f) / 2f, true, "MID", "$n.eqMid", 30.dp, onReset = { DjEngine.setEq(i, 1, 0f) }) { DjEngine.setEq(i, 1, it * 2f - 1f) }
-                Knob((d.eqLo + 1f) / 2f, true, "LOW", "$n.eqLo", 30.dp, onReset = { DjEngine.setEq(i, 0, 0f) }) { DjEngine.setEq(i, 0, it * 2f - 1f) }
-                Knob((d.filter + 1f) / 2f, true, "FLT", "$n.filter", 30.dp, color = deckColor(i), onReset = { DjEngine.setFilter(i, 0f) }) { DjEngine.setFilter(i, it * 2f - 1f) }
+                if (i == 1) Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(40.dp).background(Color.White.copy(alpha = 0.08f)))
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Knob((d.eqHi + 1f) / 2f, true, "HI", "$n.eqHi", 28.dp, color = deckColor(i), onReset = { DjEngine.setEq(i, 2, 0f) }) { DjEngine.setEq(i, 2, it * 2f - 1f) }
+                    Knob((d.eqMid + 1f) / 2f, true, "MID", "$n.eqMid", 28.dp, color = deckColor(i), onReset = { DjEngine.setEq(i, 1, 0f) }) { DjEngine.setEq(i, 1, it * 2f - 1f) }
+                    Knob((d.eqLo + 1f) / 2f, true, "LOW", "$n.eqLo", 28.dp, color = deckColor(i), onReset = { DjEngine.setEq(i, 0, 0f) }) { DjEngine.setEq(i, 0, it * 2f - 1f) }
+                    Knob((d.filter + 1f) / 2f, true, "FLT", "$n.filter", 28.dp, color = deckColor(i), onReset = { DjEngine.setFilter(i, 0f) }) { DjEngine.setFilter(i, it * 2f - 1f) }
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("A", color = DeckA, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            HSlider(DjEngine.decks[0].fader, "A.fader", DeckA, modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 6.dp), onReset = { DjEngine.setFader(0, 1f) }) { DjEngine.setFader(0, it) }
-            HSlider(DjEngine.decks[1].fader, "B.fader", DeckB, modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 6.dp), onReset = { DjEngine.setFader(1, 1f) }) { DjEngine.setFader(1, it) }
-            Text("B", color = DeckB, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            DeckTag(0, Modifier)
+            HSlider(DjEngine.decks[0].fader, "A.fader", DeckA, modifier = Modifier.weight(1f).height(26.dp).padding(horizontal = 6.dp), onReset = { DjEngine.setFader(0, 1f) }) { DjEngine.setFader(0, it) }
+            Spacer(Modifier.width(6.dp))
+            HSlider(DjEngine.decks[1].fader, "B.fader", DeckB, modifier = Modifier.weight(1f).height(26.dp).padding(horizontal = 6.dp), onReset = { DjEngine.setFader(1, 1f) }) { DjEngine.setFader(1, it) }
+            DeckTag(1, Modifier)
         }
-        Spacer(Modifier.height(6.dp))
-        HSlider(
-            value = (DjEngine.crossfader + 1f) / 2f, cid = "mix.xfader", color = JW.text, center = true,
-            modifier = Modifier.fillMaxWidth().height(36.dp), onReset = { DjEngine.setCrossfader(0f) },
-        ) { DjEngine.setCrossfader(it * 2f - 1f) }
+        Spacer(Modifier.height(2.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            HSlider(
+                value = (DjEngine.crossfader + 1f) / 2f, cid = "mix.xfader", color = JW.text, center = true,
+                modifier = Modifier.fillMaxWidth(0.8f).height(32.dp), onReset = { DjEngine.setCrossfader(0f) },
+            ) { DjEngine.setCrossfader(it * 2f - 1f) }
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CurveToggle() }
     }
 }
 
@@ -1224,54 +1374,65 @@ private fun Browser(modifier: Modifier) {
     DjBrowser.items = list
     val state = rememberLazyListState()
     LaunchedEffect(DjBrowser.selected) { if (list.isNotEmpty()) state.animateScrollToItem((DjBrowser.selected - 2).coerceAtLeast(0)) }
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF14161C))) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF14161C))) {
+    val narrow = maxWidth < 560.dp
+    Column(Modifier.fillMaxSize()) {
+        val tabs: @Composable () -> Unit = {
             for ((k, name) in listOf("Sets", "DJ list (${DjBrowser.queue.size})", "All songs").withIndex()) {
                 Text(
-                    name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     color = if (DjBrowser.tab == k) Color.Black else JW.dim,
                     modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50)).background(if (DjBrowser.tab == k) JW.accent else Color.Transparent)
                         .clickable { DjBrowser.tab = k; DjBrowser.selected = 0 }.padding(horizontal = 12.dp, vertical = 5.dp),
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            if (DjBrowser.tab != 0) {
-                Row(
-                    Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Color(0xFF1C1F27)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Search, null, tint = JW.dim, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (DjBrowser.query.isEmpty()) Text("Search songs", color = JW.faint, fontSize = 13.sp)
-                        BasicTextField(
-                            DjBrowser.query, { DjBrowser.query = it; DjBrowser.selected = 0; if (it.isNotEmpty() && DjBrowser.tab == 1) DjBrowser.tab = 2 },
-                            singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = JW.text, fontSize = 13.sp),
-                            cursorBrush = SolidColor(JW.accent),
-                            modifier = Modifier.fillMaxWidth().onFocusChangedCompat { DjUi.typing = it },
-                        )
-                    }
-                    if (DjBrowser.query.isNotEmpty()) Icon(Icons.Rounded.Close, "Clear", tint = JW.dim, modifier = Modifier.size(16.dp).clickable { DjBrowser.query = "" })
+        }
+        val search: @Composable (Modifier) -> Unit = { m ->
+            Row(
+                m.clip(RoundedCornerShape(50)).background(Color(0xFF1C1F27)).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Search, null, tint = JW.dim, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.weight(1f)) {
+                    if (DjBrowser.query.isEmpty()) Text("Search songs", color = JW.faint, fontSize = 13.sp)
+                    BasicTextField(
+                        DjBrowser.query, { DjBrowser.query = it; DjBrowser.selected = 0; if (it.isNotEmpty() && DjBrowser.tab == 1) DjBrowser.tab = 2 },
+                        singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = JW.text, fontSize = 13.sp),
+                        cursorBrush = SolidColor(JW.accent),
+                        modifier = Modifier.fillMaxWidth().onFocusChangedCompat { DjUi.typing = it },
+                    )
                 }
-            } else {
-                // The styles this library has sets for.
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    for ((st, n) in styles.orEmpty()) {
-                        val on = st.id == DjBrowser.style
-                        Text(
-                            "${st.name} · $n", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            color = if (on) Color.Black else JW.text,
-                            modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50)).background(if (on) Color.White else Color(0xFF1C1F27))
-                                .clickable { DjBrowser.style = st.id; DjBrowser.selected = 0 }.padding(horizontal = 11.dp, vertical = 5.dp),
-                        )
-                    }
+                if (DjBrowser.query.isNotEmpty()) Icon(Icons.Rounded.Close, "Clear", tint = JW.dim, modifier = Modifier.size(16.dp).clickable { DjBrowser.query = "" })
+            }
+        }
+        val chips: @Composable (Modifier) -> Unit = { m ->
+            // The styles this library has sets for.
+            Row(m.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                for ((st, n) in styles.orEmpty()) {
+                    val on = st.id == DjBrowser.style
+                    Text(
+                        "${st.name} · $n", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        color = if (on) Color.Black else JW.text,
+                        modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50)).background(if (on) Color.White else Color(0xFF1C1F27))
+                            .clickable { DjBrowser.style = st.id; DjBrowser.selected = 0 }.padding(horizontal = 11.dp, vertical = 5.dp),
+                    )
                 }
             }
         }
-        if (DjBrowser.tab == 0 && style != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(style.tip, color = JW.dim, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (narrow) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) { tabs() }
+            Spacer(Modifier.height(4.dp))
+            if (DjBrowser.tab != 0) search(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) else chips(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                tabs()
                 Spacer(Modifier.width(8.dp))
+                if (DjBrowser.tab != 0) search(Modifier.weight(1f)) else chips(Modifier.weight(1f))
+            }
+        }
+        if (DjBrowser.tab == 0 && style != null) {
+            val actions: @Composable () -> Unit = {
                 SmallAction("New set") { DjBrowser.seed++; DjBrowser.selected = 0 }
                 SmallAction("Use its settings") {
                     if (DjEngine.sharpCurve != style.sharp) DjEngine.toggleCurve()
@@ -1279,6 +1440,16 @@ private fun Browser(modifier: Modifier) {
                     DjEngine.message = "${style.name}: ${if (style.sharp) "sharp" else "smooth"} crossfader, ${style.loop.toInt()}-beat loops"
                 }
                 SmallAction("Add to DJ list") { plan?.picks?.forEach { p -> if (DjBrowser.queue.none { it.key == p.track.key }) DjBrowser.queue.add(p.track) } }
+            }
+            if (narrow) {
+                Text(style.tip, color = JW.dim, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) { actions() }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(style.tip, color = JW.dim, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(8.dp))
+                    actions()
+                }
             }
         }
         if (list.isEmpty()) {
@@ -1331,6 +1502,7 @@ private fun Browser(modifier: Modifier) {
                 }
             }
         }
+    }
     }
 }
 

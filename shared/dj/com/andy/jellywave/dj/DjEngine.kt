@@ -221,6 +221,22 @@ object DjEngine {
         cueQueue = null
     }
 
+    /** Leaving the DJ Deck: both decks stop (their songs stay loaded for next time) and the sound output closes. */
+    fun leave() {
+        locked {
+            for (d in decks) {
+                d.playing = false
+                d.cueHeld = false
+                d.hotHeld = -1
+                d.touching = false
+                d.releasing = 0
+                d.nudge = 0
+            }
+        }
+        changed()
+        stop()
+    }
+
     /** Reopens the outputs (a different device was picked). */
     fun restart() { stop(); start() }
 

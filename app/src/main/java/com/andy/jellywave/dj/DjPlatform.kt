@@ -12,6 +12,13 @@ import android.media.midi.MidiReceiver
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import com.andy.jellywave.Downloads
 import com.andy.jellywave.Library
 import com.andy.jellywave.PlayerUi
@@ -64,6 +71,12 @@ object DjPlatform {
     }
 
     fun onDeckPlay() = post { if (PlayerUi.isPlaying) PlayerUi.toggle() }
+
+    /** Keeps the decks clear of the camera cutout and a side navigation bar when the phone is sideways. */
+    @androidx.compose.runtime.Composable
+    fun sideInsets(m: androidx.compose.ui.Modifier): androidx.compose.ui.Modifier = m.windowInsetsPadding(
+        WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal),
+    )
 
     // ------------------------------------------------------------------ USB DJ controllers
 

@@ -123,6 +123,12 @@ private fun app() {
                         org.jetbrains.skia.Image.makeFromBitmap(bmp).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)?.bytes?.let { java.io.File(path).writeBytes(it) }
                     }
                 }
+                com.andy.jellywave.ui.DebugControl.resize = { w, h ->
+                    javax.swing.SwingUtilities.invokeLater {
+                        window.extendedState = java.awt.Frame.NORMAL
+                        window.setSize(w, h)
+                    }
+                }
                 com.andy.jellywave.ui.DebugControl.wheel = { x, y, notches ->
                     javax.swing.SwingUtilities.invokeLater {
                         val root = window.contentPane
