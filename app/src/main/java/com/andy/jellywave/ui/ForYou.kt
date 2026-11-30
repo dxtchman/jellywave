@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -167,14 +168,17 @@ private fun DjCard(onPlaylist: (String) -> Unit) {
     val makeList = { val t = ask.trim(); if (t.isNotEmpty()) onPlaylist(t) }
     val white = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
     val glass = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.2f), contentColor = Color.White)
+    // Kept short, so more of Made for you shows under it: what it's doing and its button on one row, and Play with
+    // DJ / Make playlist only once something's typed.
+    val compact = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp)
     Box(
-        Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(22.dp)).background(brush).padding(18.dp),
+        Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(22.dp)).background(brush).padding(start = 16.dp, end = 10.dp, top = 6.dp, bottom = 14.dp),
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("DJ", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.weight(1f))
+                Text("DJ", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, modifier = Modifier.weight(1f))
                 IconButton(onClick = { Settings.djVoice = !Settings.djVoice }) {
                     Icon(
                         if (Settings.djVoice) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
@@ -183,39 +187,45 @@ private fun DjCard(onPlaylist: (String) -> Unit) {
                     )
                 }
             }
-            androidx.compose.animation.AnimatedContent(
-                targetState = Dj.working,
-                transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)) },
-                label = "dj status",
-            ) { working ->
-                if (working) DjWorking(Dj.workingLabel)
-                else Text(
-                    if (Dj.active) "Now playing: ${Dj.setLabel.ifBlank { "your mix" }}"
-                    else "Your music with a host who knows your listening, talking between songs like a real DJ. Or ask for anything below.",
-                    color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 6.dp)) {
+                androidx.compose.animation.AnimatedContent(
+                    targetState = Dj.working,
+                    transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)) },
+                    label = "dj status",
+                    modifier = Modifier.weight(1f),
+                ) { working ->
+                    if (working) DjWorking(Dj.workingLabel)
+                    else Text(
+                        if (Dj.active) "Now playing: ${Dj.setLabel.ifBlank { "your mix" }}"
+                        else "A host who knows your listening, talking between songs.",
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 if (Dj.active) {
-                    Button(onClick = { PlayerUi.djSwitch() }, enabled = !Dj.working, colors = white) {
-                        Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working && Dj.workingLabel.startsWith("Switching")) "Switching…" else "Switch it up")
+                    Button(onClick = { PlayerUi.djSwitch() }, enabled = !Dj.working, colors = white, contentPadding = compact, modifier = Modifier.height(40.dp)) {
+                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text(if (Dj.working && Dj.workingLabel.startsWith("Switching")) "Switching…" else "Switch it up")
                     }
-                    Button(onClick = { Dj.stop() }, colors = glass) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop") }
+                    Spacer(Modifier.width(6.dp))
+                    FilledIconButton(onClick = { Dj.stop() }, colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = Color.White.copy(alpha = 0.2f), contentColor = Color.White), modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Rounded.Stop, "Stop the DJ")
+                    }
                 } else {
-                    Button(onClick = { PlayerUi.startDj() }, enabled = !Dj.working, colors = white) {
-                        Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (Dj.working) "Starting…" else "Start DJ")
+                    Button(onClick = { PlayerUi.startDj() }, enabled = !Dj.working, colors = white, contentPadding = compact, modifier = Modifier.height(40.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(4.dp)); Text(if (Dj.working) "Starting…" else "Start DJ")
                     }
                 }
             }
             // Ask for anything: the DJ plays it (and stays in that lane for a while), or it becomes a playlist.
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = ask,
                 onValueChange = { ask = it.take(140) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
                 singleLine = true,
-                placeholder = { Text("Ask for anything: \"two hours of melodic edm\"", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) },
+                placeholder = { Text("Ask for anything: \"two hours of melodic edm\"", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { playDj() }),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
@@ -223,18 +233,19 @@ private fun DjCard(onPlaylist: (String) -> Unit) {
                     focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(alpha = 0.4f), cursorColor = Color.White,
                 ),
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = playDj, enabled = ask.isNotBlank() && !Dj.working, colors = white) {
-                    Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play with DJ")
-                }
-                Button(onClick = makeList, enabled = ask.isNotBlank(), colors = glass) {
-                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Make playlist")
+            androidx.compose.animation.AnimatedVisibility(ask.isNotBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    Button(onClick = playDj, enabled = !Dj.working, colors = white) {
+                        Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play with DJ")
+                    }
+                    Button(onClick = makeList, colors = glass) {
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Make playlist")
+                    }
                 }
             }
             val recent = remember { com.andy.jellywave.PromptHistory.all().map { it.text }.distinct().take(8) }
             val chips = (recent + promptExamples).distinct().take(10)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 chips.forEach { ex ->
                     AssistChip(
                         onClick = { ask = ex },
