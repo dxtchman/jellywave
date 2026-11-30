@@ -55,6 +55,11 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -98,25 +103,209 @@ fun ForYouTab() {
     val moods = mixes.filter { it.kind == "mood" }
     val decades = mixes.filter { it.kind == "decade" }
 
+    // The sections in the order picked, the hidden ones left out (the button at the bottom arranges them).
+    val layout = remember(Settings.forYouLayout) { ForYouLayout.read() }
+    val shown = layout.filter { it.second }.map { it.first }
+    var customizing by remember { mutableStateOf(false) }
+    val rows = rememberForYouRows(shown)
+
     LazyVerticalGrid(
         columns = GridCells.Adaptive(160.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        // One box for the DJ and for playlists from a sentence.
-        item(span = { GridItemSpan(maxLineSpan) }) { DjCard { nav.push(Route.PromptR(it)) } }
-        section("Made for you", personal) { nav.push(Route.MixR(it.id)) }
-        section("Moods", moods) { nav.push(Route.MixR(it.id)) }
-        section("Decades", decades) { nav.push(Route.MixR(it.id)) }
-        if (moods.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    "Mood mixes are built from genre tags. Songs without a genre won't show up in moods yet.",
-                    color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(12.dp),
-                )
+        for (id in shown) when (id) {
+            // One box for the DJ and for playlists from a sentence.
+            "dj" -> item(span = { GridItemSpan(maxLineSpan) }) { DjCard { nav.push(Route.PromptR(it)) } }
+            "made" -> section("Made for you", personal) { nav.push(Route.MixR(it.id)) }
+            "moods" -> {
+                section("Moods", moods) { nav.push(Route.MixR(it.id)) }
+                if (moods.isEmpty() && mixes.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Mood mixes are built from genre tags. Songs without a genre won't show up in moods yet.",
+                            color = JW.faint, fontSize = 12.sp, modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+            }
+            "decades" -> section("Decades", decades) { nav.push(Route.MixR(it.id)) }
+            "recent" -> rowSection("Recently played", rows.recent) { list ->
+                itemsIndexed(list, key = { _, t -> "r" + t.key }) { i, t -> Box(Modifier.width(132.dp)) { SongCard(t, true) { PlayerUi.play(list, i) } } }
+            }
+            "added" -> rowSection("Recently added", rows.added) { list ->
+                items(list, key = { "a" + it.key }) { a -> Box(Modifier.width(140.dp)) { AlbumCard(a) { nav.push(Route.AlbumR(a.key)) } } }
+            }
+            "playlists" -> rowSection("Your playlists", rows.playlists) { list ->
+                items(list, key = { "p" + it.id }) { p -> PlaylistTile(p) { nav.push(p.route) } }
+            }
+            "artists" -> rowSection("Your top artists", rows.artists) { list ->
+                items(list, key = { "t" + it.first }) { (name, plays) ->
+                    val cover = rows.artistCovers[name]
+                    Box(Modifier.width(120.dp)) { ArtistCard(name, null, cover, "$plays plays", true) { nav.push(Route.ArtistR(name)) } }
+                }
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
+                androidx.compose.material3.OutlinedButton(onClick = { customizing = true }) {
+                    Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Customize For you")
+                }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp)) }
+    }
+    if (customizing) CustomizeForYou { customizing = false }
+}
+
+/**
+ * The sections For you can show: which are shown and in what order is up to you ("Customize For you"). The DJ,
+ * Made for you, Moods and Decades are the usual ones; the rest are rows from your own library.
+ */
+object ForYouLayout {
+    class Section(val id: String, val title: String, val about: String)
+
+    val all = listOf(
+        Section("dj", "DJ", "Your DJ, and playlists from a sentence"),
+        Section("made", "Made for you", "Daylist, On Repeat, Daily Mixes and more"),
+        Section("recent", "Recently played", "The songs you played last"),
+        Section("moods", "Moods", "Mixes by feel"),
+        Section("decades", "Decades", "Mixes by era"),
+        Section("added", "Recently added", "Albums new to your library"),
+        Section("playlists", "Your playlists", "Yours and your server's"),
+        Section("artists", "Your top artists", "Who you play most"),
+    )
+    private val usual = listOf("dj", "made", "recent", "moods", "decades")
+
+    /** Every section in order, and whether it's shown. */
+    fun read(): List<Pair<String, Boolean>> {
+        val saved = Settings.forYouLayout.split(',').filter { it.isNotBlank() }
+            .map { if (it.startsWith('-')) it.drop(1) to false else it to true }
+            .filter { p -> all.any { it.id == p.first } }.distinctBy { it.first }
+        val base = saved.ifEmpty { all.map { it.id to (it.id in usual) } }
+        // Sections added in a later version come in at the end, hidden.
+        return base + all.map { it.id }.filter { id -> base.none { it.first == id } }.map { it to false }
+    }
+
+    fun write(list: List<Pair<String, Boolean>>) {
+        Settings.forYouLayout = list.joinToString(",") { (if (it.second) "" else "-") + it.first }
+    }
+
+    fun reset() { Settings.forYouLayout = "" }
+}
+
+/** A playlist as a tile in a row: yours or your server's. */
+class PlaylistItem(val id: String, val name: String, val art: String?, val first: com.andy.jellywave.Track?, val count: Int, val route: Route)
+
+/** What For you's rows show, worked out off the main thread (only for the rows shown). */
+class ForYouRows(
+    val recent: List<com.andy.jellywave.Track> = emptyList(),
+    val added: List<com.andy.jellywave.Album> = emptyList(),
+    val playlists: List<PlaylistItem> = emptyList(),
+    val artists: List<Pair<String, Int>> = emptyList(),
+    val artistCovers: Map<String, com.andy.jellywave.Track> = emptyMap(),
+)
+
+@Composable
+private fun rememberForYouRows(shown: List<String>): ForYouRows {
+    val lib = com.andy.jellywave.Library
+    val key = listOf(shown, lib.recentPlays.firstOrNull(), lib.recentPlays.size, lib.visible().size, lib.userPlaylists.size, lib.remotePlaylists.size, lib.playCounts.size)
+    val rows by produceState(ForYouRows(), key) {
+        value = withContext(Dispatchers.Default) {
+            val tracks = lib.visible()
+            ForYouRows(
+                recent = if ("recent" in shown) lib.recentPlays.asSequence().mapNotNull { lib.get(it) }.distinctBy { it.key }.take(20).toList() else emptyList(),
+                added = if ("added" in shown) lib.albums(tracks).sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }.take(20) else emptyList(),
+                playlists = if ("playlists" in shown) {
+                    lib.userPlaylists.map { p ->
+                        val first = p.keys.firstNotNullOfOrNull { lib.get(it) }
+                        PlaylistItem(p.id, p.name, first?.art, first, p.keys.size, Route.UserPlaylistR(p.id))
+                    } + lib.remotePlaylists.map { p -> PlaylistItem(p.id, p.name, p.art, null, p.count, Route.RemotePlaylistR(p.id, p.name)) }
+                } else emptyList(),
+                artists = if ("artists" in shown) {
+                    val counts = lib.playCounts
+                    tracks.groupBy { it.artistOrAlbumArtist }.map { (a, ts) -> a to ts.sumOf { counts[it.key] ?: 0 } }
+                        .filter { it.second > 0 && it.first.isNotBlank() }.sortedByDescending { it.second }.take(15)
+                } else emptyList(),
+                artistCovers = if ("artists" in shown) tracks.filter { it.art != null }.associateBy { it.artistOrAlbumArtist } else emptyMap(),
+            )
+        }
+    }
+    return rows
+}
+
+/** A titled row that scrolls sideways (nothing when it has nothing to show). */
+private fun <T> LazyGridScope.rowSection(title: String, list: List<T>, content: androidx.compose.foundation.lazy.LazyListScope.(List<T>) -> Unit) {
+    if (list.isEmpty()) return
+    item(span = { GridItemSpan(maxLineSpan) }) {
+        Column {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 4.dp))
+            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 0.dp)) { content(list) }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTile(p: PlaylistItem, onClick: () -> Unit) {
+    Column(Modifier.width(140.dp).clickable(onClick = onClick).padding(8.dp)) {
+        Art(p.art, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp, track = p.first)
+        Spacer(Modifier.height(6.dp))
+        Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text("${p.count} songs", color = JW.dim, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** Arrange For you: drag sections up and down, switch them on and off. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomizeForYou(onDone: () -> Unit) {
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val list = remember { androidx.compose.runtime.mutableStateListOf<Pair<String, Boolean>>().apply { addAll(ForYouLayout.read()) } }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val reorder = remember {
+        ReorderState(
+            state, header = 1, minPos = 0, count = { list.size },
+            onMove = { a, b -> list.add(b, list.removeAt(a)) },
+            onDrop = { _, _ -> ForYouLayout.write(list.toList()) },
+        )
+    }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDone, sheetState = sheet, containerColor = JW.surface) {
+        androidx.compose.foundation.lazy.LazyColumn(state = state, modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Customize For you", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Hold ≡ and drag to move a section; switch the ones you want.", color = JW.dim, fontSize = 13.sp)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { ForYouLayout.reset(); list.clear(); list.addAll(ForYouLayout.read()) }) { Text("Reset") }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            itemsIndexed(list, key = { _, it -> it.first }) { i, (id, on) ->
+                val sec = ForYouLayout.all.first { it.id == id }
+                val lazyIndex = i + 1
+                val dragging = reorder.isDragging(lazyIndex)
+                Box(
+                    if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.offset; shadowElevation = 12f }
+                    else Modifier.animateItem(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().background(JW.surface).padding(start = 8.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DragHandle(reorder, lazyIndex)
+                        Column(Modifier.weight(1f)) {
+                            Text(sec.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (on) JW.text else JW.dim)
+                            Text(sec.about, fontSize = 12.sp, color = JW.dim, maxLines = 1)
+                        }
+                        androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
+                            list[i] = id to v
+                            ForYouLayout.write(list.toList())
+                        })
+                    }
+                }
+            }
+        }
     }
 }
 
