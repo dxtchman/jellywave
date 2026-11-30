@@ -386,7 +386,8 @@ object Waveforms {
     /** This song's waveform if it's in memory already (so a screen can show it in its very first frame). */
     fun cached(key: String): FloatArray? = synchronized(mem) { mem[key] }
 
-    suspend fun load(t: Track): FloatArray? = withContext(Dispatchers.IO) {
+    /** This song's waveform: from memory, its saved copy, the server, or drawn from the file (on [on]). */
+    suspend fun load(t: Track, on: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO): FloatArray? = withContext(on) {
         val cached = synchronized(mem) { mem[t.key] }
         if (cached != null) return@withContext cached
         if (t.durationMs < 5_000 || t.durationMs > 1_500_000) return@withContext null

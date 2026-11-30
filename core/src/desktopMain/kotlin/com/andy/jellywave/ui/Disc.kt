@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -72,14 +73,13 @@ fun rememberDiscSpin(degPerSec: Float, playing: Boolean, fps: Int = 0): FloatSta
 fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, speed: Float = 1f, fps: Int = 0, artSize: Int = 1000) {
     val spin = rememberDiscSpin(45f * speed.coerceIn(0.5f, 2f), playing, fps)
     Box(modifier.clip(CircleShape), contentAlignment = Alignment.Center) {
-        Art(
-            t.art,
+        SmoothArt(
+            t,
             // A touch larger than the disc, so covers that come with a thin white frame don't show it as a square
-            // edge going round.
+            // edge going round. (It keeps turning through a song change: only the picture fades.)
             Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.floatValue; scaleX = 1.1f; scaleY = 1.1f },
             corner = 2000.dp,
             size = artSize,
-            track = t,
         )
         // The grooves, rings and light don't turn: drawn into a picture once for this size, then just copied.
         androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
@@ -133,8 +133,35 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.discOverlay() {
 fun CoverArt(t: Track, playing: Boolean, modifier: Modifier, corner: Dp, artSize: Int, speed: Float = 1f, fps: Int = 0) {
     androidx.compose.animation.Crossfade(Settings.discArt, modifier, label = "cover") { disc ->
         if (disc) SpinningDisc(t, playing, Modifier.fillMaxSize(), speed, fps, artSize)
-        else Art(t.art, Modifier.fillMaxSize(), corner = corner, size = artSize, track = t)
+        else SmoothArt(t, Modifier.fillMaxSize(), corner = corner, size = artSize)
     }
+}
+
+/**
+ * A song's cover that changes smoothly when the song does: the old cover stays until the new one is loaded (at
+ * most a moment), then fades into it, so a skip never shows an empty disc or a hard cut.
+ */
+@Composable
+fun SmoothArt(t: Track, modifier: Modifier, corner: Dp, size: Int) {
+    var shown by remember { mutableStateOf(t) }
+    LaunchedEffect(t.key) {
+        if (t.key == shown.key) { shown = t; return@LaunchedEffect }
+        kotlinx.coroutines.withTimeoutOrNull(1200) { loadCover(t, size) }
+        shown = t
+    }
+    androidx.compose.animation.Crossfade(shown, modifier, androidx.compose.animation.core.tween(SONG_FADE_MS), label = "cover") { s ->
+        Art(s.art, Modifier.fillMaxSize(), corner = corner, size = size, track = s)
+    }
+}
+
+/** How long a song change takes to fade everything over (cover, background, colors, titles, waveform). */
+const val SONG_FADE_MS = 350
+
+/** Loads a cover into the image cache (memory), so showing it next is instant. */
+suspend fun loadCover(t: Track, size: Int) {
+    val model = com.andy.jellywave.Library.artModel(t.art ?: com.andy.jellywave.ArtLookup.urlFor(t), size) ?: return
+    val loader = coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)
+    loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(model).build())
 }
 
 /** The cover visualizer for the disc: bars all the way round it, moving with the music, and a glow on the beat. */

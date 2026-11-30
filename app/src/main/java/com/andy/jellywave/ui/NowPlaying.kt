@@ -179,8 +179,8 @@ fun rememberArtColors(art: String?): Pair<Color, Color> {
         val found = artColorsOf(ctx.applicationContext, art) ?: return@LaunchedEffect
         colors = Color(found.first) to Color(found.second)
     }
-    val a = animateColorAsState(colors.first, tween(600), label = "artColor").value
-    val b = animateColorAsState(colors.second, tween(600), label = "artColor2").value
+    val a = animateColorAsState(colors.first, tween(SONG_FADE_MS), label = "artColor").value
+    val b = animateColorAsState(colors.second, tween(SONG_FADE_MS), label = "artColor2").value
     return a to b
 }
 
@@ -263,13 +263,23 @@ internal fun androidx.compose.foundation.layout.BoxScope.BlurredArt(t: Track) {
     if (!Settings.dynamicColors || android.os.Build.VERSION.SDK_INT < 31) return
     val ctx = LocalContext.current
     val model = Library.artModel(t.art ?: com.andy.jellywave.ArtLookup.urlFor(t), 300) ?: return
-    coil.compose.AsyncImage(
-        model = ImageRequest.Builder(ctx).data(model).crossfade(700).build(),
-        contentDescription = null,
-        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-        alpha = 0.75f,
-        modifier = Modifier.matchParentSize().blur(70.dp),
-    )
+    // The old picture stays until the new one is loaded, then they fade, in step with the cover and the colors (a
+    // picture already in memory used to cut in at once while the colors were still gliding).
+    var shown by remember { mutableStateOf(model) }
+    LaunchedEffect(model) {
+        if (model == shown) return@LaunchedEffect
+        kotlinx.coroutines.withTimeoutOrNull(1200) { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(model).build()) }
+        shown = model
+    }
+    androidx.compose.animation.Crossfade(shown, Modifier.matchParentSize(), tween(SONG_FADE_MS + 150), label = "background") { m ->
+        coil.compose.AsyncImage(
+            model = m,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            alpha = 0.75f,
+            modifier = Modifier.fillMaxSize().blur(70.dp),
+        )
+    }
     Box(
         Modifier.matchParentSize().background(
             Brush.verticalGradient(
@@ -323,9 +333,11 @@ fun MiniPlayer(onOpen: () -> Unit) {
             // The song playing as a small spinning record (or its cover), like the big one in the player.
             CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 300, speed = PlayerUi.speed)
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            androidx.compose.animation.Crossfade(t, Modifier.weight(1f), tween(SONG_FADE_MS), label = "mini song") { s ->
+                Column {
+                    Text(s.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             IconButton(onClick = PlayerUi::toggle) {
                 if (PlayerUi.buffering && !PlayerUi.isPlaying) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -485,27 +497,29 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             SingControls(onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true } })
             // The title across the whole width; under it the album and artist, with thumbs down and the heart on the
             // right, centered on those two lines.
-            Text(t.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
+            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "title") { s ->
+                Text(s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    run {
-                        Text(
-                            t.album.ifBlank { " " },
-                            fontSize = 15.sp,
-                            color = JW.text.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { onClose(); nav.push(Route.AlbumR(t.albumKey)) },
-                        )
-                    }
+                androidx.compose.animation.Crossfade(t, Modifier.weight(1f), tween(SONG_FADE_MS), label = "album") { s ->
+                Column {
                     Text(
-                        t.artist,
+                        s.album.ifBlank { " " },
+                        fontSize = 15.sp,
+                        color = JW.text.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
+                    )
+                    Text(
+                        s.artist,
                         fontSize = 15.sp,
                         color = JW.dim,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { onClose(); nav.push(Route.ArtistR(t.artistOrAlbumArtist)) },
+                        modifier = Modifier.clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
                     )
+                }
                 }
                 // Thumbs down (never again in the DJ, mixes or radio) next to the heart.
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -536,7 +550,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             if (!showLyrics) {
                 // Just tall enough for two lines of the lyric being sung (the next line shows when that's one line).
                 Box(Modifier.fillMaxWidth().height(10.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 44.sp.toDp() })) {
-                    if (ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) LyricPreview(ll, scrubMs, songColors.first) { showLyrics = true; Settings.lyricsOpen = true }
+                    androidx.compose.animation.Crossfade(ll, Modifier.fillMaxSize(), tween(SONG_FADE_MS), label = "lyric") { lines ->
+                        if (lines != null && lines.isNotEmpty() && lines.first().timeMs >= 0) LyricPreview(lines, scrubMs, songColors.first) { showLyrics = true; Settings.lyricsOpen = true }
+                    }
                 }
             }
             // During an Automix blend the waveform morphs from the old song's shape into the new one's.
@@ -784,6 +800,20 @@ private fun WaveBar(
     // Each song's bars scaled to its own quietest and loudest parts: loud, heavily mastered songs no longer fill the
     // whole height (blocky, with no room left to move), and every song keeps headroom for the pulse.
     val shaped = remember(wave) { LiveViz.shape(wave) }
+    // A new song: its bars grow out of the last song's shape instead of jumping (not during a blend, which slides).
+    var lastShape by remember { mutableStateOf<FloatArray?>(null) }
+    var fromShape by remember { mutableStateOf<FloatArray?>(null) }
+    val grow = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(shaped) {
+        val before = lastShape
+        lastShape = shaped
+        if (before != null && before !== shaped && before.size == shaped.size && from == null) {
+            fromShape = before
+            grow.snapTo(0f)
+            grow.animateTo(1f, tween(SONG_FADE_MS + 100))
+            fromShape = null
+        }
+    }
     val shapedFrom = remember(from) { from?.let { LiveViz.shape(it) } }
     val (c1, c2) = colors
     val rest = Color.White.copy(alpha = 0.22f)
@@ -825,7 +855,9 @@ private fun WaveBar(
                 val x = shiftX + i * w + w / 2f
                 if (x < -w || x > size.width + w) continue
                 val f = (i + 0.5f) / n
-                var h = arr[i] * size.height
+                val fs = fromShape
+                val k = grow.value
+                var h = (if (isNew && fs != null && k < 1f) fs[i] + (arr[i] - fs[i]) * k else arr[i]) * size.height
                 var glow = 0f
                 if (moving) {
                     // A wave travelling along the bars, every bar breathing with the bass…

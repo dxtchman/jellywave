@@ -1,9 +1,9 @@
 package com.andy.jellywave
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -14,7 +14,12 @@ import kotlinx.coroutines.launch
  * a time, after a moment so the song that just started goes first.
  */
 object Upcoming {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // One background thread at the lowest priority: nothing here may compete with the song change on screen.
+    private val quiet = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "jw-upcoming").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    }
+    private val quietDispatcher = quiet.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + quietDispatcher)
     private var job: Job? = null
     private var last = ""
 
@@ -26,15 +31,17 @@ object Upcoming {
         val songs = PlayerUi.around()
         job?.cancel()
         job = scope.launch {
-            delay(500)
+            // After the song change (and any blend into it) has settled.
+            delay(2500)
             for ((i, t) in songs.withIndex()) {
+                if (i > 0) delay(300)
                 val art = t.art ?: ArtLookup.urlFor(t)
                 if (art != null) {
                     images(art)
                     runCatching { colors(art) }
                 }
                 runCatching { Quality.of(t) }
-                if (Settings.waveform) runCatching { Waveforms.load(t) }
+                if (Settings.waveform) runCatching { Waveforms.load(t, quietDispatcher) }
                 // Lyrics only for the next song: finding them can ask your PC to time the words.
                 if (i == 0) runCatching { Lyrics.load(t) }
             }

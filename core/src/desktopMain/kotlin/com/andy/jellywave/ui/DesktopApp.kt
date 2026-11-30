@@ -575,11 +575,13 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                     // The song playing as a small spinning record (or its cover), like the big one in the player.
                     CoverArt(t, PlayerUi.isPlaying, Modifier.size(58.dp), corner = 8.dp, artSize = 300, speed = PlayerUi.speed, fps = if (DesktopUi.software) 30 else 0)
                     Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(2.dp))
-                        Text(t.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { nav.push(Route.ArtistR(t.artistOrAlbumArtist)) })
+                    androidx.compose.animation.Crossfade(t, animationSpec = androidx.compose.animation.core.tween(SONG_FADE_MS), label = "bar song") { s ->
+                        Column {
+                            Text(s.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(2.dp))
+                            Text(s.artist, color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable { nav.push(Route.ArtistR(s.artistOrAlbumArtist)) })
+                        }
                     }
                 }
                 Spacer(Modifier.width(10.dp))
