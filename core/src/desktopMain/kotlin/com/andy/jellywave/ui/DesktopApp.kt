@@ -154,10 +154,11 @@ fun startDesktop(dataDir: String, engine: AudioEngine, openUrl: (String) -> Unit
     val ctx = Context(dir, File(dir, "cache").apply { mkdirs() })
     migrateOldDesktopSignIns(ctx)
     Library.init(ctx)
-    AiKaraoke.start()
     DesktopPlayback.start(engine)
-    OutputRoute.start()
+    // The player's state exists before anything watches it (Sing watches the song from a snapshot).
     PlayerUi.connect(ctx)
+    AiKaraoke.start()
+    OutputRoute.start()
     // The DJ starts instantly: wake the PC's voice and have a session ready while you look around.
     PcVoice.warm()
     UiState.scope.launch {

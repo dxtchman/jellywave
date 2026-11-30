@@ -28,6 +28,7 @@ import com.andy.jellywave.ui.startDesktop
 
 fun main(args: Array<String>) {
     if ("--check" in args) return check()
+    if (System.getProperty("jellywave.glcheck") != null) return glCheck()
     app()
 }
 
@@ -67,6 +68,15 @@ private fun check() {
 }
 
 private fun app() {
+    // Linux: FFmpeg's package carries its own, older libdrm. If it's loaded first, Mesa's GPU driver can't start
+    // (it needs the system's newer one), Skia gets no OpenGL and the whole window is drawn by the CPU. So the
+    // system's libdrm is loaded before anything else; FFmpeg then uses it too.
+    if (Outputs.isLinux) {
+        // Loaded for good (System.load never unloads it), from wherever this distribution keeps it.
+        val dirs = listOf("/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/lib64", "/lib/x86_64-linux-gnu", "/usr/lib", "/usr/lib/aarch64-linux-gnu")
+        dirs.map { java.io.File(it, "libdrm.so.2") }.firstOrNull { it.exists() }?.let { f -> runCatching { System.load(f.path) } }
+        runCatching { org.jetbrains.skiko.Library.load() }
+    }
     val platform = DesktopPlatform()
     val engine = DesktopEngine()
     AudioDecode.impl = FfmpegPcm::decode
@@ -111,4 +121,48 @@ private fun app() {
             DesktopWindowContent(platform.dataDir)
         }
     }
+}
+
+/** Developer check: does Skia's own OpenGL context creation work on this display, and which GPU does it get? */
+private fun glCheck() {
+    org.jetbrains.skiko.Library.load()
+    val x = com.sun.jna.NativeLibrary.getInstance("X11")
+    val gl = com.sun.jna.NativeLibrary.getInstance("GL")
+    val d = x.getFunction("XOpenDisplay").invokePointer(arrayOf<Any?>(null))
+    println("display: $d")
+    val cls = Class.forName("org.jetbrains.skiko.redrawer.LinuxOpenGLRedrawerKt")
+    val m = cls.declaredMethods.first { it.name == "createContext" && it.parameterCount == 2 && it.parameterTypes[0] == Long::class.javaPrimitiveType }
+    m.isAccessible = true
+    val ctxPtr = m.invoke(null, com.sun.jna.Pointer.nativeValue(d), false) as Long
+    println("skiko createContext: $ctxPtr")
+    if (ctxPtr != 0L) {
+        val ctx = com.sun.jna.Pointer(ctxPtr).getPointer(0)
+        println("GLXContext: $ctx")
+        val root = x.getFunction("XDefaultRootWindow").invokeLong(arrayOf<Any?>(d))
+        println("make current: " + gl.getFunction("glXMakeCurrent").invokeInt(arrayOf<Any?>(d, root, ctx)))
+        println("renderer: " + gl.getFunction("glGetString").invokeString(arrayOf<Any?>(0x1F01), false))
+    }
+    // And through AWT, the way Compose's window does it.
+    var layer: org.jetbrains.skiko.SkiaLayer? = null
+    javax.swing.SwingUtilities.invokeAndWait {
+        val f = javax.swing.JFrame("gl")
+        val l = org.jetbrains.skiko.SkiaLayer()
+        layer = l
+        f.contentPane.add(l)
+        f.setSize(300, 200)
+        f.isVisible = true
+    }
+    Thread.sleep(3000)
+    javax.swing.SwingUtilities.invokeAndWait { println("plain SkiaLayer: ${layer?.renderApi} transparency=${layer?.transparency}") }
+    javax.swing.SwingUtilities.invokeAndWait {
+        val w = androidx.compose.ui.awt.ComposeWindow()
+        w.setSize(300, 200)
+        w.isVisible = true
+        println("ComposeWindow created")
+    }
+    Thread.sleep(3000)
+    javax.swing.SwingUtilities.invokeAndWait {
+        java.awt.Window.getWindows().filterIsInstance<androidx.compose.ui.awt.ComposeWindow>().forEach { println("ComposeWindow: ${it.renderApi}") }
+    }
+    kotlin.system.exitProcess(0)
 }

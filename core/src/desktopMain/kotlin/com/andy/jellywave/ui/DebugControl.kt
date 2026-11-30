@@ -7,6 +7,7 @@ import com.andy.jellywave.Library
 import com.andy.jellywave.PlayerUi
 import com.andy.jellywave.Settings
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -22,6 +23,23 @@ object DebugControl {
     fun Hook(nav: Nav, setPlayer: (Boolean) -> Unit) {
         if (!on) return
         LaunchedEffect(Unit) {
+            // Which states keep changing (each change can mean a redraw): counted per 5 seconds into debug.states.
+            val counts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+            val samples = java.util.concurrent.ConcurrentHashMap<String, String>()
+            androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { changed, _ ->
+                for (c in changed) {
+                    val k = c.toString().take(90)
+                    counts.merge(System.identityHashCode(c).toString(), 1, Int::plus); samples[System.identityHashCode(c).toString()] = k
+                }
+            }
+            launch {
+                while (true) {
+                    delay(5000)
+                    val top = counts.entries.sortedByDescending { it.value }.take(8).joinToString("\n") { "${it.value}\t${samples[it.key]}" }
+                    counts.clear()
+                    File(Library.app.filesDir, "debug.states").writeText(top + "\n")
+                }
+            }
             val dir = Library.app.filesDir
             val cmd = File(dir, "debug.cmd")
             val out = File(dir, "debug.out")

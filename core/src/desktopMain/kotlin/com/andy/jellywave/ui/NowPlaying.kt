@@ -736,8 +736,9 @@ private fun WaveBar(
     val moving = PlayerUi.isPlaying
     // The ripple's clock (~30 frames a second while playing); the music itself comes from [LiveViz].
     var clock by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(moving) {
-        while (moving) {
+    // (Only when the ripple is shown: the player bar's waveform doesn't ripple, so it needn't redraw 30 times a second.)
+    LaunchedEffect(moving, live) {
+        while (moving && live) {
             clock = (System.nanoTime() / 1_000_000_000.0).toFloat() % 1000f
             frameSlot()
         }
