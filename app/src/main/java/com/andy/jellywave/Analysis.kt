@@ -383,6 +383,9 @@ object Waveforms {
         }
     }
 
+    /** This song's waveform if it's in memory already (so a screen can show it in its very first frame). */
+    fun cached(key: String): FloatArray? = synchronized(mem) { mem[key] }
+
     suspend fun load(t: Track): FloatArray? = withContext(Dispatchers.IO) {
         val cached = synchronized(mem) { mem[t.key] }
         if (cached != null) return@withContext cached

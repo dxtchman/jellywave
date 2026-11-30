@@ -18,7 +18,7 @@ import kotlin.math.abs
  * Jellyfin's own lyrics → a .lrc file next to a phone song → saved copy → LRCLIB (free online lyrics database).
  */
 object Lyrics {
-    private val memory = HashMap<String, List<LyricLine>>()
+    private val memory = java.util.concurrent.ConcurrentHashMap<String, List<LyricLine>>()
     private val tag = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
     private val meta = Regex("""^\[[a-zA-Z]+:.*]$""")
     private val offsetTag = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
@@ -42,6 +42,9 @@ object Lyrics {
     /** Goes up when a song's lyrics get better (timed by your PC), so screens showing them load them again. */
     var updated by androidx.compose.runtime.mutableIntStateOf(0)
         private set
+
+    /** This song's lyrics if they're in memory already (so a screen can show them in its very first frame). */
+    fun cached(key: String): List<LyricLine>? = memory[key]
 
     suspend fun load(t: Track): List<LyricLine> = withContext(Dispatchers.IO) {
         memory[t.key]?.let { return@withContext it }

@@ -113,8 +113,16 @@ object PlayerUi {
         syncState(c)
     }
 
+    /** The songs a skip shows next: the next two, and the one before. */
+    fun around(): List<Track> {
+        val c = controller ?: return emptyList()
+        val i = c.currentMediaItemIndex
+        return listOf(i + 1, i + 2, i - 1).filter { it in 0 until c.mediaItemCount }.mapNotNull { Library.get(c.getMediaItemAt(it).mediaId) }
+    }
+
     private fun syncState(c: MediaController) {
         currentKey = c.currentMediaItem?.mediaId
+        Upcoming.changed(currentKey, c.currentMediaItemIndex, c.mediaItemCount)
         isPlaying = c.isPlaying
         buffering = c.playbackState == Player.STATE_BUFFERING
         repeat = c.repeatMode

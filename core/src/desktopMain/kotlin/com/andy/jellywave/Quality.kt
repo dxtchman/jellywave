@@ -14,6 +14,9 @@ object Quality {
     private val memory = ConcurrentHashMap<String, String>()
 
     /** "FLAC • 1,008 kbps" style, or "" when unknown. */
+    /** The label if it's known already. */
+    fun cached(key: String): String? = memory[key]
+
     suspend fun of(t: Track): String = memory[t.key] ?: withContext(Dispatchers.IO) {
         val q = runCatching { fetch(t) }.getOrNull().orEmpty()
         if (q.isNotEmpty()) memory[t.key] = q

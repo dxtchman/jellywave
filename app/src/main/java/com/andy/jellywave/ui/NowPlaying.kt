@@ -189,7 +189,7 @@ private val artColorJobs = HashMap<String, kotlinx.coroutines.Deferred<Pair<Int,
 private val artColorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
 
 /** A cover's two colors: remembered, and worked out only once even when several parts of the screen ask together. */
-private suspend fun artColorsOf(ctx: android.content.Context, art: String): Pair<Int, Int>? {
+internal suspend fun artColorsOf(ctx: android.content.Context, art: String): Pair<Int, Int>? {
     synchronized(artColorCache) { artColorCache[art] }?.let { return it }
     val job = synchronized(artColorJobs) {
         artColorJobs.getOrPut(art) {
@@ -341,7 +341,10 @@ fun MiniPlayer(onOpen: () -> Unit) {
 fun NowPlayingScreen(onClose: () -> Unit) {
     val nav = LocalNav.current
     val t = PlayerUi.current
-    val tint = rememberArtColor(t?.art ?: t?.let { com.andy.jellywave.ArtLookup.urlFor(it) })
+    val artColors = rememberArtColors(t?.art ?: t?.let { com.andy.jellywave.ArtLookup.urlFor(it) })
+    val tint = artColors.first
+    // The song's own color (from its cover) for the waveform, the time while dragging and the lyrics.
+    val songColors = waveColors(artColors)
     // The page's own colour (from the cover) for the cover border and the play button, lifted on dark covers.
     val vizColor = remember(tint) {
         val c = tint.copy(alpha = 1f)
@@ -350,9 +353,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showLyrics by remember { mutableStateOf(Settings.lyricsOpen) }
     // One reading of the music for the waveform, the cover's border and the play button.
     LiveVizDriver((Settings.visualizer || Settings.vizPulse) && !com.andy.jellywave.Engine.casting)
-    var lyricLines by remember(t?.key) { mutableStateOf<List<LyricLine>?>(null) }
+    // Whatever's in memory already (the songs around this one are got ready in advance: Upcoming) shows at once.
+    var lyricLines by remember(t?.key) { mutableStateOf(t?.let { Lyrics.cached(it.key) }) }
     LaunchedEffect(t?.key, Lyrics.updated) { if (t != null) lyricLines = Lyrics.load(t) }
-    var wave by remember(t?.key) { mutableStateOf<FloatArray?>(null) }
+    var wave by remember(t?.key) { mutableStateOf(t?.takeIf { Settings.waveform }?.let { Waveforms.cached(it.key) }) }
     LaunchedEffect(t?.key, Settings.waveform) { wave = if (t != null && Settings.waveform) Waveforms.load(t) else null }
     var sheet by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -410,7 +414,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", modifier = Modifier.size(30.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     // The tag, with the song's format and bitrate added ("JELLYFIN • STREAMING • FLAC • 1,008 KBPS").
-                    val quality by androidx.compose.runtime.produceState("", t.key) { value = com.andy.jellywave.Quality.of(t) }
+                    val quality by androidx.compose.runtime.produceState(com.andy.jellywave.Quality.cached(t.key) ?: "", t.key) { value = com.andy.jellywave.Quality.of(t) }
                     val tag = when {
                         com.andy.jellywave.Dj.active -> "DJ" + com.andy.jellywave.Dj.setLabel.takeIf { it.isNotBlank() }?.let { " • " + it.uppercase() }.orEmpty()
                         t.source == Source.JELLYFIN -> (if (com.andy.jellywave.Server.owns(t)) com.andy.jellywave.Server.label.uppercase() else "SERVER") + if (com.andy.jellywave.Downloads.has(t.id)) " • DOWNLOADED" else " • STREAMING"
@@ -434,7 +438,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
                 AnimatedContent(showLyrics, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
                     if (lyrics) {
-                        LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize())
+                        LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize(), songColors.first)
                     } else {
                         var drag by remember { mutableFloatStateOf(0f) }
                         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -532,7 +536,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             if (!showLyrics) {
                 // Just tall enough for two lines of the lyric being sung (the next line shows when that's one line).
                 Box(Modifier.fillMaxWidth().height(10.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 44.sp.toDp() })) {
-                    if (ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) LyricPreview(ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
+                    if (ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) LyricPreview(ll, scrubMs, songColors.first) { showLyrics = true; Settings.lyricsOpen = true }
                 }
             }
             // During an Automix blend the waveform morphs from the old song's shape into the new one's.
@@ -550,7 +554,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     delay(33)
                 }
             }
-            SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }) { scrubMs = it }
+            SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }, songColors) { scrubMs = it }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = PlayerUi::toggleShuffle) {
@@ -686,7 +690,7 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 @Composable
-private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? = null, morph: Float = 1f, blendLabel: String? = null, onScrub: (Long?) -> Unit = {}) {
+private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? = null, morph: Float = 1f, blendLabel: String? = null, songColors: Pair<Color, Color>? = null, onScrub: (Long?) -> Unit = {}) {
     var dragging by remember { mutableStateOf(false) }
     var value by remember { mutableFloatStateOf(0f) }
     // After a seek, keep showing where you let go until the player has actually moved there.
@@ -714,7 +718,7 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
     val played = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
     // The song's own colors (from its cover, like the background and the visualizer), sweeping along the waveform.
     val song = PlayerUi.current
-    val colors = waveColors(rememberArtColors(song?.let { it.art ?: com.andy.jellywave.ArtLookup.urlFor(it) }))
+    val colors = songColors ?: waveColors(rememberArtColors(song?.let { it.art ?: com.andy.jellywave.ArtLookup.urlFor(it) }))
     val onChange: (Float) -> Unit = { dragging = true; value = it }
     val onDone: () -> Unit = {
         val ms = (value * dur).toLong()
@@ -1063,7 +1067,7 @@ internal fun rememberPlayhead(): State<Long> {
 
 /** The lyric line being sung, under the song title. */
 @Composable
-private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> Unit) {
+private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Color = JW.accent, onOpen: () -> Unit) {
     val head = rememberPlayhead()
     val scrub by rememberUpdatedState(scrubMs)
     // Which line is being sung, worked out from the playhead (30 times a second) without redrawing this until the
@@ -1075,7 +1079,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
     Column(Modifier.fillMaxWidth().padding(top = 6.dp).clickable(onClick = onOpen)) {
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
-            color = if (scrubMs != null) JW.accent else JW.text.copy(alpha = 0.9f),
+            color = if (scrubMs != null) highlight else JW.text.copy(alpha = 0.9f),
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 22.sp,
@@ -1092,7 +1096,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier) {
+internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier, highlight: Color = JW.accent) {
     val l = lines
     // Sing mode ends when you leave the lyrics, so the vocals don't stay quiet without you knowing why.
     DisposableEffect(Unit) { onDispose { Karaoke.set(false) } }
@@ -1112,16 +1116,16 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
             val synced = l.first().timeMs >= 0
             if (t.key in com.andy.jellywave.Lyrics.aiKeys) {
                 // Nobody had these lyrics (or had the wrong ones): the PC wrote them by listening. Say so.
-                Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(JW.accent.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(highlight.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = JW.accent, modifier = Modifier.size(14.dp))
+                    Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = highlight, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("AI transcribed", color = JW.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("AI transcribed", color = highlight, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (!synced && t.key in com.andy.jellywave.AiKaraoke.timing) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = JW.accent)
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = highlight)
                     Spacer(Modifier.width(8.dp))
                     Text("Timing these lyrics on your PC…", color = JW.dim, fontSize = 12.sp)
                 }
@@ -1182,7 +1186,7 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                     val isPicked = i in picked
                     val rowMod = Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isPicked) JW.accent.copy(alpha = 0.28f) else Color.Transparent)
+                        .background(if (isPicked) highlight.copy(alpha = 0.28f) else Color.Transparent)
                         .combinedClickable(
                             onClick = {
                                 if (picking) { if (isPicked) picked.remove(i) else if (picked.size < 8 && line.text.isNotBlank()) picked.add(i) }
@@ -1202,7 +1206,7 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                             fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium,
                             color = when {
                                 !synced || isPicked -> JW.text
-                                active -> if (scrubbing) JW.accent else JW.text
+                                active -> if (scrubbing) highlight else JW.text
                                 i < current -> JW.text.copy(alpha = 0.35f)
                                 else -> JW.text.copy(alpha = if (sing) 0.42f else 0.5f)
                             },
@@ -1221,7 +1225,7 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                         .padding(horizontal = 16.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (above) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = JW.accent, modifier = Modifier.size(20.dp))
+                    Icon(if (above) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = highlight, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Back to the song", color = JW.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
