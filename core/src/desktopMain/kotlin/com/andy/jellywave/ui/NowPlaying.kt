@@ -778,6 +778,11 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 
 @Composable
 internal fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? = null, morph: Float = 1f, blendLabel: String? = null, height: androidx.compose.ui.unit.Dp = 56.dp, times: Boolean = true, live: Boolean = Settings.visualizer, songColors: Pair<Color, Color>? = null, onScrub: (Long?) -> Unit = {}) {
+    // A radio station is live: no seeking, just what's on.
+    if (com.andy.jellywave.RadioBrowser.isRadio(PlayerUi.current)) {
+        LiveBar(songColors?.first ?: JW.accent)
+        return
+    }
     var dragging by remember { mutableStateOf(false) }
     var value by remember { mutableFloatStateOf(0f) }
     // After a seek, keep showing where you let go until the player has actually moved there.

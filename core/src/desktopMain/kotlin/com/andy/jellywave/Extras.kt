@@ -309,7 +309,7 @@ object PlayLog {
 
 /** Remembers where you stopped in long things (audiobooks, podcasts, mixes over 20 minutes). */
 object Resume {
-    fun isLongForm(t: Track): Boolean = t.source == Source.PODCAST || t.durationMs > 20 * 60_000L || Library.isAudiobook(t)
+    fun isLongForm(t: Track): Boolean = (t.source == Source.PODCAST && !RadioBrowser.isRadio(t)) || t.durationMs > 20 * 60_000L || Library.isAudiobook(t)
 
     fun save(key: String, posMs: Long, durMs: Long) {
         val e = Settings.prefs.edit()

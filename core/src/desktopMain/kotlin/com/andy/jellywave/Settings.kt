@@ -81,7 +81,9 @@ object Settings {
     /** Songs you play stay on this device (in [streamCacheMb]) and play without internet, like downloads. */
     var keepPlayed by Pref("keep_played", true)
     /** For you's sections in order, "-" before the hidden ones (see ui.ForYouLayout); empty for the usual. */
-    var forYouLayout by Pref("for_you_layout", "")
+    var forYouLayout by Pref("for_you_layout2", "")
+    /** Mix cards in the order they were dragged into on For you (mix ids), the rest after them. */
+    var mixOrder by Pref("mix_order", "")
 
     // Library
     /** 0 all, 1 phone, 2 Jellyfin, 3 downloaded */

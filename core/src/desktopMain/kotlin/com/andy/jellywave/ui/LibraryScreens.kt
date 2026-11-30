@@ -136,7 +136,7 @@ import com.andy.jellywave.Track
 import com.andy.jellywave.formatTime
 import kotlinx.coroutines.launch
 
-private val tabs = listOf("For you", "Songs", "Albums", "Artists", "Playlists", "Shows", "Folders", "Genres")
+private val tabs = listOf("For you", "Songs", "Albums", "Artists", "Playlists", "Shows", "Folders", "Genres", "Radio")
 
 private val trackOrder = compareBy<Track>({ it.discNo }, { it.trackNo }, { it.title.lowercase() })
 
@@ -225,7 +225,7 @@ fun HomeScreen() {
         // Swipe left and right between the tabs, like Finamp.
         HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1, key = { tabs[it] }) { page ->
             Box(Modifier.fillMaxSize()) {
-            if (tracks.isEmpty() && page != 4 && page != 5) {
+            if (tracks.isEmpty() && page != 4 && page != 5 && page != 8) {
                 LibraryEmpty()
             } else {
                 when (page) {
@@ -235,6 +235,7 @@ fun HomeScreen() {
                     3 -> ArtistsTab(tracks)
                     4 -> PlaylistsTab()
                     5 -> ShowsTab()
+                    8 -> RadioTab()
                     6 -> FoldersTab(tracks)
                     else -> GenresTab(tracks)
                 }

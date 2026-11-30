@@ -21,6 +21,8 @@ object PlayerUi {
     var controller by mutableStateOf<MediaController?>(null)
         private set
     var currentKey by mutableStateOf<String?>(null)
+    /** What a radio station says it's playing right now (from the stream), or null. */
+    var streamTitle by mutableStateOf<String?>(null)
         private set
     var isPlaying by mutableStateOf(false)
         private set
@@ -123,6 +125,8 @@ object PlayerUi {
     private fun syncState(c: MediaController) {
         currentKey = c.currentMediaItem?.mediaId
         Upcoming.changed(currentKey, c.currentMediaItemIndex, c.mediaItemCount)
+        val cur = Library.get(currentKey)
+        streamTitle = if (!RadioBrowser.isRadio(cur)) null else c.mediaMetadata.title?.toString()?.trim()?.takeIf { it.isNotBlank() && it != cur?.title }
         isPlaying = c.isPlaying
         buffering = c.playbackState == Player.STATE_BUFFERING
         repeat = c.repeatMode

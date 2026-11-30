@@ -60,6 +60,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -108,18 +111,34 @@ fun ForYouTab() {
     val shown = layout.filter { it.second }.map { it.first }
     var customizing by remember { mutableStateOf(false) }
     val rows = rememberForYouRows(shown)
+    // Long-press a card and drag it somewhere else in its section: where you put the cards is kept.
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val drag = remember { CardDrag() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val cards = CardHandle(drag, grid) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+    val arrange = { customizing = true }
+    val personalOrdered = drag.ordered("made", personal)
+    // Your stations (hearted, then played); popular ones until you have some.
+    val radioMine = remember(com.andy.jellywave.RadioMine.version) { (com.andy.jellywave.RadioMine.favorites() + com.andy.jellywave.RadioMine.recent()).distinctBy { it.id }.take(20) }
+    val radioPopular by produceState(emptyList<com.andy.jellywave.RadioBrowser.Station>(), "radio" in shown, radioMine.isEmpty()) {
+        if ("radio" in shown && radioMine.isEmpty()) value = runCatching { com.andy.jellywave.RadioBrowser.popular().take(20) }.getOrDefault(emptyList())
+    }
+    val radio = radioMine.ifEmpty { radioPopular }
+    val moodsOrdered = drag.ordered("moods", moods)
+    val decadesOrdered = drag.ordered("decades", decades)
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(160.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.fillMaxSize(),
+        state = grid,
     ) {
         for (id in shown) when (id) {
             // One box for the DJ and for playlists from a sentence.
             "dj" -> item(span = { GridItemSpan(maxLineSpan) }) { DjCard { nav.push(Route.PromptR(it)) } }
-            "made" -> section("Made for you", personal) { nav.push(Route.MixR(it.id)) }
+            "made" -> section("Made for you", personalOrdered, cards, arrange) { nav.push(Route.MixR(it.id)) }
             "moods" -> {
-                section("Moods", moods) { nav.push(Route.MixR(it.id)) }
+                section("Moods", moodsOrdered, cards, arrange) { nav.push(Route.MixR(it.id)) }
                 if (moods.isEmpty() && mixes.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
@@ -129,17 +148,20 @@ fun ForYouTab() {
                     }
                 }
             }
-            "decades" -> section("Decades", decades) { nav.push(Route.MixR(it.id)) }
-            "recent" -> rowSection("Recently played", rows.recent) { list ->
+            "decades" -> section("Decades", decadesOrdered, cards, arrange) { nav.push(Route.MixR(it.id)) }
+            "recent" -> rowSection("Recently played", rows.recent, arrange) { list ->
                 itemsIndexed(list, key = { _, t -> "r" + t.key }) { i, t -> Box(Modifier.width(132.dp)) { SongCard(t, true) { PlayerUi.play(list, i) } } }
             }
-            "added" -> rowSection("Recently added", rows.added) { list ->
+            "added" -> rowSection("Recently added", rows.added, arrange) { list ->
                 items(list, key = { "a" + it.key }) { a -> Box(Modifier.width(140.dp)) { AlbumCard(a) { nav.push(Route.AlbumR(a.key)) } } }
             }
-            "playlists" -> rowSection("Your playlists", rows.playlists) { list ->
+            "playlists" -> rowSection("Your playlists", rows.playlists, arrange) { list ->
                 items(list, key = { "p" + it.id }) { p -> PlaylistTile(p) { nav.push(p.route) } }
             }
-            "artists" -> rowSection("Your top artists", rows.artists) { list ->
+            "radio" -> rowSection("Radio", radio, arrange) { list ->
+                items(list, key = { "s" + it.id }) { st -> StationTile(st) }
+            }
+            "artists" -> rowSection("Your top artists", rows.artists, arrange) { list ->
                 items(list, key = { "t" + it.first }) { (name, plays) ->
                     val cover = rows.artistCovers[name]
                     Box(Modifier.width(120.dp)) { ArtistCard(name, null, cover, "$plays plays", true) { nav.push(Route.ArtistR(name)) } }
@@ -174,8 +196,10 @@ object ForYouLayout {
         Section("added", "Recently added", "Albums new to your library"),
         Section("playlists", "Your playlists", "Yours and your server's"),
         Section("artists", "Your top artists", "Who you play most"),
+        Section("radio", "Radio", "Your stations, or popular ones"),
     )
-    private val usual = listOf("dj", "made", "recent", "moods", "decades")
+    // Every section is shown until you switch some off.
+    private val usual get() = all.map { it.id }
 
     /** Every section in order, and whether it's shown. */
     fun read(): List<Pair<String, Boolean>> {
@@ -235,11 +259,11 @@ private fun rememberForYouRows(shown: List<String>): ForYouRows {
 }
 
 /** A titled row that scrolls sideways (nothing when it has nothing to show). */
-private fun <T> LazyGridScope.rowSection(title: String, list: List<T>, content: androidx.compose.foundation.lazy.LazyListScope.(List<T>) -> Unit) {
+private fun <T> LazyGridScope.rowSection(title: String, list: List<T>, onArrange: () -> Unit, content: androidx.compose.foundation.lazy.LazyListScope.(List<T>) -> Unit) {
     if (list.isEmpty()) return
     item(span = { GridItemSpan(maxLineSpan) }) {
         Column {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 4.dp))
+            SectionTitle(title, onArrange)
             androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 0.dp)) { content(list) }
         }
     }
@@ -275,7 +299,7 @@ private fun CustomizeForYou(onDone: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Customize For you", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("Hold ≡ and drag to move a section; switch the ones you want.", color = JW.dim, fontSize = 13.sp)
+                        Text("Hold ≡ and drag to move a section; switch the ones you want. On the page, long-press a card to move it.", color = JW.dim, fontSize = 13.sp)
                     }
                     androidx.compose.material3.TextButton(onClick = { ForYouLayout.reset(); list.clear(); list.addAll(ForYouLayout.read()) }) { Text("Reset") }
                 }
@@ -309,12 +333,97 @@ private fun CustomizeForYou(onDone: () -> Unit) {
     }
 }
 
-private fun LazyGridScope.section(title: String, list: List<Mix>, onOpen: (Mix) -> Unit) {
+private fun LazyGridScope.section(title: String, list: List<Mix>, cards: CardHandle, onArrange: () -> Unit, onOpen: (Mix) -> Unit) {
     if (list.isEmpty()) return
-    item(span = { GridItemSpan(maxLineSpan) }) {
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 4.dp))
+    item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(title, onArrange) }
+    items(list, key = { it.id }) { m ->
+        val moving = cards.drag.dragging == m.id
+        MixCard(
+            m,
+            Modifier
+                .zIndex(if (moving) 1f else 0f)
+                .then(if (moving) Modifier.graphicsLayer {
+                    translationX = cards.drag.offset.x; translationY = cards.drag.offset.y
+                    scaleX = 1.06f; scaleY = 1.06f; shadowElevation = 18f
+                } else Modifier.animateItem())
+                .pointerInput(m.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { cards.onPick(); cards.drag.start(m.id) },
+                        onDrag = { c, d -> c.consume(); cards.drag.move(cards.grid, d) },
+                        onDragEnd = { cards.drag.end() },
+                        onDragCancel = { cards.drag.end() },
+                    )
+                },
+        ) { onOpen(m) }
     }
-    items(list, key = { it.id }) { m -> MixCard(m) { onOpen(m) } }
+}
+
+/** A section's title; long-press it to arrange the sections. */
+@Composable
+private fun SectionTitle(title: String, onArrange: () -> Unit) {
+    Text(
+        title, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+        modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 4.dp)
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { onArrange() }) },
+    )
+}
+
+/** What a card needs to be dragged: the drag, the grid it's in, and a buzz when it's picked up. */
+class CardHandle(val drag: CardDrag, val grid: androidx.compose.foundation.lazy.grid.LazyGridState, val onPick: () -> Unit)
+
+/**
+ * Dragging For you's cards: long-press one, move it over another of its section and they swap places; let go and
+ * the order is kept ([Settings.mixOrder]). New cards (a new mix) come after the ones you placed.
+ */
+class CardDrag {
+    var dragging by mutableStateOf<String?>(null)
+        private set
+    var offset by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+        private set
+    private val lists = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<Mix>>()
+
+    /** [mixes] in the order they were put in. */
+    @Composable
+    fun ordered(section: String, mixes: List<Mix>): List<Mix> {
+        val saved = Settings.mixOrder
+        val list = remember(section, mixes, saved) {
+            val rank = saved.split(',').withIndex().associate { (i, id) -> id to i }
+            androidx.compose.runtime.mutableStateListOf<Mix>().apply { addAll(mixes.sortedBy { rank[it.id] ?: (100_000 + mixes.indexOf(it)) }) }
+        }
+        lists[section] = list
+        return list
+    }
+
+    fun start(id: String) { dragging = id; offset = androidx.compose.ui.geometry.Offset.Zero }
+
+    fun move(grid: androidx.compose.foundation.lazy.grid.LazyGridState, delta: androidx.compose.ui.geometry.Offset) {
+        val id = dragging ?: return
+        offset += delta
+        val list = lists.values.firstOrNull { l -> l.any { it.id == id } } ?: return
+        val items = grid.layoutInfo.visibleItemsInfo
+        val cur = items.firstOrNull { it.key == id } ?: return
+        val cx = cur.offset.x + offset.x + cur.size.width / 2f
+        val cy = cur.offset.y + offset.y + cur.size.height / 2f
+        val target = items.firstOrNull { info ->
+            info.key != id && list.any { it.id == info.key } &&
+                cx > info.offset.x && cx < info.offset.x + info.size.width && cy > info.offset.y && cy < info.offset.y + info.size.height
+        } ?: return
+        val from = list.indexOfFirst { it.id == id }
+        val to = list.indexOfFirst { it.id == target.key }
+        if (from < 0 || to < 0) return
+        list.add(to, list.removeAt(from))
+        // The card moved to the other's place: keep it under the finger.
+        offset += androidx.compose.ui.geometry.Offset((cur.offset.x - target.offset.x).toFloat(), (cur.offset.y - target.offset.y).toFloat())
+    }
+
+    fun end() {
+        if (dragging == null) return
+        val placed = lists.values.flatMap { l -> l.map { it.id } }
+        val rest = Settings.mixOrder.split(',').filter { it.isNotBlank() && it !in placed }
+        Settings.mixOrder = (placed + rest).joinToString(",")
+        dragging = null
+        offset = androidx.compose.ui.geometry.Offset.Zero
+    }
 }
 
 private fun dayPart() = com.andy.jellywave.mix.Daylist.Part.of(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
@@ -477,8 +586,8 @@ private fun DjWorking(label: String) {
 }
 
 @Composable
-private fun MixCard(m: Mix, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick).padding(8.dp)) {
+private fun MixCard(m: Mix, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick).padding(8.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))) {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(m.c1), Color(m.c2)))))
             Art(

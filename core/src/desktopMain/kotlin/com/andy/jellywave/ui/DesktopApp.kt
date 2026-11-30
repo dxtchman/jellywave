@@ -446,6 +446,7 @@ private val sideLibrary = listOf(
     SideItem("Artists", Icons.Rounded.Person, Route.Home, 3),
     SideItem("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay, Route.Home, 4),
     SideItem("Genres", Icons.Rounded.GridView, Route.Home, 7),
+    SideItem("Radio", Icons.Rounded.Radio, Route.Home, 8),
 )
 private val sideMore = listOf(
     SideItem("Stats", Icons.Rounded.BarChart, Route.StatsR),
