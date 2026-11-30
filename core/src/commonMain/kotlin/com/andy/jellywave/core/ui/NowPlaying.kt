@@ -33,11 +33,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,9 +61,10 @@ import com.andy.jellywave.core.formatTime
 fun PlayerBar(app: AppState, nav: Nav, wide: Boolean) {
     val p = app.player
     val t = p.current ?: return
+    val colors = rememberSongColors(app, t)
     Column(Modifier.fillMaxWidth().background(JW.surface)) {
         // Only this reads the playhead, so the rest of the bar doesn't redraw while a song plays.
-        Progress(app)
+        Progress(app, colors)
         Row(Modifier.fillMaxWidth().clickable { nav.nowPlaying = true }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             SongCover(app, t, 48.dp, corner = 6.dp, px = 300)
             Spacer(Modifier.width(12.dp))
@@ -80,7 +78,7 @@ fun PlayerBar(app: AppState, nav: Nav, wide: Boolean) {
                 IconButton(onClick = { p.toggleShuffle() }) { Icon(JwIcons.Shuffle, "Shuffle", tint = if (p.shuffle) JW.accent else JW.dim) }
                 IconButton(onClick = { p.previous() }) { Icon(JwIcons.SkipPrevious, "Previous") }
             }
-            FilledIconButton(onClick = { p.toggle() }) { Icon(if (p.playing) JwIcons.Pause else Icons.Rounded.PlayArrow, if (p.playing) "Pause" else "Play") }
+            SongPlayButton(p.playing, colors, 40.dp, 24.dp) { p.toggle() }
             IconButton(onClick = { p.next() }) { Icon(JwIcons.SkipNext, "Next") }
             if (wide) {
                 IconButton(onClick = { p.cycleRepeat() }) { RepeatIcon(p.repeat) }
@@ -92,10 +90,10 @@ fun PlayerBar(app: AppState, nav: Nav, wide: Boolean) {
 }
 
 @Composable
-private fun Progress(app: AppState) {
+private fun Progress(app: AppState, colors: List<androidx.compose.ui.graphics.Color>) {
     val p = app.player
     val f = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f
-    LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth().height(2.dp), color = JW.accent, trackColor = JW.surface2)
+    SongProgressLine(f, colors)
 }
 
 @Composable
@@ -110,7 +108,11 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
     val t = p.current
     if (t == null) { LaunchedEffect(Unit) { nav.nowPlaying = false }; return }
     var panel by rememberSaveable { mutableStateOf(if (wide) "lyrics" else "none") }
-    Column(Modifier.fillMaxSize()) {
+    // The song's colors from its cover, for the seek bar, the play button, the lyrics and a glow behind it all.
+    val colors = rememberSongColors(app, t)
+    val glow = androidx.compose.ui.graphics.Brush.verticalGradient(
+        0f to colors[0].copy(alpha = 0.26f), 0.45f to colors[1].copy(alpha = 0.07f), 1f to androidx.compose.ui.graphics.Color.Transparent)
+    Column(Modifier.fillMaxSize().background(glow)) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { nav.nowPlaying = false }) { Icon(Icons.Rounded.KeyboardArrowDown, "Close") }
             Spacer(Modifier.weight(1f))
@@ -125,24 +127,24 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
         if (wide) {
             Row(Modifier.weight(1f).padding(horizontal = 24.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlayerMain(app, nav, Modifier.widthIn(max = 460.dp))
+                    PlayerMain(app, nav, colors, Modifier.widthIn(max = 460.dp))
                 }
                 if (panel != "none") {
                     Spacer(Modifier.width(24.dp))
-                    Box(Modifier.weight(1f).fillMaxHeight()) { Panel(app, nav, panel) }
+                    Box(Modifier.weight(1f).fillMaxHeight()) { Panel(app, nav, panel, colors) }
                 }
             }
         } else if (panel == "none") {
-            Column(Modifier.weight(1f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) { PlayerMain(app, nav, Modifier) }
+            Column(Modifier.weight(1f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) { PlayerMain(app, nav, colors, Modifier) }
         } else {
-            Box(Modifier.weight(1f)) { Panel(app, nav, panel) }
-            MiniControls(app)
+            Box(Modifier.weight(1f)) { Panel(app, nav, panel, colors) }
+            MiniControls(app, colors)
         }
     }
 }
 
 @Composable
-private fun PlayerMain(app: AppState, nav: Nav, modifier: Modifier) {
+private fun PlayerMain(app: AppState, nav: Nav, colors: List<androidx.compose.ui.graphics.Color>, modifier: Modifier) {
     val p = app.player
     val t = p.current ?: return
     Column(modifier) {
@@ -154,7 +156,7 @@ private fun PlayerMain(app: AppState, nav: Nav, modifier: Modifier) {
             androidx.compose.animation.Crossfade(t, Modifier.weight(1f), androidx.compose.animation.core.tween(350), label = "title") { t ->
             Column {
                 Text(t.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, color = JW.accent, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(t.artist, color = colors[0], fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { nav.go(Screen.ArtistDetail(t.artistOrAlbumArtist)) })
                 Text(t.album, color = JW.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { nav.go(Screen.AlbumDetail(t.albumKey)) })
@@ -166,13 +168,11 @@ private fun PlayerMain(app: AppState, nav: Nav, modifier: Modifier) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        SeekBar(app)
+        SeekBar(app, colors)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { p.toggleShuffle() }) { Icon(JwIcons.Shuffle, "Shuffle", tint = if (p.shuffle) JW.accent else JW.dim) }
             IconButton(onClick = { p.previous() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipPrevious, "Previous", Modifier.size(36.dp)) }
-            FilledIconButton(onClick = { p.toggle() }, Modifier.size(72.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = JW.accent)) {
-                Icon(if (p.playing) JwIcons.Pause else Icons.Rounded.PlayArrow, if (p.playing) "Pause" else "Play", Modifier.size(40.dp))
-            }
+            SongPlayButton(p.playing, colors, 72.dp, 40.dp) { p.toggle() }
             IconButton(onClick = { p.next() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipNext, "Next", Modifier.size(36.dp)) }
             IconButton(onClick = { p.cycleRepeat() }) { RepeatIcon(p.repeat) }
         }
@@ -180,14 +180,14 @@ private fun PlayerMain(app: AppState, nav: Nav, modifier: Modifier) {
 }
 
 @Composable
-private fun SeekBar(app: AppState) {
+private fun SeekBar(app: AppState, colors: List<androidx.compose.ui.graphics.Color>) {
     val p = app.player
     // A radio station is live: no seeking.
     if (com.andy.jellywave.core.RadioBrowser.isRadio(p.current)) { LiveRow(); return }
     var dragging by remember { mutableStateOf<Float?>(null) }
     val dur = p.durationMs.coerceAtLeast(1)
     val f = dragging ?: (p.positionMs.toFloat() / dur).coerceIn(0f, 1f)
-    Slider(f, { dragging = it }, onValueChangeFinished = { dragging?.let { p.seek((it * dur).toLong()) }; dragging = null })
+    SongSeekBar(f, colors, { dragging = it }, { dragging?.let { p.seek((it * dur).toLong()) }; dragging = null })
     Row(Modifier.fillMaxWidth()) {
         Text(formatTime((f * dur).toLong()), color = JW.dim, fontSize = 12.sp)
         Spacer(Modifier.weight(1f))
@@ -196,26 +196,26 @@ private fun SeekBar(app: AppState) {
 }
 
 @Composable
-private fun MiniControls(app: AppState) {
+private fun MiniControls(app: AppState, colors: List<androidx.compose.ui.graphics.Color>) {
     val p = app.player
     Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
-        SeekBar(app)
+        SeekBar(app, colors)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = { p.previous() }) { Icon(JwIcons.SkipPrevious, "Previous") }
-            FilledIconButton(onClick = { p.toggle() }) { Icon(if (p.playing) JwIcons.Pause else Icons.Rounded.PlayArrow, "Play/pause") }
+            SongPlayButton(p.playing, colors, 48.dp, 28.dp) { p.toggle() }
             IconButton(onClick = { p.next() }) { Icon(JwIcons.SkipNext, "Next") }
         }
     }
 }
 
 @Composable
-private fun Panel(app: AppState, nav: Nav, panel: String) {
-    if (panel == "queue") QueuePanel(app, nav) else LyricsPanel(app)
+private fun Panel(app: AppState, nav: Nav, panel: String, colors: List<androidx.compose.ui.graphics.Color>) {
+    if (panel == "queue") QueuePanel(app, nav) else LyricsPanel(app, colors)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LyricsPanel(app: AppState) {
+private fun LyricsPanel(app: AppState, colors: List<androidx.compose.ui.graphics.Color>) {
     val p = app.player
     val lines = p.lyrics
     // Picking lines to share: long-press a line (click and hold on a computer), tap more, then share a card.
@@ -238,7 +238,8 @@ private fun LyricsPanel(app: AppState) {
                     Text(
                         l.text.ifBlank { "♪" },
                         fontSize = if (synced) 24.sp else 20.sp, fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Start,
-                        color = JW.text.copy(alpha = a),
+                        // The line being sung is in the song's color, like on the phone and the PC.
+                        color = if (synced && i == cur) colors[0] else JW.text.copy(alpha = a),
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                             .background(if (i in picked) JW.accent.copy(alpha = 0.28f) else androidx.compose.ui.graphics.Color.Transparent)
                             .combinedClickable(
