@@ -137,6 +137,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -621,7 +622,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             } else {
                 // The lyric being sung, the whole width, just under the cover.
-                Box(Modifier.fillMaxWidth().height(10.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 52.sp.toDp() })) {
+                Box(Modifier.fillMaxWidth().height(10.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 58.sp.toDp() })) {
                     androidx.compose.animation.Crossfade(ll, Modifier.fillMaxSize(), tween(SONG_FADE_MS), label = "lyric") { lines ->
                         if (lines != null && lines.isNotEmpty() && lines.first().timeMs >= 0) LyricPreview(lines, scrubMs, songColors.first) { showLyrics = true; Settings.lyricsOpen = true }
                     }
@@ -634,11 +635,15 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
             // Thumbs down and block on the left, share, add and the heart on the right (out toward the edges), and the
-            // album and artist between them.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.offset(x = (-8).dp)) {
+            // album and artist centered under the title between them (scrolling, like the title, when they're long).
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val edge = 10.dp
+                val button = 42.dp
+                // The same room both sides (the wider group's), so the names stay centered under the title.
+                val middle = (maxWidth - (button * 3 - edge) * 2).coerceAtLeast(60.dp)
+                Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
                     val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
-                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked) {
+                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
                         if (disliked) {
                             com.andy.jellywave.YourTaste.allow(t)
                             Library.toast("It can come up again")
@@ -648,9 +653,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             com.andy.jellywave.PlayerUi.next()
                         }
                     }
-                    SideButton(Icons.Rounded.Block, "Block this song", false) { UiState.blocking = t }
+                    SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
                 }
-                androidx.compose.animation.Crossfade(t, Modifier.weight(1f), tween(SONG_FADE_MS), label = "album") { s ->
+                androidx.compose.animation.Crossfade(t, Modifier.align(Alignment.Center).width(middle), tween(SONG_FADE_MS), label = "album") { s ->
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             s.album.ifBlank { " " },
@@ -658,9 +663,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             lineHeight = 18.sp,
                             color = JW.text.copy(alpha = 0.8f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
+                            modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
                         )
                         Text(
                             s.artist,
@@ -668,19 +672,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             lineHeight = 18.sp,
                             color = JW.dim,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
+                            modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
                         )
                     }
                 }
-                Row(Modifier.offset(x = 8.dp)) {
+                Row(Modifier.align(Alignment.CenterEnd).offset(x = edge)) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     val shareScope = androidx.compose.runtime.rememberCoroutineScope()
-                    SideButton(Icons.Rounded.Share, "Share", false) { shareScope.launch { shareSong(ctx, t) } }
-                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false) { UiState.addToPlaylist = listOf(t) }
+                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { shareScope.launch { shareSong(ctx, t) } }
+                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, box = button) { UiState.addToPlaylist = listOf(t) }
                     val fav = Library.isFavorite(t)
-                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp) { Library.toggleFavorite(t) }
+                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
                 }
             }
             // During an Automix blend the waveform morphs from the old song's shape into the new one's.
@@ -699,10 +702,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
             SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }, songPalette) { scrubMs = it }
-            // The time sits about as far above the play button as the buttons below it are under it.
-            Spacer(Modifier.height(8.dp))
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            // The play button's box is bigger than the button (room for its waves), so the row reaches up into that empty
+            // margin: the title, buttons and waveform sit right over the play button, and the cover gets the space.
+            Row(
+                Modifier.fillMaxWidth().layout { m, c ->
+                    val p = m.measure(c)
+                    val up = 12.dp.roundToPx()
+                    layout(p.width, p.height - up) { p.place(0, -up) }
+                },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconButton(onClick = PlayerUi::toggleShuffle) {
                     Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (PlayerUi.shuffle) JW.accent else JW.dim)
                 }
@@ -1291,9 +1302,9 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Colo
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
             color = if (scrubMs != null) highlight else JW.text.copy(alpha = 0.92f),
-            fontSize = 20.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.SemiBold,
-            lineHeight = 26.sp,
+            lineHeight = 28.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -1301,7 +1312,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Colo
         )
         val next = lines.drop(idx + 1).firstOrNull { it.text.isNotBlank() }?.text
         if (next != null && !wrapped) {
-            Text(next, color = JW.dim, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+            Text(next, color = JW.dim, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -1693,8 +1704,11 @@ private fun SpeedSheet() {
 
 /** One of the round buttons beside the title (Sing, block, thumbs down, share, add, heart). */
 @Composable
-private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, size: androidx.compose.ui.unit.Dp = 26.dp, onClick: () -> Unit) {
-    Box(Modifier.size(46.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+private fun SideButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, size: androidx.compose.ui.unit.Dp = 26.dp,
+    box: androidx.compose.ui.unit.Dp = 46.dp, onClick: () -> Unit,
+) {
+    Box(Modifier.size(box).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = if (active) JW.accent else JW.text, modifier = Modifier.size(size))
     }
 }
