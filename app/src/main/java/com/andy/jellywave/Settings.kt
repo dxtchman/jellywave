@@ -218,4 +218,11 @@ object Settings {
     /** Now playing theme (see ui/Themes.kt): default, glass, wheel, turntable, vhs, cassette, neon. */
     var npTheme by Pref("np_theme", "default")
     var showSourceBadges by Pref("source_badges", true)
+
+    // Updates
+    /** Look for a new release now and then, and download it ready to install. */
+    var autoUpdate by Pref("auto_update", true)
+    var lastUpdateCheck by Pref("update_checked", 0L)
+    /** The newest build already offered (so the prompt shows once per build). */
+    var updateOffered by Pref("update_offered", 0)
 }

@@ -58,6 +58,7 @@ object DebugControl {
                     appendLine("playing=${p.isPlaying} state=${p.playbackState} pos=${p.currentPosition} dur=${p.duration} index=${p.currentMediaItemIndex}/${p.mediaItemCount}")
                     appendLine("output=${Engine.audio?.outputInfo()}")
                     appendLine("blend=${Engine.audio?.blend()?.let { "${it.style} ${(it.progress * 100).toInt()}% beat=${it.beatMatched}" }}")
+                    appendLine("update=${com.andy.jellywave.Updater.status} ready=${com.andy.jellywave.Updater.ready} progress=${com.andy.jellywave.Updater.progress}")
                     appendLine("automix=${Settings.beatmatch} dj=${com.andy.jellywave.Dj.active} tracks=${Library.visible().size}")
                 })
             }
@@ -91,6 +92,7 @@ object DebugControl {
                 else -> Route.Home
             })
             c == "back" -> nav.pop()
+            c == "update" -> UiState.scope.launch { com.andy.jellywave.Updater.check(Library.app, manual = true) }
             c.startsWith("shot:") -> screenshot?.invoke(c.removePrefix("shot:"))
         }
     }

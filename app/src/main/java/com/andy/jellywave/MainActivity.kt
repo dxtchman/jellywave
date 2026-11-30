@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
             Dj.prepare()
             Dj.prepareFallbacks()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Files.autoBackup() }
+            Updater.check(this@MainActivity, manual = false)
         }
         PlayerUi.connect(this)
     }
@@ -210,6 +211,7 @@ fun App() {
             com.andy.jellywave.ui.TagEditorDialog()
             com.andy.jellywave.ui.TastePicker()
             com.andy.jellywave.ui.ServerSetup()
+            com.andy.jellywave.ui.UpdatePrompt()
         }
     }
 }

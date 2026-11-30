@@ -167,6 +167,7 @@ fun startDesktop(dataDir: String, engine: AudioEngine, openUrl: (String) -> Unit
         Dj.prepare()
         Dj.prepareFallbacks()
         withContext(Dispatchers.IO) { Files.autoBackup() }
+        com.andy.jellywave.Updater.check(ctx, manual = false)
     }
 }
 
@@ -294,6 +295,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             TagEditorDialog()
             TastePicker()
             ServerSetup()
+            UpdatePrompt()
             DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 140.dp else 88.dp))
             DebugControl.Hook(nav) { playerOpen = it }
             }

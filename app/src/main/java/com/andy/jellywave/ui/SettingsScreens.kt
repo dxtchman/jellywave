@@ -241,11 +241,41 @@ fun SettingsScreen() {
         SettingsCard("The app") {
             row("look"); row("gestures"); row("sharing"); row("backup"); row("account")
         }
+        UpdatesCard()
         Text(
             "Jellywave ${BuildConfigInfo.version(ctx)}",
             color = JW.faint, fontSize = 12.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 40.dp),
         )
+    }
+}
+
+/** Updates: whether Jellywave keeps itself up to date, what's happening now, and the button to install. */
+@Composable
+private fun UpdatesCard() {
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    SettingsCard("Updates") {
+        SwitchRow(
+            "Keep Jellywave up to date",
+            "Checks for a new version a few times a day and downloads it, ready to install.",
+            com.andy.jellywave.Settings.autoUpdate,
+        ) { com.andy.jellywave.Settings.autoUpdate = it }
+        val ready = com.andy.jellywave.Updater.ready
+        val status = com.andy.jellywave.Updater.status
+        if (ready != null) {
+            ClickRow("Install build $ready", status.ifBlank { "Ready to install" }) { com.andy.jellywave.Updater.install(ctx) }
+        } else {
+            ClickRow(
+                if (com.andy.jellywave.Updater.checking) "Checking for updates…" else "Check for updates",
+                status.ifBlank { "You have build ${com.andy.jellywave.Updater.currentBuild(ctx)}" },
+            ) { scope.launch { com.andy.jellywave.Updater.check(ctx, manual = true) } }
+        }
+        com.andy.jellywave.Updater.progress?.let { p ->
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { p }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), color = JW.accent,
+            )
+        }
     }
 }
 
