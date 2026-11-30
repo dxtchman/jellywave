@@ -378,12 +378,19 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // A wide window: the player on the left, the lyrics (or what's up next) beside it instead of over the cover.
         val wideNp = maxWidth >= 900.dp
-        val leftWidth = minOf(620.dp, maxWidth * 0.46f)
+        // Half the window each: the player (disc, song, waveform, controls) and the lyrics or what's up next.
+        val leftWidth = maxWidth * 0.5f
+        // The player side scales up as a whole to fill its half, as far as the window's height allows.
+        val npScale = if (wideNp) minOf(leftWidth / 470.dp, maxHeight / 780.dp, 1.6f).coerceAtLeast(1f) else 1f
+        val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+        val scaled = androidx.compose.ui.unit.Density(baseDensity.density * npScale, baseDensity.fontScale)
         val lyricsHere = showLyrics && !wideNp
         Row(Modifier.fillMaxSize()) {
+        Box((if (wideNp) Modifier.width(leftWidth) else Modifier.fillMaxWidth()).fillMaxHeight()) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled) {
         Column(
-            (if (wideNp) Modifier.width(leftWidth).fillMaxHeight() else Modifier.fillMaxSize())
-                .statusBarsPadding().navigationBarsPadding().padding(horizontal = if (wideNp) 36.dp else 20.dp, vertical = if (wideNp) 10.dp else 0.dp),
+            Modifier.fillMaxSize()
+                .statusBarsPadding().navigationBarsPadding().padding(horizontal = if (wideNp) 32.dp else 20.dp, vertical = if (wideNp) 10.dp else 0.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", modifier = Modifier.size(30.dp)) }
@@ -571,8 +578,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 ActionButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", wideNp && DesktopNp.rightPane == "queue") { if (wideNp) DesktopNp.rightPane = "queue" else sheet = "queue" }
             }
         }
+        }
+        }
         if (wideNp) {
-            Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().padding(top = 14.dp, end = 28.dp, bottom = 18.dp, start = 8.dp)) {
+            // The lyrics side at the same scale as the player side, so both halves read as one page.
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 18.dp, end = 24.dp, bottom = 14.dp, start = 4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) {
                     listOf("lyrics" to "Lyrics", "queue" to "Up next").forEach { (id, label) ->
                         FilterChip(
@@ -583,10 +595,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         )
                     }
                 }
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.18f))) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.18f)).padding(top = 8.dp)) {
                     if (DesktopNp.rightPane == "queue") QueueSheet()
                     else LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize().padding(horizontal = 12.dp))
                 }
+            }
+            }
             }
         }
         }
@@ -1380,6 +1394,8 @@ private fun QueueSheet() {
             TextButton(onClick = PlayerUi::clearUpcoming) { Text("Clear") }
         }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = JW.surface2)
+        // Opens with the song that's playing fully in view at the top (it used to open part-scrolled under the header).
+        LaunchedEffect(Unit) { state.scrollToItem(0) }
         LazyColumn(state = state, modifier = Modifier.fillMaxWidth()) {
             itemsIndexed(local, key = { _, w -> "q$w" }) { i, w ->
                 val t = Library.get(keys.getOrNull(w)) ?: return@itemsIndexed
