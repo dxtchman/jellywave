@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import java.io.File
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -663,11 +666,36 @@ private fun DownloadSettings() {
 
 @Composable
 private fun LibrarySettings() {
-    ClickRow("Rescan phone music", if (Library.scanning) "Scanning…" else "${"%,d".format(Library.local.size)} songs on this phone") {
-        if (!Library.hasAudioPermission()) UiState.requestPermission() else Library.scanLocal()
+    // Music files on this computer: the folders to scan.
+    Section("Music on this computer")
+    val folders = com.andy.jellywave.LocalFolders.folders
+    for (f in folders) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Folder, null, tint = JW.dim, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(f, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = { com.andy.jellywave.LocalFolders.remove(f); Library.scanLocal() }) {
+                Icon(Icons.Rounded.Close, "Stop using this folder", tint = JW.dim)
+            }
+        }
+    }
+    ClickRow("Add a music folder", "Songs in it (and the folders inside it) join your library, next to your server's") {
+        javax.swing.SwingUtilities.invokeLater {
+            val chooser = javax.swing.JFileChooser(System.getProperty("user.home")).apply {
+                fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                dialogTitle = "Pick a music folder"
+                File(System.getProperty("user.home"), "Music").takeIf { it.isDirectory }?.let { currentDirectory = it }
+            }
+            if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                chooser.selectedFile?.let { com.andy.jellywave.LocalFolders.add(it.absolutePath); Library.scanLocal() }
+            }
+        }
+    }
+    if (folders.isNotEmpty()) {
+        ClickRow("Scan again", if (Library.scanning) "Scanning…" else "${"%,d".format(Library.local.size)} songs on this computer") { Library.scanLocal() }
     }
     ChoiceRow(
-        "Hide phone audio shorter than",
+        "Hide audio files shorter than",
         listOf(0 to "Show everything", 15 to "15 seconds", 30 to "30 seconds", 60 to "1 minute", 120 to "2 minutes"),
         Settings.minDurationSec,
     ) { Settings.minDurationSec = it; Library.scanLocal() }

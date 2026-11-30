@@ -12,6 +12,9 @@ finish-args:
   - --socket=x11
   - --socket=pulseaudio
   - --device=dri
+  # Music folders on this computer (read only).
+  - --filesystem=xdg-music:ro
+  - --filesystem=home:ro
 modules:
   - name: jellywave
     buildsystem: simple

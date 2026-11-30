@@ -52,6 +52,8 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
                 implementation("org.json:json:20240303")
+                // Reading tags and covers of music files on this computer.
+                implementation("net.jthink:jaudiotagger:3.0.1")
                 implementation(compose.materialIconsExtended)
                 implementation(compose.desktop.common)
                 implementation(compose.animation)

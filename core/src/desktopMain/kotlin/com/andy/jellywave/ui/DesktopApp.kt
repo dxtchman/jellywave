@@ -217,6 +217,8 @@ fun startDesktop(dataDir: String, engine: AudioEngine, openUrl: (String) -> Unit
     PcVoice.warm()
     UiState.scope.launch {
         delay(4_000)
+        // New or changed music files in the folders picked on this computer (only those are read again).
+        Library.scanLocal()
         YourTaste.rebuild()
         Dj.prepare()
         Dj.prepareFallbacks()

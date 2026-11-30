@@ -295,11 +295,20 @@ object Library {
 
     // ---------- Loading ----------
 
-    /** The desktop plays music from servers (no phone storage to scan). */
-    fun hasAudioPermission(): Boolean = false
+    /** The desktop scans the music folders picked in Settings → Library (none until one is picked). */
+    fun hasAudioPermission(): Boolean = LocalFolders.folders.isNotEmpty()
 
     fun scanLocal() {
-        if (!hasAudioPermission() || scanning) return
+        if (scanning) return
+        if (!hasAudioPermission()) {
+            // The last music folder was taken away: so are its songs.
+            if (local.isNotEmpty()) {
+                local = emptyList()
+                reindex()
+                scope.launch(Dispatchers.IO) { writeCache("local_tracks.json", emptyList()) }
+            }
+            return
+        }
         scanning = true
         scope.launch {
             try {

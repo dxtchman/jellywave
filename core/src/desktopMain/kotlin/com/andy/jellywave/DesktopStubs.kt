@@ -11,7 +11,8 @@ object Widget { fun refresh(ctx: Context) {} }
 
 object CastItems { fun item(key: String): MediaItem? = null }
 
-object LocalSource { fun scan(ctx: Context, minMs: Long): List<Track> = emptyList() }
+/** Music files on this computer: the folders picked in Settings → Library (see [LocalFolders]). */
+object LocalSource { fun scan(ctx: Context, minMs: Long): List<Track> = LocalFolders.scan(minMs) }
 
 object Preload {
     fun standby() {}

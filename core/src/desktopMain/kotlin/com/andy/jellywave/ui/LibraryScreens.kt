@@ -300,8 +300,8 @@ private fun SearchBox(query: String, open: Boolean, onQuery: (String) -> Unit, o
 private fun SourceChips() {
     val showJf = Server.signedIn || Library.remote.isNotEmpty()
     if (!showJf) return
-    // (No "Phone" on the desktop: its songs all come from servers.)
-    val options = listOf(0 to "All", 2 to Server.label, 3 to "Downloaded")
+    // "This computer" once music folders on it are picked (Settings → Library).
+    val options = listOfNotNull(0 to "All", (1 to "This computer").takeIf { Library.local.isNotEmpty() }, 2 to Server.label, 3 to "Downloaded")
     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(options) { (i, label) ->
             FilterChip(

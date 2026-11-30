@@ -82,6 +82,18 @@ private fun app() {
     AudioDecode.impl = FfmpegPcm::decode
     OutputRoute.detect = SystemOutput::detect
     MediaControls.impl = SystemMediaControls.create(platform.dataDir)
+    // Music files on this computer that the tag reader can't open (Opus, WavPack…): FFmpeg reads them.
+    com.andy.jellywave.LocalFolders.probe = { f ->
+        runCatching {
+            val g = org.bytedeco.javacv.FFmpegFrameGrabber(f.absolutePath)
+            try {
+                g.start()
+                (g.lengthInTime / 1000) to (g.metadata ?: emptyMap()) + (g.audioMetadata ?: emptyMap())
+            } finally {
+                runCatching { g.release() }
+            }
+        }.getOrNull()
+    }
     com.andy.jellywave.Updater.installer = SystemUpdater
     startDesktop(platform.dataDir, engine, platform::openUrl)
     // Quitting any way (⌘Q, the menu, logging out) saves the queue and gives the sound card back as it was.
