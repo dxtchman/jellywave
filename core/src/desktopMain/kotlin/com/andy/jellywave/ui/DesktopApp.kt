@@ -111,6 +111,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import javax.swing.SwingUtilities
 
+/** True in a wide desktop window (sidebar and player bar): pages leave out what the sidebar already has. */
+val LocalWide = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** The desktop window's own bits: its message bar. */
 object DesktopUi {
     var message by mutableStateOf<String?>(null)
@@ -246,6 +249,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
     CompositionLocalProvider(LocalNav provides nav) {
         BoxWithConstraints(Modifier.fillMaxSize().background(JW.bg)) {
             val wide = maxWidth >= 880.dp
+            CompositionLocalProvider(LocalWide provides wide) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.weight(1f)) {
                     if (wide) Sidebar(stack.firstOrNull() ?: Route.Home, stack.last()) { r, tab ->
@@ -275,6 +279,8 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             TastePicker()
             ServerSetup()
             DesktopMessage(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 104.dp else 88.dp))
+            DebugControl.Hook(nav) { playerOpen = it }
+            }
         }
     }
 }

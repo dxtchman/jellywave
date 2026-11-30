@@ -1,5 +1,11 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+
+import androidx.compose.material3.FilterChipDefaults
+
+import androidx.compose.material3.FilterChip
+
 import androidx.compose.ui.graphics.luminance
 
 import androidx.compose.animation.AnimatedContent
@@ -320,7 +326,16 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             return@Box
         }
         BlurredArt(t)
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A wide window: the player on the left, the lyrics (or what's up next) beside it instead of over the cover.
+        val wideNp = maxWidth >= 900.dp
+        val leftWidth = minOf(620.dp, maxWidth * 0.46f)
+        val lyricsHere = showLyrics && !wideNp
+        Row(Modifier.fillMaxSize()) {
+        Column(
+            (if (wideNp) Modifier.width(leftWidth).fillMaxHeight() else Modifier.fillMaxSize())
+                .statusBarsPadding().navigationBarsPadding().padding(horizontal = if (wideNp) 36.dp else 20.dp, vertical = if (wideNp) 10.dp else 0.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", modifier = Modifier.size(30.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -347,7 +362,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
 
             Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                AnimatedContent(showLyrics, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
+                AnimatedContent(lyricsHere, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
                     if (lyrics) {
                         LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize())
                     } else {
@@ -387,10 +402,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
 
             // The visualizer lives inside the waveform now; songs without one still get the bars.
-            if (Settings.visualizer && !showLyrics && wave == null) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
+            if (Settings.visualizer && !lyricsHere && wave == null) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
             // Sing on the left, Switch it up on the right, in the same spot with or without the lyrics. Turning Sing on
             // from the cover opens the lyrics (that's where you sing along).
-            SingControls(onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true } })
+            SingControls(onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true }; DesktopNp.rightPane = "lyrics" })
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(t.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
@@ -440,7 +455,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
 
             val ll = lyricLines
-            if (!showLyrics) {
+            if (!lyricsHere && !wideNp) {
                 Box(Modifier.fillMaxWidth().height(70.dp)) {
                     if (ll != null && ll.isNotEmpty() && ll.first().timeMs >= 0) LyricPreview(ll, scrubMs) { showLyrics = true; Settings.lyricsOpen = true }
                 }
@@ -505,7 +520,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                ActionButton(Icons.Rounded.FormatQuote, "Lyrics", showLyrics) { showLyrics = !showLyrics; Settings.lyricsOpen = showLyrics }
+                ActionButton(Icons.Rounded.FormatQuote, "Lyrics", if (wideNp) DesktopNp.rightPane == "lyrics" else showLyrics) {
+                    if (wideNp) DesktopNp.rightPane = "lyrics" else { showLyrics = !showLyrics; Settings.lyricsOpen = showLyrics }
+                }
                 ActionButton(Icons.Rounded.Equalizer, "EQ", com.andy.jellywave.Eq.enabled) { nav.push(Route.EqR) }
                 ActionButton(Icons.Rounded.Timer, sleepLabel(), SleepTimer.active) { sheet = "sleep" }
                 ActionButton(Icons.Rounded.Speed, if (PlayerUi.speed != 1f) "%.2fx".format(PlayerUi.speed) else "Speed", PlayerUi.speed != 1f || PlayerUi.pitch != 1f) { sheet = "speed" }
@@ -515,8 +532,28 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Settings.beatmatch = !Settings.beatmatch
                     com.andy.jellywave.Library.toast(if (Settings.beatmatch) "Automix on (hold the button for styles and options)" else "Automix off")
                 }
-                ActionButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", false) { sheet = "queue" }
+                ActionButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", wideNp && DesktopNp.rightPane == "queue") { if (wideNp) DesktopNp.rightPane = "queue" else sheet = "queue" }
             }
+        }
+        if (wideNp) {
+            Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().padding(top = 14.dp, end = 28.dp, bottom = 18.dp, start = 8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) {
+                    listOf("lyrics" to "Lyrics", "queue" to "Up next").forEach { (id, label) ->
+                        FilterChip(
+                            selected = DesktopNp.rightPane == id,
+                            onClick = { DesktopNp.rightPane = id },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = JW.accent.copy(alpha = 0.22f), selectedLabelColor = JW.text),
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.18f))) {
+                    if (DesktopNp.rightPane == "queue") QueueSheet()
+                    else LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize().padding(horizontal = 12.dp))
+                }
+            }
+        }
+        }
         }
     }
 

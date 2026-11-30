@@ -142,8 +142,12 @@ fun HomeScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
+        val wide = LocalWide.current
+        // Pages chosen in the desktop's sidebar show here.
+        LaunchedEffect(Settings.homeTab) { if (pager.currentPage != Settings.homeTab) pager.scrollToPage(Settings.homeTab.coerceIn(0, tabs.size - 1)) }
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Jellywave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
+            // A wide window has the name, Stats and Settings in its sidebar already.
+            Text(if (wide) tabs[tab] else "Jellywave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
             if (Server.signedIn) {
                 if (Library.syncing) {
                     CircularProgressIndicator(Modifier.size(20.dp).padding(2.dp), strokeWidth = 2.dp)
@@ -152,11 +156,10 @@ fun HomeScreen() {
                     IconButton(onClick = { Library.sync(showToast = true) }) { Icon(Icons.Rounded.Refresh, "Sync ${Server.label}") }
                 }
             }
-            IconButton(onClick = { nav.push(Route.DevicesR) }) {
-                Icon(if (com.andy.jellywave.CastDevices.castingTo != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast, "Devices", tint = if (com.andy.jellywave.CastDevices.castingTo != null) JW.accent else JW.text)
+            if (!wide) {
+                IconButton(onClick = { nav.push(Route.StatsR) }) { Icon(Icons.Rounded.BarChart, "Stats") }
+                IconButton(onClick = { nav.push(Route.SettingsR) }) { Icon(Icons.Rounded.Settings, "Settings") }
             }
-            IconButton(onClick = { nav.push(Route.StatsR) }) { Icon(Icons.Rounded.BarChart, "Stats") }
-            IconButton(onClick = { nav.push(Route.SettingsR) }) { Icon(Icons.Rounded.Settings, "Settings") }
         }
 
         SourceChips()
@@ -224,9 +227,10 @@ fun HomeScreen() {
 private fun SourceChips() {
     val showJf = Server.signedIn || Library.remote.isNotEmpty()
     if (!showJf) return
-    val options = listOf("All", "Phone", Server.label, "Downloaded")
+    // (No "Phone" on the desktop: its songs all come from servers.)
+    val options = listOf(0 to "All", 2 to Server.label, 3 to "Downloaded")
     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(options) { i, label ->
+        items(options) { (i, label) ->
             FilterChip(
                 selected = Settings.sourceFilter == i,
                 onClick = { Settings.sourceFilter = i },

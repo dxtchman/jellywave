@@ -1,0 +1,76 @@
+package com.andy.jellywave.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.andy.jellywave.Engine
+import com.andy.jellywave.Library
+import com.andy.jellywave.PlayerUi
+import com.andy.jellywave.Settings
+import kotlinx.coroutines.delay
+import java.io.File
+
+/**
+ * For testing the desktop app without a mouse (developers only, off unless JELLYWAVE_DEBUG is set): commands
+ * written one per line to <data folder>/debug.cmd are run, and the player's state is written to debug.out.
+ * Commands: shuffle, play, toggle, next, prev, seek:<ms>, dj, player, close, nav:<home|eq|settings|search|stats|taste|import>,
+ * tab:<n>, lyrics, queue, automix:<on|off>, status.
+ */
+object DebugControl {
+    private val on = System.getenv("JELLYWAVE_DEBUG") != null
+
+    @Composable
+    fun Hook(nav: Nav, setPlayer: (Boolean) -> Unit) {
+        if (!on) return
+        LaunchedEffect(Unit) {
+            val dir = Library.app.filesDir
+            val cmd = File(dir, "debug.cmd")
+            val out = File(dir, "debug.out")
+            while (true) {
+                delay(400)
+                if (cmd.exists()) {
+                    val lines = cmd.readLines()
+                    cmd.delete()
+                    for (l in lines.map { it.trim() }.filter { it.isNotEmpty() }) runCatching { run(l, nav, setPlayer) }.onFailure { out.appendText("error in $l: $it\n") }
+                }
+                val p = Engine.player ?: continue
+                out.writeText(buildString {
+                    appendLine("key=${p.currentMediaItem?.mediaId} title=${PlayerUi.current?.title}")
+                    appendLine("playing=${p.isPlaying} state=${p.playbackState} pos=${p.currentPosition} dur=${p.duration} index=${p.currentMediaItemIndex}/${p.mediaItemCount}")
+                    appendLine("output=${Engine.audio?.outputInfo()}")
+                    appendLine("blend=${Engine.audio?.blend()?.let { "${it.style} ${(it.progress * 100).toInt()}% beat=${it.beatMatched}" }}")
+                    appendLine("automix=${Settings.beatmatch} dj=${com.andy.jellywave.Dj.active} tracks=${Library.visible().size}")
+                })
+            }
+        }
+    }
+
+    private fun run(c: String, nav: Nav, setPlayer: (Boolean) -> Unit) {
+        when {
+            c == "shuffle" -> PlayerUi.play(Library.visible(), shuffled = true)
+            c == "play" -> PlayerUi.play(Library.visible().take(50))
+            c == "toggle" -> PlayerUi.toggle()
+            c == "next" -> PlayerUi.next()
+            c == "prev" -> PlayerUi.previous()
+            c.startsWith("seek:") -> PlayerUi.seekTo(c.removePrefix("seek:").toLong())
+            c == "seekend" -> PlayerUi.seekTo((PlayerUi.duration() - 15_000).coerceAtLeast(0))
+            c == "dj" -> PlayerUi.startDj()
+            c == "player" -> setPlayer(true)
+            c == "close" -> setPlayer(false)
+            c == "lyrics" -> { Settings.lyricsOpen = !Settings.lyricsOpen }
+            c == "queue" -> { DesktopNp.rightPane = if (DesktopNp.rightPane == "queue") "lyrics" else "queue" }
+            c.startsWith("automix:") -> Settings.beatmatch = c.endsWith("on")
+            c.startsWith("tab:") -> { Settings.homeTab = c.removePrefix("tab:").toInt(); nav.push(Route.Home) }
+            c.startsWith("nav:") -> nav.push(when (c.removePrefix("nav:")) {
+                "eq" -> Route.EqR
+                "settings" -> Route.SettingsR
+                "search" -> Route.Search
+                "stats" -> Route.StatsR
+                "taste" -> Route.TasteR
+                "import" -> Route.ImportR
+                "autoeq" -> Route.AutoEqR
+                else -> Route.Home
+            })
+            c == "back" -> nav.pop()
+        }
+    }
+}
