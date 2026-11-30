@@ -12,6 +12,8 @@ android {
     sourceSets.getByName("main").java.srcDir("../shared/src")
     // Daylist and playlists from a sentence, shared with the desktop and iPhone apps (core/).
     sourceSets.getByName("main").java.srcDir("../shared/common")
+    // The DJ Deck: the same engine and screen as the desktop app (core/).
+    sourceSets.getByName("main").java.srcDir("../shared/dj")
 
     defaultConfig {
         applicationId = "com.andy.jellywave"

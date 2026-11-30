@@ -62,6 +62,11 @@ object DebugControl {
                     appendLine("blend=${Engine.audio?.blend()?.let { "${it.style} ${(it.progress * 100).toInt()}% beat=${it.beatMatched}" }}")
                     appendLine("update=${com.andy.jellywave.Updater.status} ready=${com.andy.jellywave.Updater.ready} progress=${com.andy.jellywave.Updater.progress}")
                     appendLine("automix=${Settings.beatmatch} dj=${com.andy.jellywave.Dj.active} tracks=${Library.visible().size}")
+                    for (d in com.andy.jellywave.dj.DjEngine.decks) d.track?.let { t ->
+                        appendLine("deck ${d.name}: ${t.track.title} [${t.track.genre}] loaded=${t.loaded}/${t.total} done=${t.done} rate=${t.rate} bpm=${"%.2f".format(d.bpmNow)} pos=${"%.2f".format(d.seconds)}s playing=${d.playing} sync=${d.sync} vu=${"%.2f".format(d.vu)} err=${t.error}")
+                        appendLine("  cue=${"%.2f".format(t.sec(d.cue))} hot=${d.hot.map { if (it < 0) "-" else "%.1f".format(t.sec(it)) }} loop=${d.looping} ${"%.2f".format(t.sec(d.loopIn))}-${"%.2f".format(t.sec(d.loopOut))} beats=${d.loopBeats} tempo=${"%.4f".format(d.ratio)} keylock=${d.keylock} pfl=${d.pfl} fader=${d.fader} eq=${d.eqLo}/${d.eqMid}/${d.eqHi} filter=${d.filter} trim=${d.trim} frac=${"%.3f".format(d.beatFrac())} auto=${"%.1f".format(t.autoGainDb)}")
+                    }
+                    if (com.andy.jellywave.dj.DjEngine.active) appendLine("djout=${com.andy.jellywave.dj.DjEngine.outputLabel} master=${"%.2f".format(com.andy.jellywave.dj.DjEngine.masterVuL)} xf=${com.andy.jellywave.dj.DjEngine.crossfader} sharp=${com.andy.jellywave.dj.DjEngine.sharpCurve} msg=${com.andy.jellywave.dj.DjEngine.message}")
                 })
             }
         }
@@ -91,6 +96,7 @@ object DebugControl {
                 "taste" -> Route.TasteR
                 "import" -> Route.ImportR
                 "autoeq" -> Route.AutoEqR
+                "dj" -> Route.DjR
                 else -> Route.Home
             })
             c == "back" -> nav.pop()
@@ -98,6 +104,26 @@ object DebugControl {
             c.startsWith("toast:") -> Library.toast(c.removePrefix("toast:"))
             c == "update" -> UiState.scope.launch { com.andy.jellywave.Updater.check(Library.app, manual = true) }
             c.startsWith("shot:") -> screenshot?.invoke(c.removePrefix("shot:"))
+            // DJ Deck: djload:<0|1>:<words in the title>, djpress:<control>, djrelease:<control>, djval:<control>:<0..1>
+            c.startsWith("djload:") -> {
+                val p = c.removePrefix("djload:").split(':', limit = 2)
+                val q = p.getOrElse(1) { "" }.lowercase()
+                Library.visible().firstOrNull { it.title.lowercase().contains(q) }?.let { com.andy.jellywave.dj.DjEngine.load(p[0].toInt(), it) }
+            }
+            // djgenre:<0|1>:<genre>[:<bpm>]: a random measured song of that genre (near that BPM), for testing mixes.
+            c.startsWith("djgenre:") -> {
+                val p = c.removePrefix("djgenre:").split(':')
+                val g = p.getOrElse(1) { "house" }.lowercase()
+                val bpm = p.getOrNull(2)?.toDoubleOrNull()
+                val pool = Library.visible().filter { t ->
+                    t.genre.lowercase().contains(g) && t.durationMs in 150_000..480_000 &&
+                        (com.andy.jellywave.Analysis.get(t.key)?.bpm ?: 0).let { b -> b > 0 && (bpm == null || kotlin.math.abs(b - bpm) <= 4 || kotlin.math.abs(b * 2 - bpm) <= 4) }
+                }
+                pool.randomOrNull()?.let { com.andy.jellywave.dj.DjEngine.load(p[0].toInt(), it) }
+            }
+            c.startsWith("djpress:") -> com.andy.jellywave.dj.DjControls.press(c.removePrefix("djpress:"), true)
+            c.startsWith("djrelease:") -> com.andy.jellywave.dj.DjControls.press(c.removePrefix("djrelease:"), false)
+            c.startsWith("djval:") -> { val p = c.removePrefix("djval:").split(':'); com.andy.jellywave.dj.DjControls.value(p[0], p[1].toFloat()) }
             c.startsWith("wheel:") -> {
                 val p = c.removePrefix("wheel:").split(':').map { it.toInt() }
                 UiState.scope.launch { repeat(p.getOrElse(3) { 1 }) { wheel?.invoke(p[0], p[1], p[2]); delay(p.getOrElse(4) { 16 }.toLong()) } }

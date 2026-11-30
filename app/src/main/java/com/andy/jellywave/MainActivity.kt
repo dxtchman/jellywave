@@ -188,6 +188,7 @@ fun App() {
                             Route.VoiceR -> VoiceScreen()
                             Route.DevicesR -> com.andy.jellywave.ui.DevicesScreen()
                             Route.StatsR -> com.andy.jellywave.ui.StatsScreen()
+                            Route.DjR -> com.andy.jellywave.dj.DjDeckScreen()
                             Route.ImportR -> com.andy.jellywave.ui.ImportScreen()
                             is Route.PodcastR -> com.andy.jellywave.ui.PodcastScreen(route.feed)
                             Route.PodcastSearchR -> com.andy.jellywave.ui.PodcastSearchScreen()

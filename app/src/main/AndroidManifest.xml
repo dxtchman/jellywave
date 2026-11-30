@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- DJ controllers over USB (the DJ Deck); not required to install. -->
+    <uses-feature android:name="android.software.midi" android:required="false" />
     <!-- Room tuning: the phone listens to a test sweep played through your speaker. Only while you run it. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

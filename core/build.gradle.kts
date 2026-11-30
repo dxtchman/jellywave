@@ -45,6 +45,8 @@ kotlin {
         val desktopMain by getting {
             // The Android app's own code (features and screens) runs on the desktop: see src/desktopMain/README.md.
             kotlin.srcDir("../shared/src")
+            // The DJ Deck: the same engine and screen as the Android app.
+            kotlin.srcDir("../shared/dj")
             dependencies {
                 implementation("io.ktor:ktor-client-okhttp:3.0.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")

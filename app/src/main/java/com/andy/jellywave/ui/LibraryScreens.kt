@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PushPin
@@ -156,6 +157,7 @@ fun HomeScreen() {
             IconButton(onClick = { nav.push(Route.DevicesR) }) {
                 Icon(if (com.andy.jellywave.CastDevices.castingTo != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast, "Devices", tint = if (com.andy.jellywave.CastDevices.castingTo != null) JW.accent else JW.text)
             }
+            IconButton(onClick = { nav.push(Route.DjR) }) { Icon(Icons.Rounded.Headset, "DJ Deck") }
             IconButton(onClick = { nav.push(Route.StatsR) }) { Icon(Icons.Rounded.BarChart, "Stats") }
             IconButton(onClick = { nav.push(Route.SettingsR) }) { Icon(Icons.Rounded.Settings, "Settings") }
         }

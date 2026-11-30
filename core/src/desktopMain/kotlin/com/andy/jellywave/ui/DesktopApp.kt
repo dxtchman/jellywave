@@ -4,6 +4,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 
 import androidx.compose.foundation.layout.heightIn
@@ -323,7 +324,8 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             CompositionLocalProvider(LocalWide provides wide) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.weight(1f)) {
-                    if (wide) Sidebar(stack.firstOrNull() ?: Route.Home, stack.last()) { r, tab ->
+                    // The DJ Deck uses the whole window (it has its own back button).
+                    if (wide && stack.last() != Route.DjR) Sidebar(stack.firstOrNull() ?: Route.Home, stack.last()) { r, tab ->
                         playerOpen = false
                         UiState.clearSelection()
                         if (tab != null) Settings.homeTab = tab
@@ -338,7 +340,10 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
                     }
                 }
                 SelectionBar()
-                if (wide) DesktopPlayerBar(playerOpen, onOpen = { playerOpen = true }) else MiniPlayer(onOpen = { playerOpen = true })
+                // The DJ Deck has its own transport and mixer: no player bar under it.
+                if (stack.last() != Route.DjR) {
+                    if (wide) DesktopPlayerBar(playerOpen, onOpen = { playerOpen = true }) else MiniPlayer(onOpen = { playerOpen = true })
+                }
             }
             AnimatedVisibility(visible = playerOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 NowPlayingScreen(onClose = { playerOpen = false })
@@ -387,6 +392,7 @@ private fun RouteContent(route: Route) {
         Route.VoiceR -> VoiceScreen()
         Route.DevicesR -> DevicesScreen()
         Route.StatsR -> StatsScreen()
+        Route.DjR -> com.andy.jellywave.dj.DjDeckScreen()
         Route.ImportR -> ImportScreen()
         is Route.PodcastR -> PodcastScreen(route.feed)
         Route.PodcastSearchR -> PodcastSearchScreen()
@@ -428,6 +434,7 @@ private class SideItem(val label: String, val icon: ImageVector, val route: Rout
 private val sideTop = listOf(
     SideItem("Home", Icons.Rounded.Home, Route.Home, 0),
     SideItem("Search", Icons.Rounded.Search, Route.Search),
+    SideItem("DJ Deck", Icons.Rounded.Headset, Route.DjR),
 )
 private val sideLibrary = listOf(
     SideItem("Songs", Icons.Rounded.MusicNote, Route.Home, 1),

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Route
@@ -122,6 +123,8 @@ sealed interface Route {
     data object VoiceR : Route
     data object DevicesR : Route
     data object StatsR : Route
+    /** The DJ Deck: two decks and a mixer. */
+    data object DjR : Route
     /** Importing listening history, liked songs and playlists from other apps. */
     data object ImportR : Route
     data class PodcastR(val feed: String) : Route
@@ -328,6 +331,11 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
         MenuItem("Play next", Icons.Rounded.SkipNext) { onDismiss(); PlayerUi.playNext(tracks) }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { onDismiss(); PlayerUi.addToQueue(tracks) }
         MenuItem("Add to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { onDismiss(); UiState.addToPlaylist = tracks }
+        MenuItem("Send to DJ Deck", Icons.Rounded.Headset) {
+            onDismiss()
+            tracks.forEach { com.andy.jellywave.dj.DjBrowser.add(it) }
+            com.andy.jellywave.Library.toast(if (tracks.size == 1) "On the DJ Deck's list" else "${tracks.size} songs on the DJ Deck's list")
+        }
         if (single) {
             val fav = Library.isFavorite(t)
             MenuItem(if (fav) "Remove from favorites" else "Add to favorites", if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) {
