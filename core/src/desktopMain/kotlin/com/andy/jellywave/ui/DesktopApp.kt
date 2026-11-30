@@ -573,7 +573,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // The song playing as a small spinning record (or its cover), like the big one in the player.
-                    CoverArt(t, PlayerUi.isPlaying, Modifier.size(58.dp), corner = 8.dp, artSize = 200, speed = PlayerUi.speed, fps = if (DesktopUi.software) 30 else 0)
+                    CoverArt(t, PlayerUi.isPlaying, Modifier.size(58.dp), corner = 8.dp, artSize = 300, speed = PlayerUi.speed, fps = if (DesktopUi.software) 30 else 0)
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

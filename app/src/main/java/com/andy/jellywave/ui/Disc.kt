@@ -15,6 +15,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -31,7 +32,7 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-// The same file is in the Android app (app/.../ui/Disc.kt) and the desktop app (core/src/desktopMain/.../ui/Disc.kt).
+// Also in the desktop app (core/src/desktopMain/.../ui/Disc.kt), which waits on its shared animation slots.
 
 /**
  * A turning angle (degrees) that spins up and coasts down like something with weight: [degPerSec] while [playing],
@@ -68,7 +69,7 @@ fun rememberDiscSpin(degPerSec: Float, playing: Boolean, fps: Int = 0): FloatSta
  * coasting to a stop on pause. The light on it doesn't turn, so it reads as a real, shiny disc.
  */
 @Composable
-fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, speed: Float = 1f, fps: Int = 0) {
+fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, speed: Float = 1f, fps: Int = 0, artSize: Int = 1000) {
     val spin = rememberDiscSpin(45f * speed.coerceIn(0.5f, 2f), playing, fps)
     Box(modifier.clip(CircleShape), contentAlignment = Alignment.Center) {
         Art(
@@ -77,10 +78,20 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
             // edge going round.
             Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.floatValue; scaleX = 1.1f; scaleY = 1.1f },
             corner = 2000.dp,
-            size = 1000,
+            size = artSize,
             track = t,
         )
-        Canvas(Modifier.fillMaxSize()) {
+        // The grooves, rings and light don't turn: drawn into a picture once for this size, then just copied.
+        androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
+            val img = androidx.compose.ui.graphics.ImageBitmap(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(img), size) { discOverlay() }
+            onDrawBehind { drawImage(img) }
+        })
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.discOverlay() {
+        run {
             val r = size.minDimension / 2
             // Grooves: very fine rings over the picture, a little stronger every so often like the tracks of a record.
             var rr = r * 0.985f
@@ -112,7 +123,6 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
                 r,
             )
         }
-    }
 }
 
 /**
@@ -122,7 +132,7 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
 @Composable
 fun CoverArt(t: Track, playing: Boolean, modifier: Modifier, corner: Dp, artSize: Int, speed: Float = 1f, fps: Int = 0) {
     androidx.compose.animation.Crossfade(Settings.discArt, modifier, label = "cover") { disc ->
-        if (disc) SpinningDisc(t, playing, Modifier.fillMaxSize(), speed, fps)
+        if (disc) SpinningDisc(t, playing, Modifier.fillMaxSize(), speed, fps, artSize)
         else Art(t.art, Modifier.fillMaxSize(), corner = corner, size = artSize, track = t)
     }
 }

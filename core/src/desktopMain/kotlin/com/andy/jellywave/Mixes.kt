@@ -81,17 +81,22 @@ object Mixes {
 
     // The last mixes are kept on disk (each account and person their own), so they're there the moment the app
     // opens: building them takes seconds for a big library, and the copy in memory is gone whenever the app restarts.
-    private fun diskKey() = Servers.pk("mix_cache_" + Settings.userId)
+    private fun diskFile() = java.io.File(java.io.File(Library.app.filesDir, "mixes").apply { mkdirs() }, Servers.pk("mixes_" + Settings.userId.ifEmpty { "local" }) + ".json")
 
     /**
      * The mixes saved last time, when nothing's in memory yet (quick, and doesn't wait for a build that's running).
      * Off the main thread: it reads and looks up a few thousand songs.
      */
     fun restore(): List<Mix> {
+        // Test builds kept them inside the settings, which made every settings save bigger: gone from there.
+        val old = Servers.pk("mix_cache_" + Settings.userId)
+        if (Settings.prefs.getString(old, null) != null) Settings.prefs.edit().remove(old).apply()
         if (cache.isNotEmpty() && mine()) return cache
         if (Library.visible().isEmpty()) return emptyList() // the library isn't loaded yet
         val saved = runCatching {
-            val o = JSONObject(Settings.prefs.getString(diskKey(), null) ?: return emptyList())
+            val f = diskFile()
+            if (!f.exists()) return emptyList()
+            val o = JSONObject(f.readText())
             val arr = o.getJSONArray("mixes")
             val list = (0 until arr.length()).mapNotNull { i ->
                 val m = arr.getJSONObject(i)
@@ -118,7 +123,10 @@ object Mixes {
                         .put("c1", m.c1).put("c2", m.c2).put("tracks", JSONArray(m.tracks.map { it.key })),
                 )
             }
-            Settings.prefs.edit().putString(diskKey(), JSONObject().put("key", key).put("mixes", arr).toString()).apply()
+            val f = diskFile()
+            val tmp = java.io.File(f.path + ".tmp")
+            tmp.writeText(JSONObject().put("key", key).put("mixes", arr).toString())
+            tmp.renameTo(f)
         }
     }
 

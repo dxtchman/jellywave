@@ -20,6 +20,17 @@ object ArtColors {
     /** The cover's vivid color, and its other strong colors, most striking first. */
     fun colors(url: String): Pair<Int, List<Int>>? {
         synchronized(cache) { cache[url]?.let { return it } }
+        // Several parts of the window ask for the same cover at once: one of them works it out, the rest wait for it.
+        val lock = synchronized(working) { working.getOrPut(url) { Any() } }
+        synchronized(lock) {
+            synchronized(cache) { cache[url]?.let { return it } }
+            return try { load(url) } finally { synchronized(working) { working.remove(url) } }
+        }
+    }
+
+    private val working = HashMap<String, Any>()
+
+    private fun load(url: String): Pair<Int, List<Int>>? {
         val img = runCatching {
             Server.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
         }.getOrNull() ?: return null

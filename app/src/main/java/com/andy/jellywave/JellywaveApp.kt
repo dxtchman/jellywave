@@ -28,6 +28,16 @@ class JellywaveApp : Application(), ImageLoaderFactory {
             add(AudioArtFetcher.Factory())
         }
         .crossfade(true)
+        // Up to 12 covers at once from the same server (OkHttp's default is 5, so a screenful of covers came in
+        // batches, queued behind everything else asking the server for something).
+        .okHttpClient {
+            okhttp3.OkHttpClient.Builder()
+                .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 32; maxRequestsPerHost = 12 })
+                .build()
+        }
+        // Server cover addresses carry the picture's tag, which changes when the picture does: a cover on disk is
+        // always right, so it's used straight away instead of asking the server whether it changed.
+        .respectCacheHeaders(false)
         .build()
 }
 

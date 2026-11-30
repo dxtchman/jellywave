@@ -153,6 +153,7 @@ import com.andy.jellywave.Viz
 import com.andy.jellywave.Waveforms
 import com.andy.jellywave.formatTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -169,22 +170,14 @@ fun rememberArtColor(art: String?): Color = rememberArtColors(art).first
 fun rememberArtColors(art: String?): Pair<Color, Color> {
     val ctx = LocalContext.current
     val fallback = JW.accent.copy(alpha = 0.5f)
-    var colors by remember { mutableStateOf(art?.let { a -> artColorCache[a]?.let { Color(it.first) to Color(it.second) } } ?: (fallback to fallback)) }
+    var colors by remember { mutableStateOf(art?.let { a -> synchronized(artColorCache) { artColorCache[a] }?.let { Color(it.first) to Color(it.second) } } ?: (fallback to fallback)) }
     LaunchedEffect(art, Settings.dynamicColors) {
         if (art == null || !Settings.dynamicColors) {
             colors = fallback to fallback
             return@LaunchedEffect
         }
-        artColorCache[art]?.let { colors = Color(it.first) to Color(it.second); return@LaunchedEffect }
-        val model = Library.artModel(art, 200) ?: return@LaunchedEffect
-        val req = ImageRequest.Builder(ctx).data(model).allowHardware(false).size(160).build()
-        val bmp = (ctx.imageLoader.execute(req).drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
-        val p = withContext(Dispatchers.Default) { androidx.palette.graphics.Palette.from(bmp).generate() }
-        val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.dominantSwatch ?: p.mutedSwatch ?: return@LaunchedEffect
-        val first = Color(sw.rgb)
-        val second = secondColor(first, listOfNotNull(p.lightVibrantSwatch, p.darkVibrantSwatch, p.mutedSwatch, p.lightMutedSwatch, p.dominantSwatch).map { Color(it.rgb) })
-        synchronized(artColorCache) { if (artColorCache.size > 200) artColorCache.clear(); artColorCache[art] = first.toArgb() to second.toArgb() }
-        colors = first to second
+        val found = artColorsOf(ctx.applicationContext, art) ?: return@LaunchedEffect
+        colors = Color(found.first) to Color(found.second)
     }
     val a = animateColorAsState(colors.first, tween(600), label = "artColor").value
     val b = animateColorAsState(colors.second, tween(600), label = "artColor2").value
@@ -192,6 +185,35 @@ fun rememberArtColors(art: String?): Pair<Color, Color> {
 }
 
 private val artColorCache = HashMap<String, Pair<Int, Int>>()
+private val artColorJobs = HashMap<String, kotlinx.coroutines.Deferred<Pair<Int, Int>?>>()
+private val artColorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+
+/** A cover's two colors: remembered, and worked out only once even when several parts of the screen ask together. */
+private suspend fun artColorsOf(ctx: android.content.Context, art: String): Pair<Int, Int>? {
+    synchronized(artColorCache) { artColorCache[art] }?.let { return it }
+    val job = synchronized(artColorJobs) {
+        artColorJobs.getOrPut(art) {
+            artColorScope.async {
+                try {
+                    // The size the library shows covers at, so it's usually downloaded already.
+                    val model = Library.artModel(art, 300) ?: return@async null
+                    val req = ImageRequest.Builder(ctx).data(model).allowHardware(false).size(160).build()
+                    val bmp = (ctx.imageLoader.execute(req).drawable as? BitmapDrawable)?.bitmap ?: return@async null
+                    val p = androidx.palette.graphics.Palette.from(bmp).generate()
+                    val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.dominantSwatch ?: p.mutedSwatch ?: return@async null
+                    val first = Color(sw.rgb)
+                    val second = secondColor(first, listOfNotNull(p.lightVibrantSwatch, p.darkVibrantSwatch, p.mutedSwatch, p.lightMutedSwatch, p.dominantSwatch).map { Color(it.rgb) })
+                    val out = first.toArgb() to second.toArgb()
+                    synchronized(artColorCache) { if (artColorCache.size > 200) artColorCache.clear(); artColorCache[art] = out }
+                    out
+                } finally {
+                    synchronized(artColorJobs) { artColorJobs.remove(art) }
+                }
+            }
+        }
+    }
+    return job.await()
+}
 
 /** Hue (0–360) and saturation (0–1) of a color. */
 private fun hueSat(c: Color): Pair<Float, Float> {
@@ -299,7 +321,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
         )
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // The song playing as a small spinning record (or its cover), like the big one in the player.
-            CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 150, speed = PlayerUi.speed)
+            CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 300, speed = PlayerUi.speed)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1042,11 +1064,14 @@ internal fun rememberPlayhead(): State<Long> {
 /** The lyric line being sung, under the song title. */
 @Composable
 private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> Unit) {
-    val head by rememberPlayhead()
-    val now = scrubMs ?: head
-    val idx = lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS }
+    val head = rememberPlayhead()
+    val scrub by rememberUpdatedState(scrubMs)
+    // Which line is being sung, worked out from the playhead (30 times a second) without redrawing this until the
+    // line actually changes.
+    val idx by remember(lines) { derivedStateOf { val now = scrub ?: head.value; lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS } } }
     // The line being sung (up to two lines long) and, dimmer, the one after it when that fits.
     var wrapped by remember { mutableStateOf(false) }
+    val measured = remember { { r: androidx.compose.ui.text.TextLayoutResult -> wrapped = r.lineCount > 1 } }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp).clickable(onClick = onOpen)) {
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
@@ -1056,7 +1081,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
             lineHeight = 22.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { wrapped = it.lineCount > 1 },
+            onTextLayout = measured,
         )
         val next = lines.drop(idx + 1).firstOrNull { it.text.isNotBlank() }?.text
         if (next != null && !wrapped) {

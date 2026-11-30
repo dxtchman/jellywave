@@ -219,7 +219,8 @@ fun rememberArtColors(art: String?): Pair<Color, Color> {
             colors = fallback to fallback
             return@LaunchedEffect
         }
-        val model = Library.artModel(art, 200) ?: return@LaunchedEffect
+        // The size the library shows covers at, so it's usually downloaded already.
+        val model = Library.artModel(art, 300) ?: return@LaunchedEffect
         val found = withContext(Dispatchers.IO) { com.andy.jellywave.ArtColors.colors(model.toString()) } ?: return@LaunchedEffect
         val first = Color(found.first)
         colors = first to secondColor(first, found.second.map { Color(it) })
@@ -348,7 +349,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
         )
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // The song playing as a small spinning record (or its cover), like the big one in the player.
-            CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 150, speed = PlayerUi.speed)
+            CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 300, speed = PlayerUi.speed)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1142,11 +1143,14 @@ internal fun rememberPlayhead(): State<Long> {
 /** The lyric line being sung, under the song title. */
 @Composable
 private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> Unit) {
-    val head by rememberPlayhead()
-    val now = scrubMs ?: head
-    val idx = lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS }
+    val head = rememberPlayhead()
+    val scrub by rememberUpdatedState(scrubMs)
+    // Which line is being sung, worked out from the playhead (30 times a second) without redrawing this until the
+    // line actually changes.
+    val idx by remember(lines) { derivedStateOf { val now = scrub ?: head.value; lines.indexOfLast { it.timeMs <= now + Lyrics.LEAD_MS } } }
     // The line being sung (up to two lines long) and, dimmer, the one after it when that fits.
     var wrapped by remember { mutableStateOf(false) }
+    val measured = remember { { r: androidx.compose.ui.text.TextLayoutResult -> wrapped = r.lineCount > 1 } }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp).clickable(onClick = onOpen)) {
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
@@ -1156,7 +1160,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, onOpen: () -> U
             lineHeight = 22.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { wrapped = it.lineCount > 1 },
+            onTextLayout = measured,
         )
         val next = lines.drop(idx + 1).firstOrNull { it.text.isNotBlank() }?.text
         if (next != null && !wrapped) {

@@ -69,7 +69,7 @@ fun rememberDiscSpin(degPerSec: Float, playing: Boolean, fps: Int = 0): FloatSta
  * coasting to a stop on pause. The light on it doesn't turn, so it reads as a real, shiny disc.
  */
 @Composable
-fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, speed: Float = 1f, fps: Int = 0) {
+fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, speed: Float = 1f, fps: Int = 0, artSize: Int = 1000) {
     val spin = rememberDiscSpin(45f * speed.coerceIn(0.5f, 2f), playing, fps)
     Box(modifier.clip(CircleShape), contentAlignment = Alignment.Center) {
         Art(
@@ -78,7 +78,7 @@ fun SpinningDisc(t: Track, playing: Boolean, modifier: Modifier = Modifier, spee
             // edge going round.
             Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.floatValue; scaleX = 1.1f; scaleY = 1.1f },
             corner = 2000.dp,
-            size = 1000,
+            size = artSize,
             track = t,
         )
         // The grooves, rings and light don't turn: drawn into a picture once for this size, then just copied.
@@ -132,7 +132,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.discOverlay() {
 @Composable
 fun CoverArt(t: Track, playing: Boolean, modifier: Modifier, corner: Dp, artSize: Int, speed: Float = 1f, fps: Int = 0) {
     androidx.compose.animation.Crossfade(Settings.discArt, modifier, label = "cover") { disc ->
-        if (disc) SpinningDisc(t, playing, Modifier.fillMaxSize(), speed, fps)
+        if (disc) SpinningDisc(t, playing, Modifier.fillMaxSize(), speed, fps, artSize)
         else Art(t.art, Modifier.fillMaxSize(), corner = corner, size = artSize, track = t)
     }
 }

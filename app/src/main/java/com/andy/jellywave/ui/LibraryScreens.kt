@@ -147,11 +147,11 @@ fun HomeScreen() {
     val scope = rememberCoroutineScope()
     val tabRow = rememberLazyListState()
     // Search happens right here, under the name and the source chips. What it looks through is worked out when you
-    // tap the box, or quietly a little after the app opens (not straight away: Made for you is being made then).
+    // tap the box, or quietly a while after the app opens (not straight away: everything else is loading then).
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var warm by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(20_000); warm = true }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(45_000); warm = true }
     val searchIndex = rememberSearchIndex(tracks, active = searching || warm, hurry = searching)
     val focusManager = LocalFocusManager.current
     val closeSearch = { query = ""; searching = false; focusManager.clearFocus() }
@@ -1204,13 +1204,24 @@ fun LibraryIcon() = Icon(Icons.Rounded.LibraryMusic, null)
 
 /** Search text: lowercase, accents and punctuation removed ("Beyoncé!" -> "beyonce"). */
 fun searchNorm(s: String): String {
-    // Most titles are plain ASCII: those skip taking the accents off.
-    val plain = if (s.all { it.code < 128 }) s.lowercase()
-    else java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD).replace(MARKS, "").lowercase()
-    return plain.replace("&", " and ").replace(NOT_WORD, " ").trim()
+    // Most titles are plain ASCII: those skip taking the accents off. Then one pass: letters and digits kept
+    // (lowercase), "&" as "and", anything else a single space.
+    val src = if (s.all { it.code < 128 }) s
+    else java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD).replace(MARKS, "")
+    val out = StringBuilder(src.length + 4)
+    var gap = true
+    for (ch in src) {
+        val c = ch.lowercaseChar()
+        when {
+            c in 'a'..'z' || c in '0'..'9' -> { out.append(c); gap = false }
+            c == '&' -> { if (!gap) out.append(' '); out.append("and "); gap = true }
+            !gap -> { out.append(' '); gap = true }
+        }
+    }
+    if (out.isNotEmpty() && out[out.length - 1] == ' ') out.setLength(out.length - 1)
+    return out.toString()
 }
 
 private val MARKS = Regex("\\p{M}+")
-private val NOT_WORD = Regex("[^a-z0-9]+")
 
 fun searchWords(q: String): List<String> = searchNorm(q).split(' ').filter { it.isNotBlank() }
