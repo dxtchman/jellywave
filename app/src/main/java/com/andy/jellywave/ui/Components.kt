@@ -434,6 +434,91 @@ fun AlbumCard(a: Album, onClick: () -> Unit) {
     }
 }
 
+/**
+ * A song as a tile, like an album: its cover, the title (in the accent colour while it plays) and the artist, with
+ * its ⋮ menu beside them. Tap to play, long-press to select (as in the lists), right-click for the menu on a
+ * computer. [small]: the phone's three-across size.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SongCard(t: Track, small: Boolean, onClick: () -> Unit) {
+    val playing = PlayerUi.currentKey == t.key
+    var menu by remember { mutableStateOf(false) }
+    val selecting = UiState.selected.isNotEmpty()
+    val isSelected = t.key in UiState.selectedKeys
+    val haptic = LocalHapticFeedback.current
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp))
+            .background(if (isSelected) JW.accent.copy(alpha = 0.16f) else Color.Transparent)
+            .combinedClickable(
+                onClick = { if (selecting) UiState.toggle(t, null) else onClick() },
+                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); UiState.toggle(t, null) },
+            )
+            .onRightClick { if (!selecting) menu = true }
+            .padding(start = if (small) 5.dp else 8.dp, end = if (small) 5.dp else 8.dp, top = if (small) 5.dp else 8.dp, bottom = 2.dp),
+    ) {
+        Box {
+            Art(t.art, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp, track = t)
+            if (selecting) {
+                Icon(
+                    if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    null,
+                    tint = if (isSelected) JW.accent else Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp),
+                )
+            }
+        }
+        Row(Modifier.padding(top = if (small) 4.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    t.title,
+                    color = if (playing) JW.accent else JW.text,
+                    fontWeight = if (playing) FontWeight.Bold else FontWeight.SemiBold,
+                    fontSize = if (small) 13.sp else 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (Library.isFavorite(t)) {
+                        Icon(Icons.Rounded.Favorite, null, tint = JW.accent, modifier = Modifier.size(11.dp))
+                        Spacer(Modifier.width(3.dp))
+                    }
+                    Text(t.artist, color = JW.dim, fontSize = if (small) 11.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (!selecting) {
+                Box {
+                    Icon(
+                        Icons.Rounded.MoreVert, "More", tint = JW.dim,
+                        modifier = Modifier.clip(CircleShape).clickable { menu = true }.padding(if (small) 2.dp else 4.dp).size(18.dp),
+                    )
+                    TrackMenu(listOf(t), menu, { menu = false })
+                }
+            }
+        }
+    }
+}
+
+/** An artist as a tile: their photo (or one of their covers) in a circle, the name and how much of them you have. */
+@Composable
+fun ArtistCard(name: String, picture: String?, cover: Track?, subtitle: String, small: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(if (small) 5.dp else 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Art(picture ?: cover?.art, Modifier.fillMaxWidth().aspectRatio(1f), corner = 2000.dp, track = if (picture == null) cover else null)
+        Spacer(Modifier.size(if (small) 5.dp else 8.dp))
+        Text(
+            name, fontWeight = FontWeight.SemiBold, fontSize = if (small) 13.sp else 14.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Text(
+            subtitle, color = JW.dim, fontSize = if (small) 11.sp else 12.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))

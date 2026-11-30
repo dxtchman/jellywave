@@ -1,5 +1,9 @@
 package com.andy.jellywave.ui
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 
 import androidx.compose.foundation.layout.heightIn
@@ -141,6 +145,10 @@ suspend fun frameSlot(ms: Long = 33) {
     val target = ((now + maxOf(ms, slot)) / slot) * slot
     delay((target - now).coerceAtLeast(1))
 }
+
+/** The smallest a library tile (album, song, artist) gets: album-sized in a wide window, three across when narrow. */
+@Composable
+fun libraryCell(): androidx.compose.ui.unit.Dp = if (LocalWide.current) 150.dp else 108.dp
 
 /** Right-click (a computer's way of "hold"), alongside a long press, which still works. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -335,6 +343,13 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
             AnimatedVisibility(visible = playerOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 NowPlayingScreen(onClose = { playerOpen = false })
             }
+            DesktopNp.barSheet?.let { which ->
+                DesktopPopup({ DesktopNp.barSheet = null }) {
+                    when (which) {
+                        "radio" -> RadioSheet { DesktopNp.barSheet = null }
+                    }
+                }
+            }
             AddToPlaylistDialog()
             AdventureDialog()
             CreditsDialog()
@@ -506,6 +521,7 @@ private fun DesktopPlayerBar(playerOpen: Boolean, onOpen: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
     val t = PlayerUi.current ?: return
@@ -525,6 +541,12 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
     }
     var wave by remember(t.key) { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(t.key, Settings.waveform) { wave = if (Settings.waveform) com.andy.jellywave.Waveforms.load(t) else null }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // On a big screen the song (left) and the buttons and volume (right) are drawn larger, filling their sides, and
+    // the waveform gets wider; the bar keeps its height.
+    val grow = (maxWidth / 1600.dp).coerceIn(1f, 1.4f)
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val sideDensity = androidx.compose.ui.unit.Density(d.density * grow, d.fontScale)
     Column(Modifier.fillMaxWidth()) {
         // A hairline between the page and the bar.
         Box(Modifier.fillMaxWidth().height(1.dp).background(JW.text.copy(alpha = 0.06f)))
@@ -535,7 +557,9 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left: the song (opens the full player), thumbs down and heart.
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides sideDensity) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1f, fill = false).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -559,9 +583,11 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                 val fav = Library.isFavorite(t)
                 BarButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, 21.dp) { Library.toggleFavorite(t) }
             }
+            }
+            }
             // Middle: the playback buttons, and under them the song's waveform with the times beside it.
             Column(
-                Modifier.weight(1.4f).widthIn(max = 700.dp).padding(horizontal = 12.dp),
+                Modifier.weight(1.4f).widthIn(max = 700.dp * grow).padding(horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -574,11 +600,26 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                         Icon(if (PlayerUi.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = JW.bg, modifier = Modifier.size(22.dp))
                     }
                     BarButton(Icons.Rounded.SkipNext, "Next", false, 26.dp, tint = JW.text, onClick = PlayerUi::next)
+                    // Click: repeat off / all / one. Right-click (or hold): what plays when the queue runs out, as in the player.
                     val radioOn = Settings.radioMode != "off"
-                    BarButton(
-                        if (radioOn) Icons.Rounded.AllInclusive else if (PlayerUi.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        "Repeat", radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF, 18.dp, onClick = PlayerUi::cycleRepeat,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).onRightClick { DesktopNp.barSheet = "radio" }
+                                .combinedClickable(onClick = PlayerUi::cycleRepeat, onLongClick = { DesktopNp.barSheet = "radio" }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (radioOn) Icons.Rounded.Radio else if (PlayerUi.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                if (radioOn) "Radio: ${com.andy.jellywave.Radio.title(Settings.radioMode)}" else "Repeat",
+                                tint = if (radioOn || PlayerUi.repeat != Player.REPEAT_MODE_OFF) JW.accent else JW.dim,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Text(
+                            "right click", fontSize = 9.sp, color = JW.dim, maxLines = 1, softWrap = false,
+                            modifier = Modifier.align(Alignment.BottomCenter).offset(y = 5.dp).wrapContentWidth(unbounded = true),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -593,7 +634,9 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                 }
             }
             // Right: lyrics, up next, Automix, EQ and the volume.
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides sideDensity) {
+            Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 BarButton(Icons.Rounded.FormatQuote, "Lyrics", false, 19.dp) { Settings.lyricsOpen = true; DesktopNp.rightPane = "lyrics"; onOpen() }
                 BarButton(Icons.AutoMirrored.Rounded.QueueMusic, "Up next", false, 20.dp) { DesktopNp.rightPane = "queue"; onOpen() }
                 BarButton(Icons.Rounded.AllInclusive, "Automix", Settings.beatmatch, 20.dp) {
@@ -607,9 +650,12 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                     vol = if (vol > 0f) 0f else 0.8f
                     DesktopPlayback.setUserVolume(vol)
                 }
-                VolumeSlider(vol, Modifier.width(104.dp)) { vol = it; DesktopPlayback.setUserVolume(it) }
+                VolumeSlider(vol, Modifier.width(120.dp)) { vol = it; DesktopPlayback.setUserVolume(it) }
+            }
+            }
             }
         }
+    }
     }
 }
 
@@ -667,4 +713,6 @@ object DesktopNp {
     var rightPane by mutableStateOf("lyrics")
     /** Opens one of the player's options from outside it (the bar, testing). */
     var openSheet by mutableStateOf<String?>(null)
+    /** One of the player's options opened from the player bar, shown over the page without opening the player. */
+    var barSheet by mutableStateOf<String?>(null)
 }

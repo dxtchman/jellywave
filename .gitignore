@@ -4,3 +4,6 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# JVM crash reports
+hs_err_pid*.log

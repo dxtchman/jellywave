@@ -20,6 +20,8 @@ data class SourceFormat(val codec: String, val rate: Int, val bits: Int, val cha
  * encoder padding so albums are gapless.
  */
 class Decoder(val item: EngineItem, startMs: Long) {
+    private companion object { val LOG = System.getenv("JELLYWAVE_DEBUG") != null }
+
     private val chunks = ConcurrentLinkedQueue<FloatArray>()
     private val queued = AtomicLong(0)
     private val generation = AtomicInteger(0)
@@ -54,9 +56,13 @@ class Decoder(val item: EngineItem, startMs: Long) {
 
     private fun run() {
         var g: FFmpegFrameGrabber? = null
+        var stream: StreamSource? = null
         try {
             item.prepare?.invoke()
-            g = FFmpegFrameGrabber(item.url).apply {
+            // Songs on a server are downloaded by the app and read from a file here (instant seeking); FFmpeg reads
+            // other addresses (live transcodes) itself.
+            stream = StreamSource.open(item.url, item.headers, fillAll = true)
+            g = (if (stream != null) FFmpegFrameGrabber(stream, Int.MAX_VALUE) else FFmpegFrameGrabber(item.url)).apply {
                 sampleMode = FrameGrabber.SampleMode.FLOAT
                 setOption("reconnect", "1")
                 setOption("reconnect_streamed", "1")
@@ -65,6 +71,9 @@ class Decoder(val item: EngineItem, startMs: Long) {
                 setOption("rw_timeout", "20000000")
                 setOption("user_agent", "Jellywave/0.3")
                 if (item.headers.isNotEmpty()) setOption("headers", item.headers.entries.joinToString("") { "${it.key}: ${it.value}\r\n" })
+                // MP3: jump by the file's table of contents or its constant bitrate (one read) instead of reading
+                // through it to find the spot.
+                setOption("fflags", "fastseek")
             }
             g.start()
             rate = g.sampleRate.takeIf { it > 0 } ?: 44_100
@@ -79,7 +88,10 @@ class Decoder(val item: EngineItem, startMs: Long) {
                 val s = seekTo
                 if (s >= 0) {
                     seekTo = -1
+                    val t0 = System.nanoTime()
                     runCatching { g.timestamp = s * 1000 }
+                    if (LOG) System.err.println("[decode] seek to ${s / 1000}s: FFmpeg took ${(System.nanoTime() - t0) / 1_000_000} ms, ${(System.nanoTime() - askedAt) / 1_000_000} ms since asked")
+                    firstAfterSeek = true
                 }
                 if (queued.get() > rate.toLong() * channels * 8) { // eight seconds ahead is plenty
                     Thread.sleep(10)
@@ -92,6 +104,10 @@ class Decoder(val item: EngineItem, startMs: Long) {
                 if (gen != generation.get()) continue // a seek happened while this was decoded
                 chunks.add(chunk)
                 queued.addAndGet(chunk.size.toLong())
+                if (firstAfterSeek) {
+                    firstAfterSeek = false
+                    if (LOG) System.err.println("[decode] first sound after the seek: ${(System.nanoTime() - askedAt) / 1_000_000} ms since asked")
+                }
             }
             if (!stopped) eof = true
         } catch (e: Throwable) {
@@ -102,6 +118,7 @@ class Decoder(val item: EngineItem, startMs: Long) {
         } finally {
             runCatching { g?.stop() }
             runCatching { g?.release() }
+            stream?.close()
         }
     }
 
@@ -211,7 +228,11 @@ class Decoder(val item: EngineItem, startMs: Long) {
     /** Frames ready to read without waiting. */
     fun ready(): Long = queued.get() / channels + ((leftover?.size ?: 0) - leftoverPos) / channels
 
+    @Volatile private var askedAt = 0L
+    @Volatile private var firstAfterSeek = false
+
     fun seek(ms: Long) {
+        askedAt = System.nanoTime()
         generation.incrementAndGet()
         chunks.clear()
         queued.set(0)

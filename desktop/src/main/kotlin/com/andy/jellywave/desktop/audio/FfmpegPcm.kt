@@ -10,7 +10,9 @@ import java.nio.ShortBuffer
  */
 object FfmpegPcm {
     fun decode(src: String, startUs: Long, maxUs: Long, onChunk: (ShortBuffer, Int, Int, Long) -> Boolean): Boolean {
-        val g = FFmpegFrameGrabber(src)
+        // Read through the app's own download (only the parts measured), not FFmpeg's networking.
+        val stream = StreamSource.open(src, emptyMap(), fillAll = false)
+        val g = if (stream != null) FFmpegFrameGrabber(stream, Int.MAX_VALUE) else FFmpegFrameGrabber(src)
         return try {
             g.sampleMode = FrameGrabber.SampleMode.SHORT
             g.setOption("user_agent", "Jellywave/0.3")
@@ -44,6 +46,7 @@ object FfmpegPcm {
         } finally {
             runCatching { g.stop() }
             runCatching { g.release() }
+            stream?.close()
         }
     }
 }

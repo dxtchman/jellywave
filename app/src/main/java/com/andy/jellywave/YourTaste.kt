@@ -168,8 +168,8 @@ object YourTaste {
         rebuild(force = true)
     }
 
-    /** How many things have been logged (for the taste screen). */
-    fun eventCount(): Int = events().size
+    /** How many listens have been logged (for the taste screen): "don't play this" and taking it back aren't listens. */
+    fun eventCount(): Int = events().count { it.kind == Kind.PLAY || it.kind == Kind.SKIP }
 
         /** One line about what was learned, for Settings. */
     fun describe(): String {

@@ -649,7 +649,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
 /** Hold the repeat button: what to play when the queue runs out. */
 @Composable
-private fun RadioSheet(onDone: () -> Unit) {
+internal fun RadioSheet(onDone: () -> Unit) {
     val icons = mapOf(
         "similar" to Icons.Rounded.Hearing,
         "continuous" to Icons.Rounded.Route,

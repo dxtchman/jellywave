@@ -34,6 +34,8 @@ dependencies {
     implementation("org.bytedeco:javacpp:1.5.10:$ffmpegPlatform")
     implementation("org.bytedeco:ffmpeg:6.1.1-1.5.10")
     implementation("org.bytedeco:ffmpeg:6.1.1-1.5.10:$ffmpegPlatform")
+    // Songs are downloaded by the app (instant seeking) and handed to FFmpeg; the same OkHttp the core uses.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Core Audio (Mac sample-rate switching), WASAPI exclusive (Windows) and the system media controls.
     implementation("net.java.dev.jna:jna:5.15.0")
     implementation("net.java.dev.jna:jna-platform:5.15.0")
@@ -52,6 +54,12 @@ tasks.register<JavaExec>("ffmpegCheck") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("com.andy.jellywave.desktop.FfmpegCheckKt")
     args(project.findProperty("input")?.toString() ?: "")
+}
+
+tasks.register<JavaExec>("seekCheck") {
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.andy.jellywave.desktop.SeekCheck")
+    args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
 }
 
 tasks.register<JavaExec>("engineCheck") {

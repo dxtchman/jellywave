@@ -72,15 +72,26 @@ class JavaSoundOut private constructor(
     override val channels = 2
     private val packer = Packer(bits)
 
+    private var fed = 0L
+    private var lastWrite = 0L
+
     override fun write(buf: FloatArray, frames: Int, exact: Boolean) {
         val n = packer.pack(buf, frames * channels, exact)
+        // A dropout: the line had (nearly) run dry before this block came. Not counted for the first second after a
+        // start, pause or seek, when it starts empty.
+        if (fed > rate && line.isRunning && line.available() >= line.bufferSize - n) {
+            Outputs.dropouts++
+            if (Outputs.logDropouts) System.err.println("[audio] dropout ${Outputs.dropouts}: ${System.currentTimeMillis() - lastWrite} ms since the last block")
+        }
         line.write(packer.bytes, 0, n)
+        fed += frames
+        lastWrite = System.currentTimeMillis()
     }
 
     override fun framesPlayed(): Long = line.longFramePosition
     override fun start() = line.start()
-    override fun stop() = line.stop()
-    override fun flush() = line.flush()
+    override fun stop() { line.stop(); fed = 0 }
+    override fun flush() { line.flush(); fed = 0 }
     override fun drain() { runCatching { line.drain() } }
     override fun close() { runCatching { line.stop(); line.close() } }
 
@@ -116,6 +127,10 @@ class JavaSoundOut private constructor(
 
 /** Opens the best output for a song at [rate]: exclusive where asked and possible, else shared. */
 object Outputs {
+    /** How many times the sound ran dry (logged when JELLYWAVE_DEBUG is set). */
+    @Volatile var dropouts = 0
+    val logDropouts = System.getenv("JELLYWAVE_DEBUG") != null
+
     private val os = System.getProperty("os.name").lowercase()
     val isWindows = os.contains("win")
     val isMac = os.contains("mac")

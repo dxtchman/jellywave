@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -274,7 +275,7 @@ fun sortSongs(tracks: List<Track>, sort: Int): List<Track> = when (sort) {
 @Composable
 private fun SongsTab(tracks: List<Track>) {
     val sorted by remember(tracks) { derivedStateOf { sortSongs(tracks, Settings.songSort) } }
-    val state = rememberLazyListState()
+    val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val letters = remember(sorted, Settings.songSort) {
         when (Settings.songSort) {
@@ -284,10 +285,16 @@ private fun SongsTab(tracks: List<Track>) {
             else -> emptyMap()
         }
     }
+    val cell = libraryCell()
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(end = if (letters.size > 1) ScrubberWidth else 0.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(cell),
+        state = grid,
+        contentPadding = PaddingValues(start = 8.dp, end = if (letters.size > 1) ScrubberWidth else 8.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${sorted.size} songs", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 SortButton(songSorts, Settings.songSort) { Settings.songSort = it }
                 TextButton(onClick = { PlayerUi.play(sorted, shuffled = true) }) {
@@ -296,10 +303,10 @@ private fun SongsTab(tracks: List<Track>) {
             }
         }
         itemsIndexed(sorted, key = { _, t -> t.key }) { i, t ->
-            TrackRow(t, onClick = { PlayerUi.play(sorted, i) })
+            SongCard(t, small = cell < 140.dp) { PlayerUi.play(sorted, i) }
         }
     }
-    LetterScrubber(letters) { i -> scope.launch { state.scrollToItem(i + 1) } }
+    LetterScrubber(letters) { i -> scope.launch { grid.scrollToItem(i + 1) } }
     }
 }
 
@@ -351,7 +358,7 @@ private fun AlbumsTab(tracks: List<Track>) {
     }
     Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
+        columns = GridCells.Adaptive(libraryCell()),
         state = grid,
         contentPadding = PaddingValues(start = 8.dp, end = if (letters.size > 1) ScrubberWidth else 8.dp),
         modifier = Modifier.fillMaxSize(),
@@ -376,29 +383,40 @@ private fun ArtistsTab(tracks: List<Track>) {
         val all = Library.artists(tracks)
         if (favFirst) all.filter { Library.isFavoriteArtist(it.name) } else all
     }
-    val state = rememberLazyListState()
+    val photos by androidx.compose.runtime.produceState(emptyMap<String, String>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ArtistPhotos.get() }
+    }
+    val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     // Artists are sorted without a leading "The", so file them that way too.
     val letters = remember(artists) { Letters.firstIndex(artists) { it.name.lowercase().removePrefix("the ") } }
+    val cell = libraryCell()
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().padding(end = if (letters.size > 1) ScrubberWidth else 0.dp), state = state) {
-        item {
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(cell),
+        state = grid,
+        contentPadding = PaddingValues(start = 8.dp, end = if (letters.size > 1) ScrubberWidth else 8.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${artists.size} artists", color = JW.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 FilterChip(selected = favFirst, onClick = { favFirst = !favFirst }, label = { Text("Favorites") }, leadingIcon = { Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp)) })
             }
         }
         items(artists, key = { it.name.lowercase() }) { a ->
-            ListRow(
-                title = a.name,
-                subtitle = (if (Library.isFavoriteArtist(a.name)) "♥ " else "") + "${a.albumCount} album${if (a.albumCount == 1) "" else "s"} • ${a.tracks.size} songs",
-                art = a.tracks.firstNotNullOfOrNull { it.art },
-                round = true,
-                onClick = { nav.push(Route.ArtistR(a.name)) },
-            )
+            val small = cell < 140.dp
+            ArtistCard(
+                name = a.name,
+                picture = photos[a.name.lowercase()],
+                cover = a.tracks.firstOrNull { it.art != null } ?: a.tracks.firstOrNull(),
+                subtitle = (if (Library.isFavoriteArtist(a.name)) "♥ " else "") +
+                    (if (small) "${a.tracks.size} songs" else "${a.albumCount} album${if (a.albumCount == 1) "" else "s"} • ${a.tracks.size} songs"),
+                small = small,
+            ) { nav.push(Route.ArtistR(a.name)) }
         }
     }
-    LetterScrubber(letters) { i -> scope.launch { state.scrollToItem(i + 1) } }
+    LetterScrubber(letters) { i -> scope.launch { grid.scrollToItem(i + 1) } }
     }
 }
 

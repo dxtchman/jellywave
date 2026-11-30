@@ -74,7 +74,7 @@ object Dj {
         val out = HashSet<String>()
         runCatching { for (p in PlayLog.all()) if (p.at >= since) out += p.key }
         // Skipped songs too (the taste log has every listen, however short).
-        runCatching { for (e in YourTaste.events()) if (e.at >= since) out += e.key }
+        runCatching { for (e in YourTaste.events()) if (e.at >= since && (e.kind == com.andy.jellywave.mix.TasteModel.Kind.PLAY || e.kind == com.andy.jellywave.mix.TasteModel.Kind.SKIP)) out += e.key }
         Engine.player?.let { pl ->
             val now = if (Looper.myLooper() == Looper.getMainLooper()) pl.currentMediaItem?.mediaId
                 else runCatching { kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Main) { pl.currentMediaItem?.mediaId } }.getOrNull()

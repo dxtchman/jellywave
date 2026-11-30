@@ -123,6 +123,20 @@ private fun app() {
                         org.jetbrains.skia.Image.makeFromBitmap(bmp).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)?.bytes?.let { java.io.File(path).writeBytes(it) }
                     }
                 }
+                com.andy.jellywave.ui.DebugControl.wheel = { x, y, notches ->
+                    javax.swing.SwingUtilities.invokeLater {
+                        val root = window.contentPane
+                        val target = javax.swing.SwingUtilities.getDeepestComponentAt(root, x, y) ?: root
+                        val pt = javax.swing.SwingUtilities.convertPoint(root, x, y, target)
+                        val now = System.currentTimeMillis()
+                        target.dispatchEvent(
+                            java.awt.event.MouseWheelEvent(
+                                target, java.awt.event.MouseEvent.MOUSE_WHEEL, now, 0, pt.x, pt.y, x, y, 0, false,
+                                java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, notches, notches.toDouble(),
+                            ),
+                        )
+                    }
+                }
                 kotlinx.coroutines.delay(1500)
                 com.andy.jellywave.ui.DesktopUi.software = window.renderApi.name.startsWith("SOFTWARE")
             }

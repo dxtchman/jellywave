@@ -150,8 +150,14 @@ class TasteModel private constructor(
                         add(e.key, -1f * decay(e.at))
                         if (nowSec - e.at < 30L * 86400) recentSkips[e.key] = (recentSkips[e.key] ?: 0) + 1
                     }
-                    Kind.DISLIKE -> { disliked += e.key; add(e.key, -6f) }
-                    Kind.UNDISLIKE -> { disliked -= e.key; add(e.key, 6f) }
+                    // Only the first "don't play this" counts against it, and taking it back only gives back
+                    // what it took (a song left out for its skips isn't suddenly a favorite when let back in).
+                    Kind.DISLIKE -> if (disliked.add(e.key)) add(e.key, -6f)
+                    Kind.UNDISLIKE -> {
+                        if (disliked.remove(e.key)) add(e.key, 6f)
+                        // "Let it back in" also forgives the skips that left it out.
+                        recentSkips.remove(e.key)
+                    }
                 }
             }
             // Older plays from history (imported, or counted before this log existed).

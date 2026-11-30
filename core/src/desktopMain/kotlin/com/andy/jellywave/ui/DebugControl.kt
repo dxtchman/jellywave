@@ -14,12 +14,14 @@ import java.io.File
  * For testing the desktop app without a mouse (developers only, off unless JELLYWAVE_DEBUG is set): commands
  * written one per line to <data folder>/debug.cmd are run, and the player's state is written to debug.out.
  * Commands: shuffle, play, toggle, next, prev, seek:<ms>, dj, player, close, nav:<home|eq|settings|search|stats|taste|import>,
- * tab:<n>, lyrics, queue, automix:<on|off>, status.
+ * tab:<n>, lyrics, queue, automix:<on|off>, status, wheel:<x>:<y>:<notches>:<times>:<ms between>.
  */
 object DebugControl {
     private val on = System.getenv("JELLYWAVE_DEBUG") != null
     /** Saves a picture of the window to a file (set by the desktop app). */
     @Volatile var screenshot: ((String) -> Unit)? = null
+    /** Turns the mouse wheel over the window at (x, y) by this many notches, without moving the real pointer (set by the desktop app). */
+    @Volatile var wheel: ((Int, Int, Int) -> Unit)? = null
 
     @Composable
     fun Hook(nav: Nav, setPlayer: (Boolean) -> Unit) {
@@ -96,6 +98,10 @@ object DebugControl {
             c.startsWith("toast:") -> Library.toast(c.removePrefix("toast:"))
             c == "update" -> UiState.scope.launch { com.andy.jellywave.Updater.check(Library.app, manual = true) }
             c.startsWith("shot:") -> screenshot?.invoke(c.removePrefix("shot:"))
+            c.startsWith("wheel:") -> {
+                val p = c.removePrefix("wheel:").split(':').map { it.toInt() }
+                UiState.scope.launch { repeat(p.getOrElse(3) { 1 }) { wheel?.invoke(p[0], p[1], p[2]); delay(p.getOrElse(4) { 16 }.toLong()) } }
+            }
         }
     }
 }

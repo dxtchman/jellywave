@@ -56,6 +56,29 @@ class TasteModelTest {
         assertFalse("a2" in undone.avoid)
     }
 
+    @Test fun lettingASkippedSongBackInClearsItWithoutMakingItAFavorite() {
+        val skips = listOf(skip("b2", 3), skip("b2", 1))
+        val before = TasteModel.build(skips, emptyList(), lib, nowSec = now)
+        assertTrue("b2" in before.avoid)
+        val after = TasteModel.build(skips + Event("b2", now - 10, 0, 0, Kind.UNDISLIKE), emptyList(), lib, nowSec = now)
+        assertFalse("b2" in after.avoid)
+        // Taking back a "don't play this" that was never given changes nothing else.
+        assertEquals(before.songs.getValue("b2"), after.songs.getValue("b2"), 1e-4f)
+        // Skipped twice more afterwards: left out again.
+        val again = TasteModel.build(skips + Event("b2", now - 10, 0, 0, Kind.UNDISLIKE) + skip("b2", 0) + skip("b2", 0).copy(at = now - 1), emptyList(), lib, nowSec = now)
+        assertTrue("b2" in again.avoid)
+    }
+
+    @Test fun dislikingTwiceThenUndoingEndsWhereItStarted() {
+        val base = TasteModel.build(listOf(play("a1")), emptyList(), lib, nowSec = now)
+        val m = TasteModel.build(
+            listOf(play("a1"), Event("a1", now - 30, 0, 0, Kind.DISLIKE), Event("a1", now - 20, 0, 0, Kind.DISLIKE), Event("a1", now - 10, 0, 0, Kind.UNDISLIKE)),
+            emptyList(), lib, nowSec = now,
+        )
+        assertFalse("a1" in m.avoid)
+        assertEquals(base.songs.getValue("a1"), m.songs.getValue("a1"), 1e-4f)
+    }
+
     @Test fun skippedOverAndOverIsAvoidedForAWhile() {
         val m = TasteModel.build(listOf(skip("b2", 3), skip("b2", 1)), emptyList(), lib, nowSec = now)
         assertTrue("b2" in m.avoid)
