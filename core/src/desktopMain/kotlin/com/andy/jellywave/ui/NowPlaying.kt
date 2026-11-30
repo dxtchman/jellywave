@@ -474,9 +474,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             // Sing on the left, Switch it up on the right, in the same spot with or without the lyrics. Turning Sing on
             // from the cover opens the lyrics (that's where you sing along).
             SingControls(onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true }; DesktopNp.rightPane = "lyrics" })
-            Row(verticalAlignment = Alignment.Top) {
+            // The title across the whole width; under it the album and artist, with thumbs down and the heart on the
+            // right, centered on those two lines.
+            Text(t.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(t.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.basicMarquee())
                     run {
                         Text(
                             t.album.ifBlank { " " },
@@ -496,9 +498,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         modifier = Modifier.clickable { onClose(); nav.push(Route.ArtistR(t.artistOrAlbumArtist)) },
                     )
                 }
-                // Thumbs down (never again in the DJ, mixes or radio) next to the heart, both centered between the
-                // title and album lines.
-                Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Thumbs down (never again in the DJ, mixes or radio) next to the heart.
+                Row(verticalAlignment = Alignment.CenterVertically) {
                 val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
                 IconButton(onClick = {
                     if (disliked) {
@@ -516,8 +517,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     )
                 }
                 val fav = Library.isFavorite(t)
-                IconButton(onClick = { Library.toggleFavorite(t) }, modifier = Modifier.size(56.dp)) {
-                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.text, modifier = Modifier.size(34.dp))
+                IconButton(onClick = { Library.toggleFavorite(t) }, modifier = Modifier.size(50.dp)) {
+                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) JW.accent else JW.text, modifier = Modifier.size(32.dp))
                 }
                 }
             }

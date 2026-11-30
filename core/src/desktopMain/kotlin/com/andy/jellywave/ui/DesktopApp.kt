@@ -4,7 +4,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 
 import androidx.compose.foundation.layout.heightIn
@@ -436,7 +435,7 @@ private class SideItem(val label: String, val icon: ImageVector, val route: Rout
 private val sideTop = listOf(
     SideItem("Home", Icons.Rounded.Home, Route.Home, 0),
     SideItem("Search", Icons.Rounded.Search, Route.Search),
-    SideItem("DJ Deck", Icons.Rounded.Headset, Route.DjR),
+    SideItem("DJ Deck", com.andy.jellywave.dj.DjDeckIcon, Route.DjR),
 )
 private val sideLibrary = listOf(
     SideItem("Songs", Icons.Rounded.MusicNote, Route.Home, 1),

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Route
@@ -331,7 +330,7 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
         MenuItem("Play next", Icons.Rounded.SkipNext) { onDismiss(); PlayerUi.playNext(tracks) }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { onDismiss(); PlayerUi.addToQueue(tracks) }
         MenuItem("Add to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { onDismiss(); UiState.addToPlaylist = tracks }
-        MenuItem("Send to DJ Deck", Icons.Rounded.Headset) {
+        MenuItem("Send to DJ Deck", com.andy.jellywave.dj.DjDeckIcon) {
             onDismiss()
             tracks.forEach { com.andy.jellywave.dj.DjBrowser.add(it) }
             com.andy.jellywave.Library.toast(if (tracks.size == 1) "On the DJ Deck's list" else "${tracks.size} songs on the DJ Deck's list")

@@ -49,7 +49,6 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PushPin
@@ -102,7 +101,19 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -134,6 +145,14 @@ fun HomeScreen() {
     val tab = pager.currentPage
     val scope = rememberCoroutineScope()
     val tabRow = rememberLazyListState()
+    // Search happens right here, under the name and the source chips: worked out in the background while the
+    // home screen shows, so it's ready the moment you tap the box.
+    val searchIndex = rememberSearchIndex(tracks)
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val closeSearch = { query = ""; searching = false; focusManager.clearFocus() }
+    BackHandler(searching) { closeSearch() }
     LaunchedEffect(pager.currentPage) {
         Settings.homeTab = pager.currentPage
         // Keep the selected tab name in view when you swipe to it.
@@ -145,7 +164,7 @@ fun HomeScreen() {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Sonicwave", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = JW.text, modifier = Modifier.weight(1f))
+            FitTitle("Sonicwave", 26.sp, Modifier.weight(1f))
             if (Server.signedIn) {
                 if (Library.syncing) {
                     CircularProgressIndicator(Modifier.size(20.dp).padding(2.dp), strokeWidth = 2.dp)
@@ -157,7 +176,7 @@ fun HomeScreen() {
             IconButton(onClick = { nav.push(Route.DevicesR) }) {
                 Icon(if (com.andy.jellywave.CastDevices.castingTo != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast, "Devices", tint = if (com.andy.jellywave.CastDevices.castingTo != null) JW.accent else JW.text)
             }
-            IconButton(onClick = { nav.push(Route.DjR) }) { Icon(Icons.Rounded.Headset, "DJ Deck") }
+            IconButton(onClick = { nav.push(Route.DjR) }) { Icon(com.andy.jellywave.dj.DjDeckIcon, "DJ Deck") }
             IconButton(onClick = { nav.push(Route.StatsR) }) { Icon(Icons.Rounded.BarChart, "Stats") }
             IconButton(onClick = { nav.push(Route.SettingsR) }) { Icon(Icons.Rounded.Settings, "Settings") }
         }
@@ -165,15 +184,7 @@ fun HomeScreen() {
         SourceChips()
 
         // Search, right where you look for things: between where songs come from and the tabs.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(44.dp)
-                .clip(RoundedCornerShape(22.dp)).background(JW.surface2).clickable { nav.push(Route.Search) }.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.Search, "Search", tint = JW.dim, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("Songs, albums, artists", color = JW.dim, fontSize = 15.sp)
-        }
+        SearchBox(query, searching, onQuery = { query = it }, onOpen = { searching = true }, onClose = closeSearch)
 
         if (Settings.offline) {
             Row(
@@ -187,6 +198,8 @@ fun HomeScreen() {
             }
         }
 
+        Box(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxSize()) {
         LazyRow(state = tabRow, contentPadding = PaddingValues(horizontal = 10.dp)) {
             itemsIndexed(tabs) { i, name ->
                 val sel = i == tab
@@ -220,6 +233,58 @@ fun HomeScreen() {
             }
             }
         }
+        }
+        if (searching) SearchResults(query, searchIndex, Modifier.fillMaxSize().background(JW.bg))
+        }
+    }
+}
+
+/** One line of [text] at up to [max], made a little smaller only when the space is too narrow for all of it. */
+@Composable
+private fun FitTitle(text: String, max: androidx.compose.ui.unit.TextUnit, modifier: Modifier) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val width = remember(text, max) {
+            measurer.measure(text, TextStyle(fontSize = max, fontWeight = FontWeight.ExtraBold), softWrap = false, maxLines = 1).size.width
+        }
+        val room = constraints.maxWidth
+        val size = if (width <= room || width == 0) max else max * (room.toFloat() / width * 0.97f)
+        Text(text, fontSize = size, fontWeight = FontWeight.ExtraBold, color = JW.text, maxLines = 1, softWrap = false)
+    }
+}
+
+/** The search box on the home screen: type right in it; the X (or back) closes the search. */
+@Composable
+private fun SearchBox(query: String, open: Boolean, onQuery: (String) -> Unit, onOpen: () -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val shape = RoundedCornerShape(8.dp)
+    // Square-cornered and outlined like the source chips above it.
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(46.dp)
+            .clip(shape).background(JW.surface2)
+            .border(1.dp, if (open) JW.accent.copy(alpha = 0.7f) else androidx.compose.material3.MaterialTheme.colorScheme.outline, shape)
+            .clickable { focus.requestFocus(); keyboard?.show() }
+            .padding(start = 14.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = if (open) JW.accent else JW.dim, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text("Songs, albums, artists", color = JW.dim, fontSize = 15.sp, maxLines = 1)
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = TextStyle(color = JW.text, fontSize = 15.sp),
+                cursorBrush = SolidColor(JW.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) onOpen() },
+            )
+        }
+        if (open) IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close search", tint = JW.dim) }
+        else Spacer(Modifier.width(12.dp))
     }
 }
 
@@ -980,33 +1045,7 @@ fun SearchScreen() {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val all by remember { derivedStateOf { Library.visible() } }
-    val query = q.trim().lowercase()
-    // Every word of the search, anywhere in title, artist and album ("numb linkin park" finds Numb by Linkin
-    // Park), ignoring case, accents and punctuation. Songs whose title matches come first.
-    val words = remember(query) { searchWords(query) }
-    val hay = remember(all) { all.associateWith { searchNorm("${it.title} ${it.artist} ${it.albumArtist} ${it.album}") } }
-    val songs = remember(words, hay) {
-        if (query.length < 2 || words.isEmpty()) emptyList() else all.filter { t -> val h = hay[t]!!; words.all { h.contains(it) } }
-            .sortedBy { t ->
-                val title = searchNorm(t.title)
-                val q2 = words.joinToString(" ")
-                when {
-                    title == q2 -> 0
-                    title.startsWith(q2) -> 1
-                    words.all { title.contains(it) } -> 2
-                    words.any { title.contains(it) } -> 3
-                    else -> 4
-                }
-            }.take(200)
-    }
-    val albums = remember(words, all) {
-        if (query.length < 2 || words.isEmpty()) emptyList()
-        else Library.albums(all.filter { t -> val h = searchNorm("${t.album} ${t.albumArtist}"); words.all { h.contains(it) } }).take(30)
-    }
-    val artists = remember(words, all) {
-        if (query.length < 2 || words.isEmpty()) emptyList()
-        else Library.artists(all).filter { a -> val h = searchNorm(a.name); words.all { h.contains(it) } }.take(20)
-    }
+    val index = rememberSearchIndex(all)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
             IconButton(onClick = nav.pop) { Icon(Icons.Rounded.Close, "Close") }
@@ -1020,30 +1059,117 @@ fun SearchScreen() {
                     focusedContainerColor = JW.surface2, unfocusedContainerColor = JW.surface2,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.weight(1f).padding(end = 12.dp).focusRequester(focus),
             )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (artists.isNotEmpty()) {
-                item { SectionTitle("Artists") }
-                items(artists, key = { "ar" + it.name }) { a ->
-                    ListRow(a.name, "${a.tracks.size} songs", art = a.tracks.firstNotNullOfOrNull { it.art }, round = true, onClick = { nav.push(Route.ArtistR(a.name)) })
-                }
+        SearchResults(q, index, Modifier.fillMaxSize())
+    }
+}
+
+/** The search index for [all], built in the background (null until it's ready; instant when it's been built before). */
+@Composable
+fun rememberSearchIndex(all: List<Track>): SearchIndex? {
+    val index by produceState<SearchIndex?>(null, all) { value = withContext(Dispatchers.Default) { SearchIndex.of(all) } }
+    return index
+}
+
+/** Artists, albums and songs matching [query], looked up off the main thread so typing never waits. */
+@Composable
+fun SearchResults(query: String, index: SearchIndex?, modifier: Modifier) {
+    val nav = LocalNav.current
+    val res by produceState(SearchIndex.Results.NONE, query, index) {
+        if (index != null) value = withContext(Dispatchers.Default) { index.find(query) }
+    }
+    val asked = query.trim().length >= 2
+    LazyColumn(modifier) {
+        if (asked && index == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+        if (res.artists.isNotEmpty()) {
+            item { SectionTitle("Artists") }
+            items(res.artists, key = { "ar" + it.name }) { a ->
+                ListRow(a.name, "${a.tracks.size} songs", art = a.tracks.firstNotNullOfOrNull { it.art }, round = true, onClick = { nav.push(Route.ArtistR(a.name)) })
             }
-            if (albums.isNotEmpty()) {
-                item { SectionTitle("Albums") }
-                items(albums, key = { "al" + it.key }) { a ->
-                    ListRow(a.title, a.artist, art = a.art, onClick = { nav.push(Route.AlbumR(a.key)) })
-                }
+        }
+        if (res.albums.isNotEmpty()) {
+            item { SectionTitle("Albums") }
+            items(res.albums, key = { "al" + it.key }) { a ->
+                ListRow(a.title, a.artist, art = a.art, onClick = { nav.push(Route.AlbumR(a.key)) })
             }
-            if (songs.isNotEmpty()) {
-                item { SectionTitle("Songs") }
-                itemsIndexed(songs, key = { _, t -> "s" + t.key }) { i, t -> TrackRow(t, onClick = { PlayerUi.play(songs, i) }) }
+        }
+        if (res.songs.isNotEmpty()) {
+            item { SectionTitle("Songs") }
+            itemsIndexed(res.songs, key = { _, t -> "s" + t.key }) { i, t -> TrackRow(t, onClick = { PlayerUi.play(res.songs, i) }) }
+        }
+        if (asked && index != null && res.query == query && res.isEmpty) {
+            item { EmptyState("No results", "Try a different search.") }
+        }
+    }
+}
+
+/**
+ * Everything search looks through, worked out once per library: each song's title, artist and album as plain
+ * words, and the albums and artists with theirs. Every word of a search has to be in there somewhere ("numb
+ * linkin park" finds Numb by Linkin Park), ignoring case, accents and punctuation; songs whose title matches
+ * come first.
+ */
+class SearchIndex private constructor(
+    private val songs: List<Track>,
+    private val hay: Array<String>,
+    private val titles: Array<String>,
+    private val albums: List<com.andy.jellywave.Album>,
+    private val albumHay: Array<String>,
+    private val artists: List<com.andy.jellywave.Artist>,
+    private val artistHay: Array<String>,
+) {
+    class Results(val query: String, val songs: List<Track>, val albums: List<com.andy.jellywave.Album>, val artists: List<com.andy.jellywave.Artist>) {
+        val isEmpty get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty()
+        companion object { val NONE = Results("", emptyList(), emptyList(), emptyList()) }
+    }
+
+    fun find(query: String): Results {
+        val words = searchWords(query)
+        if (query.trim().length < 2 || words.isEmpty()) return Results(query, emptyList(), emptyList(), emptyList())
+        val joined = words.joinToString(" ")
+        val hits = ArrayList<Long>()
+        for (i in songs.indices) {
+            val h = hay[i]
+            if (!words.all { h.contains(it) }) continue
+            val t = titles[i]
+            val rank = when {
+                t == joined -> 0
+                t.startsWith(joined) -> 1
+                words.all { t.contains(it) } -> 2
+                words.any { t.contains(it) } -> 3
+                else -> 4
             }
-            if (query.length >= 2 && songs.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
-                item { EmptyState("No results", "Try a different search.") }
-            }
+            hits += rank.toLong() shl 32 or i.toLong() // by rank, then in library order
+        }
+        hits.sort()
+        val found = hits.asSequence().take(200).map { songs[(it and 0xFFFFFFFFL).toInt()] }.toList()
+        val al = albums.indices.asSequence().filter { i -> words.all { albumHay[i].contains(it) } }.take(30).map { albums[it] }.toList()
+        val ar = artists.indices.asSequence().filter { i -> words.all { artistHay[i].contains(it) } }.take(20).map { artists[it] }.toList()
+        return Results(query, found, al, ar)
+    }
+
+    companion object {
+        @Volatile private var cache: Pair<Long, SearchIndex>? = null
+
+        /** The index for [all]: slow the first time for a library (call it off the main thread), then instant. */
+        fun of(all: List<Track>): SearchIndex {
+            var print = all.size.toLong()
+            for (t in all) print = print * 31 + t.key.hashCode()
+            cache?.let { if (it.first == print) return it.second }
+            val albums = Library.albums(all)
+            val artists = Library.artists(all)
+            val index = SearchIndex(
+                all,
+                Array(all.size) { val t = all[it]; searchNorm("${t.title} ${t.artist} ${t.albumArtist} ${t.album}") },
+                Array(all.size) { searchNorm(all[it].title) },
+                albums, Array(albums.size) { searchNorm("${albums[it].title} ${albums[it].artist}") },
+                artists, Array(artists.size) { searchNorm(artists[it].name) },
+            )
+            cache = print to index
+            return index
         }
     }
 }
@@ -1061,8 +1187,14 @@ fun PlaylistAddIcon() = Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null)
 fun LibraryIcon() = Icon(Icons.Rounded.LibraryMusic, null)
 
 /** Search text: lowercase, accents and punctuation removed ("Beyoncé!" -> "beyonce"). */
-fun searchNorm(s: String): String =
-    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase()
-        .replace("&", " and ").replace(Regex("[^a-z0-9]+"), " ").trim()
+fun searchNorm(s: String): String {
+    // Most titles are plain ASCII: those skip taking the accents off.
+    val plain = if (s.all { it.code < 128 }) s.lowercase()
+    else java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD).replace(MARKS, "").lowercase()
+    return plain.replace("&", " and ").replace(NOT_WORD, " ").trim()
+}
+
+private val MARKS = Regex("\\p{M}+")
+private val NOT_WORD = Regex("[^a-z0-9]+")
 
 fun searchWords(q: String): List<String> = searchNorm(q).split(' ').filter { it.isNotBlank() }
