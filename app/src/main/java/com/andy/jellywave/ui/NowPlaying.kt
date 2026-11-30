@@ -628,20 +628,35 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                 }
             }
-            // The title across the width, just over the buttons.
-            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth().padding(top = 4.dp), tween(SONG_FADE_MS), label = "title") { s ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // The title, album and artist centered across the whole width (scrolling only when they don't fit).
+            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth().padding(top = 2.dp), tween(SONG_FADE_MS), label = "title") { s ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.basicMarquee())
+                    Text(
+                        s.album.ifBlank { " " },
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = JW.text.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
+                    )
+                    Text(
+                        s.artist,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = JW.dim,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
+                    )
                 }
             }
-            // Thumbs down and block on the left, share, add and the heart on the right (out toward the edges), and the
-            // album and artist centered under the title between them (scrolling, like the title, when they're long).
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Under them: thumbs down and block on the left, share, add and the heart on the right, out toward the edges.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 val edge = 10.dp
-                val button = 42.dp
-                // The same room both sides (the wider group's), so the names stay centered under the title.
-                val middle = (maxWidth - (button * 3 - edge) * 2).coerceAtLeast(60.dp)
-                Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
+                val button = 44.dp
+                Row(Modifier.offset(x = -edge)) {
                     val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
                     SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
                         if (disliked) {
@@ -655,29 +670,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                     SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
                 }
-                androidx.compose.animation.Crossfade(t, Modifier.align(Alignment.Center).width(middle), tween(SONG_FADE_MS), label = "album") { s ->
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            s.album.ifBlank { " " },
-                            fontSize = 14.sp,
-                            lineHeight = 18.sp,
-                            color = JW.text.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
-                        )
-                        Text(
-                            s.artist,
-                            fontSize = 14.sp,
-                            lineHeight = 18.sp,
-                            color = JW.dim,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
-                        )
-                    }
-                }
-                Row(Modifier.align(Alignment.CenterEnd).offset(x = edge)) {
+                Row(Modifier.offset(x = edge)) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     val shareScope = androidx.compose.runtime.rememberCoroutineScope()
                     SideButton(Icons.Rounded.Share, "Share", false, box = button) { shareScope.launch { shareSong(ctx, t) } }
@@ -703,12 +696,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
             SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }, songPalette) { scrubMs = it }
 
-            // The play button's box is bigger than the button (room for its waves), so the row reaches up into that empty
-            // margin: the title, buttons and waveform sit right over the play button, and the cover gets the space.
+            // The play button's box is bigger than the button (room for its waves), and the times sit at the far left and
+            // right while it's in the middle: so the row reaches up between the two times. The title, buttons and
+            // waveform sit right over the play button, and the cover gets the space.
             Row(
                 Modifier.fillMaxWidth().layout { m, c ->
                     val p = m.measure(c)
-                    val up = 12.dp.roundToPx()
+                    val up = 26.dp.roundToPx()
                     layout(p.width, p.height - up) { p.place(0, -up) }
                 },
                 horizontalArrangement = Arrangement.SpaceBetween,
