@@ -167,33 +167,35 @@ suspend fun loadCover(t: Track, size: Int) {
 
 /** The cover visualizer for the disc: bars all the way round it, moving with the music, and a glow on the beat. */
 @Composable
-fun DiscVizRing(side: Dp, color: Color, modifier: Modifier) {
+fun DiscVizRing(side: Dp, colors: Pair<Color, Color>, modifier: Modifier) {
+    val (c1, c2) = colors
     Canvas(modifier) {
         // Read in here, so every new reading of the music redraws the ring.
         @Suppress("UNUSED_VARIABLE") val tick = LiveViz.frame
         val r = side.toPx() / 2
         val bass = LiveViz.bass
-        val glow = 2.dp.toPx() + 7.dp.toPx() * bass
-        drawCircle(color.copy(alpha = 0.10f + 0.35f * bass), r + glow / 2, style = Stroke(glow))
+        // The glow, the song's colors running round it, swelling with the bass.
+        val glow = 2.dp.toPx() + 9.dp.toPx() * bass
+        drawCircle(Brush.sweepGradient(listOf(c1, c2, c1, c2, c1), center), r + glow / 2, alpha = 0.12f + 0.40f * bass, style = Stroke(glow))
         val total = 96
         val gap = 4.dp.toPx()
-        val maxLen = 11.dp.toPx()
-        val stroke = (2 * PI.toFloat() * r / total) * 0.45f
+        val maxLen = 15.dp.toPx()
+        val stroke = (2 * PI.toFloat() * r / total) * 0.5f
         for (k in 0 until total) {
             val a = (k.toFloat() / total) * 2 * PI.toFloat() - PI.toFloat() / 2
-            // The spectrum mirrored all the way round so it joins up at the top.
+            // The spectrum mirrored all the way round so it joins up at the top; quiet parts lifted so it moves more.
             val m = (k * LiveViz.BANDS * 2 / total)
             val band = if (m < LiveViz.BANDS) m else 2 * LiveViz.BANDS - 1 - m
-            val lv = LiveViz.levels[band.coerceIn(0, LiveViz.BANDS - 1)]
+            val lv = kotlin.math.sqrt(LiveViz.levels[band.coerceIn(0, LiveViz.BANDS - 1)]).coerceAtMost(1f)
             val len = 1.5.dp.toPx() + maxLen * lv
             val c = cos(a)
             val s = sin(a)
-            drawLine(
-                color.copy(alpha = 0.35f + 0.65f * lv),
-                Offset(center.x + c * (r + gap), center.y + s * (r + gap)),
-                Offset(center.x + c * (r + gap + len), center.y + s * (r + gap + len)),
-                strokeWidth = stroke, cap = StrokeCap.Round,
-            )
+            val from = Offset(center.x + c * (r + gap), center.y + s * (r + gap))
+            val to = Offset(center.x + c * (r + gap + len), center.y + s * (r + gap + len))
+            // Round the ring from the song's first color to its second and back, twice.
+            val col = androidx.compose.ui.graphics.lerp(c1, c2, (1f - cos(k * 4f * PI.toFloat() / total)) / 2f)
+            if (lv > 0.55f) drawLine(col.copy(alpha = 0.22f * lv), from, to, strokeWidth = stroke * 2.4f, cap = StrokeCap.Round)
+            drawLine(androidx.compose.ui.graphics.lerp(col, Color.White, 0.25f * lv).copy(alpha = 0.45f + 0.55f * lv), from, to, strokeWidth = stroke, cap = StrokeCap.Round)
         }
     }
 }

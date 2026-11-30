@@ -266,8 +266,24 @@ internal fun waveColors(c: Pair<Color, Color>): Pair<Color, Color> {
     }
     val a = lift(c.first)
     var b = lift(c.second)
-    if (hueGap(a, b) < 20f && abs(a.luminance() - b.luminance()) < 0.12f) b = lerp(a, Color.White, 0.4f)
+    if (hueGap(a, b) < 25f && abs(a.luminance() - b.luminance()) < 0.15f) b = lerp(shiftHue(a, 38f), Color.White, 0.22f)
     return a to b
+}
+
+/** [c] moved [deg] degrees round the color wheel (same strength and brightness). */
+private fun shiftHue(c: Color, deg: Float): Color {
+    val (h, s) = hueSat(c)
+    val v = maxOf(c.red, c.green, c.blue)
+    val hh = ((h + deg) % 360f + 360f) % 360f / 60f
+    val f = hh - kotlin.math.floor(hh)
+    val p = v * (1 - s)
+    val q = v * (1 - s * f)
+    val t = v * (1 - s * (1 - f))
+    val (r, g, b) = when (hh.toInt() % 6) {
+        0 -> Triple(v, t, p); 1 -> Triple(q, v, p); 2 -> Triple(p, v, t)
+        3 -> Triple(p, q, v); 4 -> Triple(t, p, v); else -> Triple(v, p, q)
+    }
+    return Color(r, g, b)
 }
 
 /**
@@ -497,7 +513,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             val side = minOf(maxWidth * 0.88f, maxHeight) - (if (pulse) 28.dp else 0.dp)
                             // The song as a spinning disc (the cover printed on it) or its square cover: tap to switch.
                             // With the beat ring (or border) round it when the visualizer is on.
-                            if (pulse) { if (Settings.discArt) DiscVizRing(side, vizColor, Modifier.size(side + 28.dp)) else ArtVizBorder(side, vizColor, Modifier.size(side + 28.dp)) }
+                            if (pulse) { if (Settings.discArt) DiscVizRing(side, songColors, Modifier.size(side + 28.dp)) else ArtVizBorder(side, songColors, Modifier.size(side + 28.dp)) }
                             CoverArt(
                                 t,
                                 PlayerUi.isPlaying,
@@ -605,7 +621,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconButton(onClick = PlayerUi::previous, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(40.dp))
                 }
-                PlayBubble(vizColor)
+                PlayBubble(songColors)
                 IconButton(onClick = PlayerUi::next, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(40.dp))
                 }
@@ -894,9 +910,10 @@ private fun WaveBar(
     }
     val shapedFrom = remember(from) { from?.let { LiveViz.shape(it) } }
     val (c1, c2) = colors
-    val rest = Color.White.copy(alpha = 0.22f)
     Canvas(
-        Modifier.fillMaxWidth().height(height).padding(vertical = 4.dp).pointerInput(Unit) {
+        Modifier.fillMaxWidth().height(height).padding(vertical = 4.dp)
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
@@ -914,6 +931,8 @@ private fun WaveBar(
         val mid = size.height / 2f
         val played = Brush.horizontalGradient(listOf(c1, c2), startX = 0f, endX = size.width)
         fun colorAt(x: Float) = lerp(c1, c2, (x / size.width).coerceIn(0f, 1f))
+        // What's still to come: grey with a hint of the song's colors.
+        fun restAt(x: Float) = lerp(Color.White, colorAt(x), 0.3f).copy(alpha = 0.24f)
         val bass = (levels[0] + levels[1] + levels[2]) / 3f
         // Blend: the old waveform moves out to the left while the new one slides in behind it.
         val p = if (from != null && morph < 1f) morph * morph * (3f - 2f * morph) else 1f
@@ -965,10 +984,10 @@ private fun WaveBar(
                     isPlayed -> drawLine(played, top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round, alpha = fade)
                     playing == null && x - headX < fadeW -> {
                         val k = ((x - headX) / fadeW).coerceIn(0f, 1f)
-                        val c = lerp(colorAt(x).copy(alpha = 0.85f), rest, k * k)
+                        val c = lerp(colorAt(x).copy(alpha = 0.85f), restAt(x), k * k)
                         drawLine(c.copy(alpha = c.alpha * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
                     }
-                    else -> drawLine(rest.copy(alpha = rest.alpha * fade), top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
+                    else -> drawLine(restAt(x).let { it.copy(alpha = it.alpha * fade) }, top, bottom, strokeWidth = w * 0.62f, cap = StrokeCap.Round)
                 }
             }
         }
@@ -981,6 +1000,11 @@ private fun WaveBar(
         } else {
             drawWave(shaped, 0f, 1f, isNew = true, headFrac = progress)
         }
+        // A light sheen toward the tips of the bars (only over them: the waveform is drawn in its own layer).
+        drawRect(
+            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.40f), 0.5f to Color.Transparent, 1f to Color.White.copy(alpha = 0.40f)),
+            blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+        )
         if (playing != null) {
             val fx = progress * size.width
             drawLine(Color.White, Offset(fx, 0f), Offset(fx, size.height), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
@@ -1048,8 +1072,8 @@ internal fun LiveVizDriver(active: Boolean) {
 
 /** Bars all the way round the cover, moving with the music, and a soft glow that swells on the beat. */
 @Composable
-private fun ArtVizBorder(side: androidx.compose.ui.unit.Dp, color: Color, modifier: Modifier) {
-    val accent = color
+private fun ArtVizBorder(side: androidx.compose.ui.unit.Dp, colors: Pair<Color, Color>, modifier: Modifier) {
+    val (c1, c2) = colors
     Canvas(modifier) {
         // Read in here, so every new reading of the music redraws the border.
         @Suppress("UNUSED_VARIABLE") val tick = LiveViz.frame
@@ -1058,17 +1082,17 @@ private fun ArtVizBorder(side: androidx.compose.ui.unit.Dp, color: Color, modifi
         val top = (size.height - s) / 2f
         val r = 18.dp.toPx()
         val bass = LiveViz.bass
-        // The glow.
-        val glow = 2.dp.toPx() + 7.dp.toPx() * bass
-        drawRoundRect(accent.copy(alpha = 0.10f + 0.35f * bass), Offset(left - glow / 2, top - glow / 2),
+        // The glow, the song's colors running round it.
+        val glow = 2.dp.toPx() + 9.dp.toPx() * bass
+        drawRoundRect(Brush.sweepGradient(listOf(c1, c2, c1, c2, c1), center), Offset(left - glow / 2, top - glow / 2),
             androidx.compose.ui.geometry.Size(s + glow, s + glow), androidx.compose.ui.geometry.CornerRadius(r + glow / 2),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = glow))
-        // The bars: 18 a side, the spectrum mirrored all the way round so it joins up.
+            alpha = 0.12f + 0.40f * bass, style = androidx.compose.ui.graphics.drawscope.Stroke(width = glow))
+        // The bars: 18 a side, the spectrum mirrored all the way round so it joins up, quick to jump.
         val per = 18
         val total = per * 4
         val gap = 4.dp.toPx()
-        val maxLen = 11.dp.toPx()
-        val stroke = (s - 2 * r) / per * 0.45f
+        val maxLen = 15.dp.toPx()
+        val stroke = (s - 2 * r) / per * 0.5f
         for (k in 0 until total) {
             val edge = k / per
             val i = k % per
@@ -1076,7 +1100,7 @@ private fun ArtVizBorder(side: androidx.compose.ui.unit.Dp, color: Color, modifi
             val along = r + f * (s - 2 * r)
             val m = (k * LiveViz.BANDS * 2 / total)
             val band = if (m < LiveViz.BANDS) m else 2 * LiveViz.BANDS - 1 - m
-            val lv = LiveViz.levels[band.coerceIn(0, LiveViz.BANDS - 1)]
+            val lv = kotlin.math.sqrt(LiveViz.levels[band.coerceIn(0, LiveViz.BANDS - 1)]).coerceAtMost(1f)
             val len = 1.5.dp.toPx() + maxLen * lv
             val (start, end) = when (edge) {
                 0 -> Offset(left + along, top - gap) to Offset(left + along, top - gap - len)
@@ -1084,7 +1108,10 @@ private fun ArtVizBorder(side: androidx.compose.ui.unit.Dp, color: Color, modifi
                 2 -> Offset(left + s - along, top + s + gap) to Offset(left + s - along, top + s + gap + len)
                 else -> Offset(left - gap, top + s - along) to Offset(left - gap - len, top + s - along)
             }
-            drawLine(accent.copy(alpha = 0.35f + 0.65f * lv), start, end, strokeWidth = stroke, cap = StrokeCap.Round)
+            val pos = (k + 0.5f) / total
+            val c = lerp(c1, c2, (1f - kotlin.math.cos(pos * 4f * kotlin.math.PI.toFloat())) / 2f)
+            if (lv > 0.55f) drawLine(c.copy(alpha = 0.22f * lv), start, end, strokeWidth = stroke * 2.4f, cap = StrokeCap.Round)
+            drawLine(lerp(c, Color.White, 0.25f * lv).copy(alpha = 0.45f + 0.55f * lv), start, end, strokeWidth = stroke, cap = StrokeCap.Round)
         }
     }
 }
@@ -1092,21 +1119,51 @@ private fun ArtVizBorder(side: androidx.compose.ui.unit.Dp, color: Color, modifi
 /** The play button: swells a little with the bass, with a soft ring around it. Long-press turns that off and on. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PlayBubble(color: Color) {
+private fun PlayBubble(colors: Pair<Color, Color>) {
     @Suppress("UNUSED_VARIABLE") val tick = LiveViz.frame
     val pulse = Settings.vizPulse && PlayerUi.isPlaying
     val bass = if (pulse) LiveViz.bass else 0f
-    val accent = color
+    val (c1, c2) = colors
     Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
         if (pulse) {
+            // Soft waves round the button, breathing with the music: the bass swells them, the mids and highs
+            // ripple them, two rings drifting against each other, in the song's colors.
             Canvas(Modifier.fillMaxSize()) {
-                val rr = size.minDimension / 2f
-                drawCircle(accent.copy(alpha = 0.10f + 0.40f * bass), radius = rr * (0.84f + 0.16f * bass), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx() + 4.dp.toPx() * bass))
+                @Suppress("UNUSED_VARIABLE") val again = LiveViz.frame
+                val t = (System.nanoTime() / 1_000_000_000.0 % 1000.0).toFloat()
+                val lv = LiveViz.levels
+                val low = LiveViz.bass
+                val mid = (lv[4] + lv[5] + lv[6] + lv[7] + lv[8]) / 5f
+                val high = (lv[12] + lv[14] + lv[16] + lv[18]) / 4f
+                val base = 39.dp.toPx() * (1f + 0.05f * low)
+                val sweep = Brush.sweepGradient(listOf(c1, c2, c1), center)
+                fun ring(scale: Float, phase: Float, depth: Float): androidx.compose.ui.graphics.Path {
+                    val p = androidx.compose.ui.graphics.Path()
+                    val n = 120
+                    for (i in 0..n) {
+                        val a = i * (2f * kotlin.math.PI.toFloat()) / n
+                        val wave = 0.55f * (0.25f + low) * kotlin.math.sin(3f * a + t * 1.3f + phase) +
+                            0.32f * (0.15f + mid) * kotlin.math.sin(5f * a - t * 1.9f + phase * 1.7f) +
+                            0.18f * high * kotlin.math.sin(8f * a + t * 2.6f)
+                        val r = base * scale + wave * depth * 5.dp.toPx()
+                        val x = center.x + kotlin.math.cos(a) * r
+                        val y = center.y + kotlin.math.sin(a) * r
+                        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                    }
+                    p.close()
+                    return p
+                }
+                val outer = ring(1.07f, 2.1f, 0.8f)
+                val inner = ring(1f, 0f, 1f)
+                drawPath(outer, sweep, alpha = 0.10f + 0.25f * mid)
+                drawPath(inner, sweep, alpha = 0.16f + 0.30f * low)
+                drawPath(outer, sweep, alpha = 0.30f + 0.40f * mid, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()))
+                drawPath(inner, sweep, alpha = 0.55f + 0.45f * low, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx()))
             }
         }
         Box(
-            Modifier.size(76.dp).graphicsLayer { val k = 1f + 0.07f * bass; scaleX = k; scaleY = k }
-                .clip(CircleShape).background(lerp(JW.text, color, 0.16f))
+            Modifier.size(76.dp).graphicsLayer { val k = 1f + 0.05f * bass; scaleX = k; scaleY = k }
+                .clip(CircleShape).background(lerp(JW.text, c1, 0.16f))
                 .combinedClickable(
                     onClick = PlayerUi::toggle,
                     onLongClick = {
