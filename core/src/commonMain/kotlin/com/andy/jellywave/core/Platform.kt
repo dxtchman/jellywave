@@ -30,6 +30,8 @@ interface Platform {
 
     /** Shares a picture (phone: the share sheet) or saves and copies it (desktop). Returns a message to show, or null. */
     fun shareImage(png: ByteArray, name: String, text: String): String? = null
+    /** Offers a file to save or send (the share sheet). Returns an error message, or null when it opened. */
+    fun shareFile(bytes: ByteArray, name: String): String? = "Saving files isn't available here"
 }
 
 /** A picked file, or one found inside a .zip. */

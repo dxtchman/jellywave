@@ -84,6 +84,8 @@ interface AudioEngine {
     fun setSpeed(speed: Float, pitch: Float) {}
     /** Music level under the DJ's voice (1 = full); glides there. */
     fun setDuck(level: Float) {}
+    /** Turns loud songs down to about the same loudness (from each song's ReplayGain / normalization gain). */
+    fun setEvenLoudness(on: Boolean) {}
     /**
      * Plays the DJ's voice over the music: [stereo] interleaved samples at [rate]. [onStart] when it's heard,
      * [onDone] when it ended or was stopped.

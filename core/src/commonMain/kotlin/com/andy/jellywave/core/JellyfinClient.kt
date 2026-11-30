@@ -92,6 +92,10 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
     override suspend fun setFavorite(id: String, favorite: Boolean) =
         send(if (favorite) "POST" else "DELETE", "/Users/$uid/FavoriteItems/${raw(id)}")
 
+    override suspend fun artistBio(name: String): String? = runCatching {
+        get("/Artists/${urlEnc(name)}?userId=$uid").str("Overview").ifBlank { null }
+    }.getOrNull()
+
     override suspend fun quality(id: String): String? = runCatching {
         val src = get("/Users/$uid/Items/${raw(id)}?Fields=MediaSources").arr("MediaSources").objs().firstOrNull() ?: return null
         val audio = src.arr("MediaStreams").objs().firstOrNull { it.str("Type") == "Audio" }

@@ -112,6 +112,7 @@ fun PlayShuffleRow(app: AppState, tracks: List<Track>, extra: @Composable () -> 
 fun SongRow(app: AppState, nav: Nav, t: Track, list: List<Track>, index: Int, showArt: Boolean = true, number: Int? = null) {
     val current = app.player.current?.key == t.key
     var menu by remember { mutableStateOf(false) }
+    SwipeSong(app, t) {
     Row(
         Modifier.fillMaxWidth().clickable { app.player.play(list, index) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -119,7 +120,7 @@ fun SongRow(app: AppState, nav: Nav, t: Track, list: List<Track>, index: Int, sh
         if (number != null) {
             Text(if (number > 0) number.toString() else "", color = if (current) JW.accent else JW.dim, fontSize = 14.sp, modifier = Modifier.width(28.dp))
         } else if (showArt) {
-            Cover(app, t.art, 44.dp, px = 120)
+            Cover(app, rememberArt(app, t), 44.dp, px = 120)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -138,6 +139,7 @@ fun SongRow(app: AppState, nav: Nav, t: Track, list: List<Track>, index: Int, sh
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = JW.dim) }
             SongMenu(app, nav, t, menu) { menu = false }
         }
+    }
     }
 }
 

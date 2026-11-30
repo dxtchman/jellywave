@@ -66,16 +66,35 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-/** When songs were played (kept in plays.json, newest 5000), for the daylist and playlists from a sentence. */
+/**
+ * When songs were played (newest 5000), for the daylist, For You and playlists from a sentence. Each sign-in keeps
+ * its own (plays_<account>.json), so two people sharing a phone don't mix. In a private session nothing is noted.
+ */
 object PlayHistory {
     @Serializable
     private data class Play(val k: String, val t: Long)
 
     private var plays: MutableList<Play>? = null
+    private var loadedFor: String? = null
 
-    private fun load(app: AppState): MutableList<Play> = plays ?: (
-        app.files.read("plays.json")?.let { runCatching { json.decodeFromString(ListSerializer(Play.serializer()), it) }.getOrNull() }.orEmpty().toMutableList()
-        ).also { plays = it }
+    private fun file(id: String) = "plays_$id.json"
+
+    private fun load(app: AppState): MutableList<Play> {
+        val id = app.active?.id ?: ""
+        plays?.let { if (loadedFor == id) return it }
+        val prefs = app.platform.settings
+        var text = app.files.read(file(id))
+        // Before each sign-in had its own, everything went in plays.json: it goes to the first one that opens.
+        if (text == null && id.isNotEmpty() && !prefs.getBoolean("plays_split", false)) {
+            text = app.files.read("plays.json")
+            prefs.putBoolean("plays_split", true)
+            if (text != null) { app.files.write(file(id), text); app.files.delete("plays.json") }
+        }
+        val list = text?.let { runCatching { json.decodeFromString(ListSerializer(Play.serializer()), it) }.getOrNull() }.orEmpty().toMutableList()
+        plays = list
+        loadedFor = id
+        return list
+    }
 
     fun all(app: AppState): List<MixPlay> = load(app).map { MixPlay(it.k, it.t) }
 
@@ -86,13 +105,14 @@ object PlayHistory {
             .collect { (key, playing) ->
                 if (key == null || !playing) return@collect
                 delay(30_000)
-                if (app.player.current?.key != key) return@collect
+                if (app.player.current?.key != key || app.privateSession) return@collect
+                val id = app.active?.id ?: return@collect
                 val list = load(app)
                 if (list.lastOrNull()?.k == key) return@collect
                 list += Play(key, Clock.System.now().epochSeconds)
                 while (list.size > 5000) list.removeAt(0)
                 val text = json.encodeToString(ListSerializer(Play.serializer()), list.toList())
-                app.scope.launch(Dispatchers.Default) { app.files.write("plays.json", text) }
+                app.scope.launch(Dispatchers.Default) { app.files.write(file(id), text) }
             }
     }
 }

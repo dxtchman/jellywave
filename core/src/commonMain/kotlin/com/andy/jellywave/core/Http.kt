@@ -39,6 +39,8 @@ object Http {
         headers: Map<String, String> = emptyMap(),
         body: String? = null,
         timeoutMs: Long? = null,
+        /** The body's type when it isn't JSON (e.g. "application/x-www-form-urlencoded"). */
+        type: String? = null,
     ): Reply {
         val r = client.request(url) {
             this.method = HttpMethod.parse(method)
@@ -49,7 +51,7 @@ object Http {
                 socketTimeoutMillis = timeoutMs
             }
             if (body != null) {
-                contentType(ContentType.Application.Json)
+                contentType(if (type != null) ContentType.parse(type) else ContentType.Application.Json)
                 setBody(body)
             } else if (method == "POST" || method == "PUT") {
                 setBody("")

@@ -266,6 +266,33 @@ class AppState(val platform: Platform, engine: AudioEngine) {
     fun changeVolume(v: Float) { volume = v; prefs.putFloat("volume", v); player.engine.setVolume(v) }
     fun changeOnlineLyrics(on: Boolean) { onlineLyrics = on; prefs.putBoolean("online_lyrics", on) }
 
+    /** Loud songs turned down to about the same loudness as the rest. */
+    var evenLoudness by mutableStateOf(prefs.getBoolean("even_loudness", false))
+        private set
+    fun changeEvenLoudness(on: Boolean) { evenLoudness = on; prefs.putBoolean("even_loudness", on); player.engine.setEvenLoudness(on) }
+
+    /** Private session: nothing is noted, reported to the server or scrobbled while it's on. */
+    var privateSession by mutableStateOf(prefs.getBoolean("private_session", false))
+        private set
+    fun changePrivateSession(on: Boolean) { privateSession = on; prefs.putBoolean("private_session", on) }
+
+    /** What swiping a song right and left does: "next", "queue", "playlist" or "none". */
+    var swipeRight by mutableStateOf(prefs.getString("swipe_right", "next"))
+        private set
+    var swipeLeft by mutableStateOf(prefs.getString("swipe_left", "queue"))
+        private set
+    fun changeSwipe(right: Boolean, action: String) {
+        if (right) { swipeRight = action; prefs.putString("swipe_right", action) } else { swipeLeft = action; prefs.putString("swipe_left", action) }
+    }
+
+    /** Looks up covers online (Apple's iTunes search) for albums that have none. */
+    var artLookup by mutableStateOf(prefs.getBoolean("art_lookup", true))
+        private set
+    fun changeArtLookup(on: Boolean) { artLookup = on; prefs.putBoolean("art_lookup", on) }
+
+    /** The app's color, an index into the accents (the same list and order as the Android app). */
+    fun changeAccent(i: Int) { com.andy.jellywave.core.ui.JW.accentIndex = i; prefs.putInt("accent_v2", i) }
+
     /** How fast songs play (1 = normal); the pitch stays the same. */
     var speed by mutableStateOf(prefs.getFloat("speed", 1f))
         private set
@@ -334,6 +361,8 @@ class AppState(val platform: Platform, engine: AudioEngine) {
         engine.setVolume(volume)
         engine.setSound(eq.toSound())
         if (speed != 1f) engine.setSpeed(speed, 1f)
+        if (evenLoudness) engine.setEvenLoudness(true)
+        com.andy.jellywave.core.ui.JW.accentIndex = prefs.getInt("accent_v2", 0)
         val a = active
         if (a != null) loadLibrary(a, sync = true) else loaded = true
     }

@@ -1,6 +1,8 @@
 package com.andy.jellywave.core.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -86,9 +88,14 @@ fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
         Column { TopBar("Sonicwave", nav); NoServer(app, nav) }
         return
     }
+    HomeLayout.load(app)
+    var arranging by remember { mutableStateOf(false) }
     val recent = remember(albums) { albums?.sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }?.take(20).orEmpty() }
     val favs = remember(app.tracks, app.favorites) { app.tracks.filter { it.id in app.favorites } }
     val forYou = rememberForYou(app)
+    val cardW = if (wide) 170.dp else 140.dp
+    // Hold a section's title to arrange Home.
+    val title: @Composable (String) -> Unit = { text -> HoldTitle(text) { arranging = true } }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             TopBar("Sonicwave", nav) {
@@ -105,38 +112,51 @@ fun HomeScreen(app: AppState, nav: Nav, wide: Boolean) {
                 if (favs.isNotEmpty()) Button(onClick = { app.player.play(favs, shuffled = true) }) { Text("Favorites") }
             }
         }
-        item { DaylistCard(app, nav) }
-        item { PromptCard(nav) }
-        // Made for you, what you played lately, your top artists, moods and decades.
-        forYou?.let { forYouRows(app, nav, wide, it) }
-        if (recent.isNotEmpty()) {
-            item { SectionTitle("Recently added") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(recent, key = { it.key }) { a -> AlbumCard(app, a, Modifier.width(if (wide) 170.dp else 140.dp)) { nav.go(Screen.AlbumDetail(a.key)) } }
+        item { Spacer(Modifier.height(8.dp)); BrowseChips(nav) }
+        for (section in HomeLayout.visible()) when (section) {
+            "daylist" -> item(key = "daylist") { DaylistCard(app, nav) }
+            "prompt" -> item(key = "prompt") { PromptCard(nav) }
+            "added" -> if (recent.isNotEmpty()) {
+                item(key = "added_t") { title("Recently added") }
+                item(key = "added") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(recent, key = { it.key }) { a -> AlbumCard(app, a, Modifier.width(cardW)) { nav.go(Screen.AlbumDetail(a.key)) } }
+                    }
                 }
             }
-        }
-        if (app.playlists.isNotEmpty()) {
-            item { SectionTitle("Playlists") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(app.playlists, key = { it.id }) { p -> PlaylistCard(app, p, Modifier.width(140.dp)) { nav.go(Screen.PlaylistDetail(p.id, p.name)) } }
+            "playlists" -> if (app.playlists.isNotEmpty()) {
+                item(key = "playlists_t") { title("Playlists") }
+                item(key = "playlists") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(app.playlists, key = { it.id }) { p -> PlaylistCard(app, p, Modifier.width(140.dp)) { nav.go(Screen.PlaylistDetail(p.id, p.name)) } }
+                    }
                 }
             }
+            "favorites" -> if (favs.isNotEmpty()) {
+                item(key = "favorites_t") { title("Favorites") }
+                itemsIndexed(favs.take(50), key = { _, t -> "f" + t.key }) { i, t -> SongRow(app, nav, t, favs, i) }
+            }
+            else -> forYou?.let { forYouSection(app, nav, wide, it, section, title) }
         }
-        if (favs.isNotEmpty()) {
-            item { SectionTitle("Favorites") }
-            itemsIndexed(favs.take(50), key = { _, t -> "f" + t.key }) { i, t -> SongRow(app, nav, t, favs, i) }
+        item {
+            TextButton(onClick = { arranging = true }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) { Text("Arrange Home") }
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+    if (arranging) CustomizeHomeDialog(app) { arranging = false }
+}
+
+/** A section title that opens "Arrange Home" when held. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HoldTitle(text: String, onHold: () -> Unit) {
+    SectionTitle(text, Modifier.combinedClickable(onClick = {}, onLongClick = onHold))
 }
 
 @Composable
 fun AlbumCard(app: AppState, a: Album, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clickable(onClick = onClick)) {
-        BoxSquare { Cover(app, a.art, it, corner = 10.dp, px = 400) }
+        BoxSquare { Cover(app, a.art ?: rememberArt(app, a.tracks.first()), it, corner = 10.dp, px = 400) }
         Spacer(Modifier.height(6.dp))
         Text(a.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(a.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = JW.dim)
@@ -231,7 +251,7 @@ fun AlbumScreen(app: AppState, nav: Nav, key: String) {
         item { TopBar(first?.album ?: "Album", nav) }
         item {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(app, tracks.firstNotNullOfOrNull { it.art }, 160.dp, corner = 12.dp, px = 500)
+                Cover(app, tracks.firstNotNullOfOrNull { it.art } ?: tracks.firstOrNull()?.let { rememberArt(app, it) }, 160.dp, corner = 12.dp, px = 500)
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(first?.album.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -255,6 +275,7 @@ fun ArtistScreen(app: AppState, nav: Nav, name: String) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar(name, nav) }
         item { PlayShuffleRow(app, top) }
+        item { ArtistBio(app, name) }
         if (albums.isNotEmpty()) {
             item { SectionTitle("Albums") }
             item {

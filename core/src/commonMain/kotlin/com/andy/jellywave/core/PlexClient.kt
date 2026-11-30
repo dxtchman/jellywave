@@ -85,6 +85,11 @@ class PlexClient(override val account: ServerAccount, private val client: Client
     override suspend fun setFavorite(id: String, favorite: Boolean) =
         send("PUT", "/:/rate?key=${raw(id)}&identifier=com.plexapp.plugins.library&rating=${if (favorite) 10 else -1}")
 
+    override suspend fun artistBio(name: String): String? = runCatching {
+        get("/hubs/search?query=${urlEnc(name)}&limit=10").arr("Hub").objs().filter { it.str("type") == "artist" }
+            .flatMap { it.arr("Metadata").objs() }.firstOrNull { it.str("title").equals(name, ignoreCase = true) }?.str("summary")?.ifBlank { null }
+    }.getOrNull()
+
     override suspend fun quality(id: String): String? = runCatching {
         val m = meta(get("/library/metadata/${raw(id)}")).firstOrNull() ?: return null
         val media = m.arr("Media").objs().firstOrNull() ?: return null

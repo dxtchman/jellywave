@@ -1,6 +1,17 @@
 package com.andy.jellywave.core.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.andy.jellywave.core.Backup
+import com.andy.jellywave.core.PlaylistFiles
+import com.andy.jellywave.core.Scrobbler
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +107,9 @@ fun SettingsScreen(app: AppState, nav: Nav) {
             ClickRow("Equalizer", if (app.eq.enabled) "On" else "Off") { nav.go(Screen.Equalizer) }
         }
         SwitchRow("Find lyrics online", "Looks on LRCLIB when the server has no timed lyrics.", app.onlineLyrics) { app.changeOnlineLyrics(it) }
+        SwitchRow("Even loudness", "Turns loud songs down to about the same loudness as the rest", app.evenLoudness) { app.changeEvenLoudness(it) }
+
+        MoreSettings(app)
 
         SectionTitle("About")
         Text("Sonicwave for ${app.platform.name}", color = JW.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
@@ -190,4 +204,128 @@ private fun VerticalSlider(value: Float, onChange: (Float) -> Unit, modifier: Mo
             }
             .width(48.dp),
     )
+}
+
+/** Look, gestures, library, sharing and privacy, and backups. */
+@Composable
+private fun MoreSettings(app: AppState) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    SectionTitle("Look")
+    Text("Color", fontSize = 16.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        JW.accents.forEachIndexed { i, (name, c) ->
+            val picked = JW.accentIndex == i
+            Box(
+                Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c)
+                    .then(if (picked) Modifier.border(3.dp, JW.text, androidx.compose.foundation.shape.CircleShape) else Modifier)
+                    .clickable { app.changeAccent(i) }
+                    .semantics { contentDescription = name },
+            )
+        }
+    }
+    Text(JW.accents.getOrElse(JW.accentIndex) { JW.accents[0] }.first, color = JW.accent, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+
+    SectionTitle("Gestures")
+    TextChoiceRow("Swipe a song right", swipeActions, app.swipeRight) { app.changeSwipe(true, it) }
+    TextChoiceRow("Swipe a song left", swipeActions, app.swipeLeft) { app.changeSwipe(false, it) }
+
+    SectionTitle("Library")
+    SwitchRow("Find missing cover art", "Looks up covers online (Apple's iTunes search) for albums without one", app.artLookup) { app.changeArtLookup(it) }
+    ClickRow("Import a playlist file", ".m3u, .m3u8, .pls, .xspf, or a .csv (like Exportify's Spotify exports): made into a playlist on your server") {
+        scope.launch {
+            val files = app.platform.pickFiles()
+            for (f in files) {
+                val r = PlaylistFiles.read(f.name, f.bytes.decodeToString(), app.tracks)
+                if (r.matched.isEmpty()) { app.toast("None of the songs in ${f.name} are in your library"); continue }
+                if (app.newPlaylist(r.name, r.matched)) app.toast("Made \"${r.name}\": ${r.matched.size} songs" + if (r.missed > 0) " (${r.missed} not in your library)" else "")
+            }
+        }
+    }
+
+    SectionTitle("Sharing and privacy")
+    SwitchRow("Private session", "Nothing is noted, reported to the server or scrobbled while it's on", app.privateSession) { app.changePrivateSession(it) }
+    Scrobbling(app)
+
+    SectionTitle("Backup")
+    ClickRow("Save a backup", "Settings, history, thumbs down, smart playlists and radio stations (no passwords or tokens)") {
+        val day = kotlinx.datetime.Clock.System.now().toString().take(10)
+        app.platform.shareFile(Backup.make(app).encodeToByteArray(), "Sonicwave-backup-$day.json")?.let { app.toast(it) }
+    }
+    ClickRow("Restore from a file", "A backup you saved before") {
+        scope.launch {
+            val f = app.platform.pickFiles().firstOrNull() ?: return@launch
+            runCatching { Backup.restore(app, f.bytes.decodeToString()) }
+                .onSuccess { app.toast("Restored $it things. Close and reopen Sonicwave.") }
+                .onFailure { app.toast("Couldn't restore: ${it.message}") }
+        }
+    }
+}
+
+/** ListenBrainz (a token) and Last.fm (your API key and secret, then your account). */
+@Composable
+private fun Scrobbling(app: AppState) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    @Suppress("UNUSED_VARIABLE") val v = Scrobbler.version
+    var lb by remember(app.active) { mutableStateOf(Scrobbler.get(app, "lb_token")) }
+    var key by remember(app.active) { mutableStateOf(Scrobbler.get(app, "lfm_key")) }
+    var secret by remember(app.active) { mutableStateOf(Scrobbler.get(app, "lfm_secret")) }
+    var user by remember(app.active) { mutableStateOf(Scrobbler.get(app, "lfm_user")) }
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text("ListenBrainz", fontSize = 16.sp)
+        Text("Your user token, from listenbrainz.org → Settings", color = JW.dim, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(lb, { lb = it }, singleLine = true, placeholder = { Text("Token") }, modifier = Modifier.weight(1f),
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            TextButton(onClick = { Scrobbler.set(app, "lb_token", lb); app.toast(if (lb.isBlank()) "ListenBrainz off" else "ListenBrainz on") }) { Text("Save") }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Last.fm", fontSize = 16.sp)
+        val session = Scrobbler.get(app, "lfm_session")
+        if (session.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Scrobbling as ${Scrobbler.get(app, "lfm_user")}", color = JW.accent, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { Scrobbler.lastfmLogout(app) }) { Text("Sign out") }
+            }
+        } else {
+            Text("An API key and shared secret from last.fm/api/account/create, then your Last.fm account", color = JW.dim, fontSize = 13.sp)
+            OutlinedTextField(key, { key = it }, singleLine = true, placeholder = { Text("API key") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(secret, { secret = it }, singleLine = true, placeholder = { Text("Shared secret") }, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            OutlinedTextField(user, { user = it }, singleLine = true, placeholder = { Text("Username") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(pass, { pass = it }, singleLine = true, placeholder = { Text("Password") }, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            TextButton(
+                enabled = !busy && key.isNotBlank() && secret.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
+                onClick = {
+                    busy = true
+                    Scrobbler.set(app, "lfm_key", key)
+                    Scrobbler.set(app, "lfm_secret", secret)
+                    scope.launch {
+                        runCatching { Scrobbler.lastfmLogin(app, user, pass) }
+                            .onSuccess { pass = ""; app.toast("Last.fm connected") }
+                            .onFailure { app.toast(it.message ?: "Last.fm sign-in failed") }
+                        busy = false
+                    }
+                },
+            ) { Text(if (busy) "Signing in…" else "Sign in to Last.fm") }
+        }
+        Scrobbler.lastError?.let { Text("Last scrobble failed: $it", color = JW.error, fontSize = 12.sp) }
+    }
+}
+
+@Composable
+private fun TextChoiceRow(title: String, options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Column(Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(title, fontSize = 16.sp)
+            Text(options.firstOrNull { it.first == value }?.second ?: "", color = JW.accent, fontSize = 13.sp)
+        }
+        DropdownMenu(open, { open = false }) {
+            options.forEach { (v, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPick(v) }) }
+        }
+    }
 }

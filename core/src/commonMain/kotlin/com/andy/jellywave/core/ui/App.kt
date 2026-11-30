@@ -74,6 +74,10 @@ sealed interface Screen {
     data class SmartEdit(val id: String?) : Screen
     /** One of the For You mixes. */
     data class MixDetail(val id: String) : Screen
+    data object Genres : Screen
+    data class Genre(val name: String) : Screen
+    /** "recent" or "most". */
+    data class History(val kind: String) : Screen
 }
 
 /** A stack of screens, and whether the full-screen player is open. */
@@ -219,5 +223,8 @@ private fun ScreenContent(app: AppState, nav: Nav, s: Screen, wide: Boolean) {
         is Screen.SmartPlaylist -> SmartPlaylistScreen(app, nav, s.id)
         is Screen.SmartEdit -> SmartEditScreen(app, nav, s.id)
         is Screen.MixDetail -> MixScreen(app, nav, s.id)
+        Screen.Genres -> GenresScreen(app, nav)
+        is Screen.Genre -> GenreScreen(app, nav, s.name)
+        is Screen.History -> HistoryScreen(app, nav, s.kind)
     }
 }

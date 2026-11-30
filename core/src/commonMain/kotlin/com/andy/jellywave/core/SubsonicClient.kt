@@ -77,6 +77,12 @@ class SubsonicClient(override val account: ServerAccount, private val client: Cl
         call("createPlaylist", "name=${urlEnc(name)}" + ids.joinToString("") { "&songId=${urlEnc(rawId(it))}" })
     }
 
+    override suspend fun artistBio(name: String): String? = runCatching {
+        val found = call("search3", "query=${urlEnc(name)}&artistCount=10&albumCount=0&songCount=0").obj("searchResult3")?.arr("artist")?.objs().orEmpty()
+        val a = found.firstOrNull { it.str("name").equals(name, ignoreCase = true) } ?: return null
+        call("getArtistInfo2", "id=${urlEnc(a.str("id"))}").obj("artistInfo2")?.str("biography")?.ifBlank { null }
+    }.getOrNull()
+
     override suspend fun quality(id: String): String? = runCatching {
         val s = call("getSong", "id=${urlEnc(rawId(id))}").obj("song") ?: return null
         qualityLabel(s.str("suffix").ifBlank { s.str("contentType").substringAfter('/') }, s.long("bitRate")).ifBlank { null }

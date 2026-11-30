@@ -74,6 +74,16 @@ class IosPlatform : Platform {
         vc.presentViewController(sheet, animated = true, completion = null)
         return null
     }
+
+    override fun shareFile(bytes: ByteArray, name: String): String? {
+        val vc = top() ?: return "Couldn't open sharing"
+        val path = NSTemporaryDirectory() + name
+        if (!bytes.toNSData().writeToFile(path, atomically = true)) return "Couldn't write the file"
+        val sheet = UIActivityViewController(activityItems = listOf(NSURL.fileURLWithPath(path)), applicationActivities = null)
+        sheet.popoverPresentationController?.sourceView = vc.view
+        vc.presentViewController(sheet, animated = true, completion = null)
+        return null
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)

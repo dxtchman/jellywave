@@ -62,6 +62,8 @@ interface MediaServer {
     suspend fun addToPlaylist(playlistId: String, ids: List<String>)
     /** How the song's file is stored, for the tag at the top of the player ("FLAC • 1,008 kbps"), or null. */
     suspend fun quality(id: String): String? = null
+    /** The server's bio of an artist (may contain HTML), or null. */
+    suspend fun artistBio(name: String): String? = null
     /** LRC (or plain) lyrics text, or null. */
     suspend fun lyrics(id: String): String?
     /** Songs like this one (or this album), best first. [library] helps servers without their own mixes. */

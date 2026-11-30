@@ -62,6 +62,43 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         if (fading) { engine.setVolume(app.volume); fading = false }
     }
 
+    /**
+     * Radio: what happens when the queue is about to run out ("off", or one of [RadioModes.modes]). Hold the repeat
+     * button to pick. The songs it adds are remembered, so "the queue you chose" never includes them.
+     */
+    var radioMode by mutableStateOf(app.platform.settings.getString("radio_mode", "off"))
+        private set
+    private val radioAdded = HashSet<String>()
+    private var radioBusy = false
+
+    fun changeRadio(mode: String) {
+        radioMode = mode
+        app.platform.settings.putString("radio_mode", mode)
+        topUp()
+    }
+
+    /** With radio on and two songs or fewer left, adds more. */
+    private fun topUp() {
+        if (radioMode == "off" || radioBusy || repeat != 0) return
+        val cur = current ?: return
+        if (queue.size - index - 1 > 2) return
+        radioBusy = true
+        val original = queue.filter { it.key !in radioAdded }
+        val inQueue = queue.map { it.key }.toSet()
+        app.scope.launch {
+            val more = runCatching { RadioModes.more(app, radioMode, original, cur, inQueue) }.getOrDefault(emptyList())
+            radioBusy = false
+            if (more.isEmpty() || current?.key != cur.key) return@launch
+            more.forEach { radioAdded += it.key }
+            val wasLast = nextIndex() == null
+            queue = queue + more
+            if (wasLast) queueNext()
+        }
+    }
+
+    /** When the song playing began (seconds since 1970), for scrobbling. */
+    private var startedAt = 0L
+
     /** The queue in its original order, to go back to when shuffle is turned off. */
     private var ordered: List<Track> = emptyList()
     private var reported: Track? = null
@@ -94,6 +131,7 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         val d = engine.durationMs()
         durationMs = if (d > 0) d else current?.durationMs ?: 0
         val t = reported ?: return
+        if (app.privateSession) return
         if (playing && positionMs - lastReport > 10_000 || positionMs < lastReport) {
             lastReport = positionMs
             val pos = positionMs
@@ -156,9 +194,14 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
     private fun onStarted(t: Track) {
         val prev = reported
         val prevPos = positionMs
+        if (prev != null && prev.key != t.key) Scrobbler.listened(app, prev, prevPos, startedAt)
         reported = t
         lastReport = 0
+        startedAt = kotlinx.datetime.Clock.System.now().epochSeconds
+        Scrobbler.nowPlaying(app, t)
+        topUp()
         app.scope.launch {
+            if (app.privateSession) return@launch
             val s = app.server ?: return@launch
             if (prev != null && prev.key != t.key && !RadioBrowser.isRadio(prev)) s.reportStop(prev.id, prevPos, prev.durationMs)
             if (!RadioBrowser.isRadio(t)) s.reportStart(t.id, t.durationMs)
@@ -169,6 +212,7 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
 
     fun play(list: List<Track>, start: Int = 0, shuffled: Boolean = false) {
         if (list.isEmpty()) return
+        radioAdded.clear()
         app.remember(list)
         ordered = list
         shuffle = shuffled
@@ -189,6 +233,7 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
         if (engine.isPlaying()) engine.pause() else engine.resume()
         playing = engine.isPlaying()
         val t = reported ?: return
+        if (app.privateSession) return
         val pos = positionMs
         app.scope.launch { app.server?.reportProgress(t.id, pos, !playing, t.durationMs) }
     }
@@ -278,7 +323,8 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
 
     fun stop() {
         engine.stop()
-        reported?.let { t -> val pos = positionMs; app.scope.launch { app.server?.reportStop(t.id, pos, t.durationMs) } }
+        reported?.let { t -> Scrobbler.listened(app, t, positionMs, startedAt) }
+        reported?.takeIf { !app.privateSession }?.let { t -> val pos = positionMs; app.scope.launch { app.server?.reportStop(t.id, pos, t.durationMs) } }
         reported = null
         queue = emptyList()
         index = -1
@@ -296,7 +342,8 @@ class PlayerController(private val app: AppState, val engine: AudioEngine) : Aud
             index = n
             positionMs = 0
             durationMs = queue[n].durationMs
-            if (ended != null) app.server?.let { s -> launch { s.reportStop(ended.id, ended.durationMs, ended.durationMs) } }
+            if (ended != null) Scrobbler.listened(app, ended, ended.durationMs, startedAt)
+            if (ended != null && !app.privateSession) app.server?.let { s -> launch { s.reportStop(ended.id, ended.durationMs, ended.durationMs) } }
             reported = null
             queueNext()
             onStarted(queue[n])

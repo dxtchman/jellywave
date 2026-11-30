@@ -41,7 +41,7 @@ import kotlin.math.min
 fun SongCover(app: AppState, t: Track, size: Dp, corner: Dp, px: Int, modifier: Modifier = Modifier, tapToSwitch: Boolean = false) {
     val tap = if (tapToSwitch) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { app.toggleDiscArt() }) } else Modifier
     Crossfade(app.discArt, modifier.size(size).then(tap), tween(350), label = "cover style") { disc ->
-        if (disc) SpinningRecord(app, t, size, px) else Crossfade(t, Modifier.fillMaxSize(), tween(350), label = "cover") { s -> Cover(app, s.art, size, corner = corner, px = px) }
+        if (disc) SpinningRecord(app, t, size, px) else Crossfade(t, Modifier.fillMaxSize(), tween(350), label = "cover") { s -> Cover(app, rememberArt(app, s), size, corner = corner, px = px) }
     }
 }
 
@@ -66,7 +66,7 @@ private fun SpinningRecord(app: AppState, t: Track, size: Dp, px: Int) {
     }
     Box(Modifier.size(size).clip(CircleShape), contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle; scaleX = 1.1f; scaleY = 1.1f }) {
-            Crossfade(t, Modifier.fillMaxSize(), tween(350), label = "record") { s -> Cover(app, s.art, size, corner = 0.dp, px = px) }
+            Crossfade(t, Modifier.fillMaxSize(), tween(350), label = "record") { s -> Cover(app, rememberArt(app, s), size, corner = 0.dp, px = px) }
         }
         Canvas(Modifier.fillMaxSize()) {
             val r = this.size.minDimension / 2

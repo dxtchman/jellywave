@@ -169,7 +169,8 @@ fun BlurredCover(app: AppState, art: String?, modifier: Modifier = Modifier) {
 fun FormatLine(app: AppState, t: Track) {
     val radio = RadioBrowser.isRadio(t)
     val q by produceState<String?>(null, t.key) { value = if (radio) null else app.quality(t) }
-    val top = if (radio) "INTERNET RADIO" else listOfNotNull(app.active?.kind?.label?.uppercase(), "STREAMING").joinToString(" • ")
+    val top = (if (app.privateSession) "PRIVATE • " else "") +
+        (if (radio) "INTERNET RADIO" else listOfNotNull(app.active?.kind?.label?.uppercase(), "STREAMING").joinToString(" • "))
     val converted = if (!radio && app.quality > 0) " → ${app.quality} KBPS" else ""
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(top, color = JW.text.copy(alpha = 0.72f), fontSize = 11.sp, letterSpacing = 1.6.sp, maxLines = 1)
@@ -285,7 +286,7 @@ fun QueueList(app: AppState, nav: Nav) {
                         .padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(app, t.art, 42.dp, px = 120)
+                    Cover(app, rememberArt(app, t), 42.dp, px = 120)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (playingThis) JW.accent else JW.text)

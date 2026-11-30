@@ -9,6 +9,7 @@ import platform.AVFoundation.*
 import platform.CoreMedia.*
 import platform.Foundation.*
 import platform.MediaPlayer.*
+import kotlin.math.pow
 
 /**
  * The iPhone player: Apple's AVQueuePlayer, with the next song queued behind the current one so they follow on
@@ -29,6 +30,9 @@ class IosEngine : AudioEngine {
     private var errorReported: AVPlayerItem? = null
     /** Playback speed (1 = normal). The pitch stays put (each item stretches time without changing it). */
     private var speed = 1f
+    /** The volume the app asked for, and whether loud songs are turned down to match ([applyVolume]). */
+    private var volume = 1f
+    private var even = false
 
     init {
         val session = AVAudioSession.sharedInstance()
@@ -56,6 +60,7 @@ class IosEngine : AudioEngine {
                 next = null
                 nextEngineItem = null
                 curItem?.let { listener?.onAdvanced(it.key) }
+                applyVolume()
                 nowPlaying()
             } else if (now == null) {
                 cur = null
@@ -90,6 +95,7 @@ class IosEngine : AudioEngine {
         next = null
         nextEngineItem = null
         if (startMs > 0 && item.offsetMs == 0L) player.seekToTime(CMTimeMakeWithSeconds(startMs / 1000.0, 1000))
+        applyVolume()
         if (autoPlay) go() else player.pause()
         nowPlaying()
     }
@@ -143,7 +149,19 @@ class IosEngine : AudioEngine {
         return if (s.isNaN() || s.isInfinite() || s <= 0) 0 else (s * 1000).toLong()
     }
 
-    override fun setVolume(volume: Float) { player.volume = volume.coerceIn(0f, 1f) }
+    override fun setVolume(volume: Float) { this.volume = volume.coerceIn(0f, 1f); applyVolume() }
+
+    override fun setEvenLoudness(on: Boolean) { even = on; applyVolume() }
+
+    /**
+     * The volume asked for, with the playing song's gain when "even loudness" is on. Only ever down: a song quieter
+     * than the target plays as it is (the player can't go above full volume).
+     */
+    private fun applyVolume() {
+        val g = if (even) curItem?.gainDb else null
+        val f = if (g == null) 1f else 10f.pow(g.coerceAtMost(0f) / 20f)
+        player.volume = (volume * f).coerceIn(0f, 1f)
+    }
     override fun setSound(sound: com.andy.jellywave.SoundSettings) {}
 
     /** The lock screen and Control Center: what's playing, and how far in. */

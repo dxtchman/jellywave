@@ -50,8 +50,8 @@ internal expect fun coil3.Image.songColors(): IntArray?
 /** Each cover's song colors, by address. Only touched on the main thread. */
 private val songColorCache = HashMap<String, List<Color>>()
 
-/** Before a cover's colors are worked out, or with no cover: the app's own purple to blue. */
-private val plainColors = listOf(JW.accent, lerp(JW.accent, JW.accent2, 0.5f), JW.accent2)
+/** Before a cover's colors are worked out, or with no cover: the app's own color to blue. */
+private fun plainColors() = listOf(JW.accent, lerp(JW.accent, JW.accent2, 0.5f), JW.accent2)
 
 /**
  * The song's three colors from its cover — a sweep through the cover's colors, bright for the dark player — for the
@@ -59,7 +59,8 @@ private val plainColors = listOf(JW.accent, lerp(JW.accent, JW.accent2, 0.5f), J
  */
 @Composable
 fun rememberSongColors(app: AppState, t: Track?): List<Color> {
-    val url = remember(t?.art, app.active) { t?.let { app.imageUrl(it.art, 300) } }
+    val art = t?.let { rememberArt(app, it) }
+    val url = remember(art, app.active) { app.imageUrl(art, 300) }
     val ctx = LocalPlatformContext.current
     var found by remember { mutableStateOf(url?.let { songColorCache[it] }) }
     LaunchedEffect(url) {
@@ -75,7 +76,7 @@ fun rememberSongColors(app: AppState, t: Track?): List<Color> {
         songColorCache[url] = colors
         found = colors
     }
-    val p = found ?: plainColors
+    val p = found ?: plainColors()
     val a by animateColorAsState(p[0], tween(350), label = "song0")
     val b by animateColorAsState(p.getOrElse(1) { p[0] }, tween(350), label = "song1")
     val c by animateColorAsState(p.getOrElse(2) { p.last() }, tween(350), label = "song2")

@@ -114,7 +114,7 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
         0f to colors[0].copy(alpha = 0.22f), 0.45f to colors[1].copy(alpha = 0.06f), 1f to androidx.compose.ui.graphics.Color.Transparent)
     val setPanel: (String) -> Unit = { panel = if (panel == it) "none" else it }
     // The cover, blurred, behind everything (like the Android and PC players).
-    BlurredCover(app, t.art, Modifier.fillMaxSize())
+    BlurredCover(app, rememberArt(app, t), Modifier.fillMaxSize())
     Column(Modifier.fillMaxSize().background(glow)) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { nav.nowPlaying = false }) { Icon(Icons.Rounded.KeyboardArrowDown, "Close") }
@@ -124,6 +124,7 @@ fun NowPlayingScreen(app: AppState, nav: Nav, wide: Boolean) {
                 IconButton(onClick = { SonicUi.adventureFrom = t }) { Icon(JwIcons.Route, "Sonic Adventure", tint = JW.dim) }
             }
             IconButton(onClick = { SonicUi.creditsFor = t }) { Icon(JwIcons.Info, "Credits", tint = JW.dim) }
+            AirPlayButton()
         }
         if (wide) {
             Row(Modifier.weight(1f).padding(horizontal = 24.dp)) {
@@ -192,7 +193,7 @@ private fun PlayerMain(
                 IconButton(onClick = { p.previous() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipPrevious, "Previous", Modifier.size(36.dp)) }
                 SongPlayButton(p.playing, colors, 72.dp, 40.dp) { p.toggle() }
                 IconButton(onClick = { p.next() }, Modifier.size(56.dp)) { Icon(JwIcons.SkipNext, "Next", Modifier.size(36.dp)) }
-                IconButton(onClick = { p.cycleRepeat() }) { RepeatIcon(p.repeat) }
+                RepeatAndRadio(app)
             }
             Spacer(Modifier.height(6.dp))
             PlayerActions(app, panel, setPanel)

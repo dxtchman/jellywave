@@ -238,43 +238,45 @@ fun rememberForYou(app: AppState): ForYou? {
     return data
 }
 
-/** The For You rows, for the home screen's list. */
-fun LazyListScope.forYouRows(app: AppState, nav: Nav, wide: Boolean, f: ForYou) {
+/** One For You section ("made", "recent", "artists", "moods" or "decades") for the home screen's list. */
+fun LazyListScope.forYouSection(app: AppState, nav: Nav, wide: Boolean, f: ForYou, section: String, title: @Composable (String) -> Unit) {
     val cardW = if (wide) 170.dp else 140.dp
-    fun mixRow(title: String, mixes: List<Mix>) {
+    fun mixRow(name: String, mixes: List<Mix>) {
         if (mixes.isEmpty()) return
-        item { SectionTitle(title) }
-        item {
+        item(key = section + "_t") { title(name) }
+        item(key = section) {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(mixes, key = { it.id }) { m -> MixCard(m, Modifier.width(cardW)) { nav.go(Screen.MixDetail(m.id)) } }
             }
         }
     }
-    mixRow("Made for you", f.made)
-    if (f.recentAlbums.isNotEmpty()) {
-        item { SectionTitle("Recently played") }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(f.recentAlbums, key = { "r" + it.key }) { a -> AlbumCard(app, a, Modifier.width(cardW)) { nav.go(Screen.AlbumDetail(a.key)) } }
+    when (section) {
+        "made" -> mixRow("Made for you", f.made)
+        "moods" -> mixRow("Moods", f.moods)
+        "decades" -> mixRow("Decades", f.decades)
+        "recent" -> if (f.recentAlbums.isNotEmpty()) {
+            item(key = "recent_t") { title("Recently played") }
+            item(key = "recent") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(f.recentAlbums, key = { "r" + it.key }) { a -> AlbumCard(app, a, Modifier.width(cardW)) { nav.go(Screen.AlbumDetail(a.key)) } }
+                }
             }
         }
-    }
-    if (f.topArtists.isNotEmpty()) {
-        item { SectionTitle("Your top artists") }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(f.topArtists, key = { "a" + it.name }) { a ->
-                    Column(Modifier.width(if (wide) 130.dp else 108.dp).clickable { nav.go(Screen.ArtistDetail(a.name)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        BoxSquare { side -> Cover(app, a.art, side, corner = side / 2, px = 300) }
-                        Spacer(Modifier.height(6.dp))
-                        Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        "artists" -> if (f.topArtists.isNotEmpty()) {
+            item(key = "artists_t") { title("Your top artists") }
+            item(key = "artists") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(f.topArtists, key = { "a" + it.name }) { a ->
+                        Column(Modifier.width(if (wide) 130.dp else 108.dp).clickable { nav.go(Screen.ArtistDetail(a.name)) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            BoxSquare { side -> Cover(app, a.art, side, corner = side / 2, px = 300) }
+                            Spacer(Modifier.height(6.dp))
+                            Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
         }
     }
-    mixRow("Moods", f.moods)
-    mixRow("Decades", f.decades)
 }
 
 /** A made-for-you playlist's card: its colors, with its name on it, and who's in it underneath. */
