@@ -86,7 +86,11 @@ fun ForYouTab() {
     // changes the favorites the mixes depend on, took seconds to respond).
     val mixKey = listOf(part, com.andy.jellywave.Library.playCounts.size, com.andy.jellywave.Library.jfFavorites.size + com.andy.jellywave.Library.localFavorites.size, com.andy.jellywave.Library.visible().size,
         com.andy.jellywave.TasteProfile.version, com.andy.jellywave.YourTaste.version, com.andy.jellywave.Analysis.count / 25)
-    val mixes by produceState(Mixes.cached(), mixKey) { value = withContext(Dispatchers.Default) { Mixes.build() } }
+    // Right away: the mixes from last time (kept on disk), then the fresh ones when anything they depend on changed.
+    val mixes by produceState(Mixes.cached(), mixKey) {
+        if (value.isEmpty()) withContext(Dispatchers.Default) { Mixes.restore() }.let { if (it.isNotEmpty()) value = it }
+        value = withContext(Dispatchers.Default) { Mixes.build() }
+    }
     val personal = mixes.filter { it.kind in personalKinds }
     val moods = mixes.filter { it.kind == "mood" }
     val decades = mixes.filter { it.kind == "decade" }

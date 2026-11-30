@@ -1,5 +1,7 @@
 package com.andy.jellywave
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 import kotlin.random.Random
 
@@ -60,8 +62,8 @@ object Mixes {
             emptyList(), featOnly = true, feat = { it.energy < 0.24f }),
     )
 
-    private var cacheKey = ""
-    private var cache: List<Mix> = emptyList()
+    @Volatile private var cacheKey = ""
+    @Volatile private var cache: List<Mix> = emptyList()
 
     private fun day(): Int {
         val c = Calendar.getInstance()
@@ -71,8 +73,54 @@ object Mixes {
     /** Which 4-hour block of the day it is (changes at midnight, 4, 8, 12, 16 and 20 o'clock): mixes are made fresh for each. */
     fun slot(): Int = day() * 10 + Calendar.getInstance().get(Calendar.HOUR_OF_DAY) / 4
 
-    /** What was built last (instant; may be a little out of date). */
-    fun cached(): List<Mix> = cache
+    /** What was built last (instant; may be a little out of date), only ever the signed-in person's own. */
+    fun cached(): List<Mix> = if (mine()) cache else emptyList()
+
+    /** Whether what's in memory was made for the account and person signed in now (keys start with them). */
+    private fun mine() = cacheKey.startsWith("${Settings.serverAccount}|${Settings.userId}|")
+
+    // The last mixes are kept on disk (each account and person their own), so they're there the moment the app
+    // opens: building them takes seconds for a big library, and the copy in memory is gone whenever the app restarts.
+    private fun diskKey() = Servers.pk("mix_cache_" + Settings.userId)
+
+    /**
+     * The mixes saved last time, when nothing's in memory yet (quick, and doesn't wait for a build that's running).
+     * Off the main thread: it reads and looks up a few thousand songs.
+     */
+    fun restore(): List<Mix> {
+        if (cache.isNotEmpty() && mine()) return cache
+        if (Library.visible().isEmpty()) return emptyList() // the library isn't loaded yet
+        val saved = runCatching {
+            val o = JSONObject(Settings.prefs.getString(diskKey(), null) ?: return emptyList())
+            val arr = o.getJSONArray("mixes")
+            val list = (0 until arr.length()).mapNotNull { i ->
+                val m = arr.getJSONObject(i)
+                val keys = m.getJSONArray("tracks")
+                val tracks = (0 until keys.length()).mapNotNull { Library.get(keys.getString(it)) }
+                if (tracks.isEmpty()) null
+                else Mix(m.getString("id"), m.getString("kind"), m.getString("title"), m.getString("subtitle"), m.getLong("c1"), m.getLong("c2"), tracks)
+            }
+            o.getString("key") to list
+        }.getOrNull() ?: return emptyList()
+        if (saved.second.isEmpty()) return emptyList()
+        if (cache.isNotEmpty() && mine()) return cache
+        cacheKey = saved.first
+        cache = saved.second
+        return cache
+    }
+
+    private fun save(key: String, mixes: List<Mix>) {
+        runCatching {
+            val arr = JSONArray()
+            for (m in mixes) {
+                arr.put(
+                    JSONObject().put("id", m.id).put("kind", m.kind).put("title", m.title).put("subtitle", m.subtitle)
+                        .put("c1", m.c1).put("c2", m.c2).put("tracks", JSONArray(m.tracks.map { it.key })),
+                )
+            }
+            Settings.prefs.edit().putString(diskKey(), JSONObject().put("key", key).put("mixes", arr).toString()).apply()
+        }
+    }
 
     /** Builds the mixes. Seconds for a big library: call it off the main thread. */
     @Synchronized
@@ -81,14 +129,17 @@ object Mixes {
         val counts = Library.playCounts
         val recent = Library.recentPlays
         val key = "${Settings.serverAccount}|${Settings.userId}|${slot()}|p${com.andy.jellywave.mix.Daylist.Part.of(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.version}|y${YourTaste.version}"
+        // Saved last time with the same songs, plays, favorites and time of day: those are the mixes, no work needed.
+        if (cache.isEmpty() || !mine()) restore()
         if (key == cacheKey) return cache
         // A mistake in one mix must never take the app down: keep the last mixes instead.
         val out = runCatching { generate(tracks, counts, recent) }.getOrElse { e ->
             android.util.Log.e("JW-Mixes", "making mixes failed", e)
-            return cache
+            return cached()
         }
         cacheKey = key
         cache = out
+        save(key, out)
         return out
     }
 

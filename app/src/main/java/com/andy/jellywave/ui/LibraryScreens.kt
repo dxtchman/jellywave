@@ -113,6 +113,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -145,11 +146,13 @@ fun HomeScreen() {
     val tab = pager.currentPage
     val scope = rememberCoroutineScope()
     val tabRow = rememberLazyListState()
-    // Search happens right here, under the name and the source chips: worked out in the background while the
-    // home screen shows, so it's ready the moment you tap the box.
-    val searchIndex = rememberSearchIndex(tracks)
+    // Search happens right here, under the name and the source chips. What it looks through is worked out when you
+    // tap the box, or quietly a little after the app opens (not straight away: Made for you is being made then).
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var warm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(20_000); warm = true }
+    val searchIndex = rememberSearchIndex(tracks, active = searching || warm, hurry = searching)
     val focusManager = LocalFocusManager.current
     val closeSearch = { query = ""; searching = false; focusManager.clearFocus() }
     BackHandler(searching) { closeSearch() }
@@ -1045,7 +1048,7 @@ fun SearchScreen() {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val all by remember { derivedStateOf { Library.visible() } }
-    val index = rememberSearchIndex(all)
+    val index = rememberSearchIndex(all, active = true, hurry = true)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
             IconButton(onClick = nav.pop) { Icon(Icons.Rounded.Close, "Close") }
@@ -1067,11 +1070,24 @@ fun SearchScreen() {
     }
 }
 
-/** The search index for [all], built in the background (null until it's ready; instant when it's been built before). */
+/**
+ * The search index for [all] once [active], built in the background (null until it's ready; instant when it's been
+ * built before). In a [hurry] (someone's searching) it uses every core; otherwise one low-priority thread, so it
+ * never slows anything else down.
+ */
 @Composable
-fun rememberSearchIndex(all: List<Track>): SearchIndex? {
-    val index by produceState<SearchIndex?>(null, all) { value = withContext(Dispatchers.Default) { SearchIndex.of(all) } }
+fun rememberSearchIndex(all: List<Track>, active: Boolean, hurry: Boolean): SearchIndex? {
+    val index by produceState<SearchIndex?>(null, all, active, hurry) {
+        if (active) value = withContext(if (hurry) Dispatchers.Default else quietThread) { SearchIndex.of(all) }
+    }
     return index
+}
+
+/** One background thread at the lowest priority, for work nobody is waiting on. */
+private val quietThread by lazy {
+    java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "jw-search-index").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    }.asCoroutineDispatcher()
 }
 
 /** Artists, albums and songs matching [query], looked up off the main thread so typing never waits. */
