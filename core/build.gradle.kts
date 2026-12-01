@@ -71,7 +71,18 @@ kotlin {
             }
         }
         val wasmJsMain by getting {
+            // The PC app's own code (src/desktopMain, shared/src, shared/dj), compiled for the browser too: the browser
+            // gets stand-ins for the Java it uses (src/wasmJsMain/kotlin/jvm). Left out: the iPhone side's desktop
+            // bits (core/), which the browser has its own of, and the PC's XML reader (the browser has its own).
+            kotlin.srcDir("src/desktopMain/kotlin").apply {
+                exclude("com/andy/jellywave/core/**")
+                exclude("org/xmlpull/**")
+            }
+            kotlin.srcDir("../shared/src")
+            kotlin.srcDir("../shared/dj")
             dependencies {
+                implementation(compose.materialIconsExtended)
+                implementation(compose.animation)
                 implementation("io.ktor:ktor-client-js:3.0.1")
             }
         }

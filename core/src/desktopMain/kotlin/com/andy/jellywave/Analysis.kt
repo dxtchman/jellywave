@@ -16,7 +16,7 @@ import java.io.File
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.concurrent.thread
+
 
 /**
  * Decodes audio for measuring songs (tempo, energy, waveform) on the desktop: FFmpeg, set up by the desktop app
@@ -220,7 +220,7 @@ object Analysis {
         // Before the saved results are loaded, a run would redo everything and overwrite them.
         if (running || !Settings.analyze || !Library.loaded) return
         running = true
-        thread(name = "jw-analysis", isDaemon = true, priority = Thread.MIN_PRIORITY) {
+        Thread({
             try {
                 var done = 0
                 var streamed = 0
@@ -250,7 +250,7 @@ object Analysis {
             } finally {
                 running = false
             }
-        }
+        }, "jw-analysis").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
 
     /** Streamed songs measured per run, at most. A whole library would mean downloading hundreds of GB. */
