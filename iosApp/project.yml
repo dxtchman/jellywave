@@ -14,7 +14,15 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Jellywave
+      - path: Jellywave
+        excludes:
+          - "web"
+          - "web/**"
+      # The web build (core/build/dist/wasmJs/productionExecutable), copied in by CI: the app shows it.
+      - path: Jellywave/web
+        type: folder
+        buildPhase: resources
+        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andy.jellywave

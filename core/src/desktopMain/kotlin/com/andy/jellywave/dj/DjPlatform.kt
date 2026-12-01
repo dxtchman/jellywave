@@ -81,6 +81,23 @@ object DjPlatform {
         Source.PODCAST -> null
     }
 
+    /**
+     * The web version's output: given how to fill the next block, it starts the browser's audio pulling from it and
+     * returns the sample rate. Null on the PC (the decks write to a sound device there).
+     */
+    var pull: ((render: (FloatArray, Int) -> Unit) -> Int)? = null
+    var pullStop: (() -> Unit)? = null
+    fun startPull(render: (FloatArray, Int) -> Unit): Int? = pull?.invoke(render)
+    fun stopPull() { pullStop?.invoke() }
+
+    /** The web version's decoder (the browser's): songs arrive in chunks and then done(ok). Null on the PC. */
+    var decoder: ((src: String, chunk: (java.nio.ShortBuffer, Int, Int) -> Boolean, done: (Boolean) -> Unit) -> Unit)? = null
+    fun decodeAsync(src: String, chunk: (java.nio.ShortBuffer, Int, Int) -> Boolean, done: (Boolean) -> Unit): Boolean {
+        val d = decoder ?: return false
+        d(src, chunk, done)
+        return true
+    }
+
     /** A deck started: the normal player pauses, so they don't play over each other. */
     fun onDeckPlay() = post { if (PlayerUi.isPlaying) PlayerUi.toggle() }
 

@@ -32,8 +32,7 @@ object Taste {
     private val various = setOf("various artists", "various", "va", "unknown artist", "unknown", "soundtrack")
 
     /** A tag lowercased with "&" spelled out, so "Drum & Bass" and "drum and bass" match. */
-    fun normTag(tag: String): String =
-        tag.lowercase().replace('_', ' ').replace(" & ", " and ").replace(" n' ", " n ").trim().replace(Regex("\\s+"), " ")
+    fun normTag(tag: String): String = com.andy.jellywave.mix.GenreFamilies.normTag(tag)
 
     /** The separate tags in a genre field (Jellyfin uses "|", badly tagged files use ";", "/" or ","). */
     fun splitTags(s: String): List<String> = s.split('|', ';', '/', ',').map { it.trim() }.filter { it.isNotEmpty() }

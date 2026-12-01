@@ -229,7 +229,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle :core:iosSimulatorArm64Test :core:linkReleaseFrameworkIosArm64 --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle :core:iosSimulatorArm64Test :core:linkReleaseFrameworkIosArm64 :core:wasmJsBrowserDistribution --no-daemon --stacktrace 2>&1 | tee build.log
+          # The iPhone app shows the web build (the same app as on Android): it goes into the app as its "web" folder.
+          mkdir -p iosApp/Jellywave/web
+          cp -r core/build/dist/wasmJs/productionExecutable/. iosApp/Jellywave/web/
+          rm -f iosApp/Jellywave/web/*.map
 
       - name: Report build errors
         if: failure()

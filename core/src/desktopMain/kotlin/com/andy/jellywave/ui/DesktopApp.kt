@@ -268,7 +268,8 @@ fun DesktopWindowContent(dataDir: String) {
         coil3.ImageLoader.Builder(ctx)
             .components { add(coil3.network.ktor3.KtorNetworkFetcherFactory(httpClient = { com.andy.jellywave.core.Http.client })) }
             .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.2).build() }
-            .diskCache { coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { "$dataDir/images".toPath() }).maxSizeBytes(400L * 1024 * 1024).build() }
+            // On disk on a computer; a browser keeps covers in its own cache (it has no files for this one).
+            .apply { if (!com.andy.jellywave.WebHost.isWeb) diskCache { coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { "$dataDir/images".toPath() }).maxSizeBytes(400L * 1024 * 1024).build() } }
             .build()
     }
     // Dark unless Settings → Look picks light (the full-screen player stays dark either way), like the phone.
@@ -293,7 +294,10 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
 
     LaunchedEffect(Unit) {
         Setup.checkFirstRun()
-        if (Server.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L && !Settings.offline) Library.sync()
+        // The web version keeps its saved library for longer: each visit (and each new version) would otherwise
+        // download the whole library again. The sync button still syncs any time.
+        val every = if (com.andy.jellywave.WebHost.isWeb) 6 * 3_600_000L else 30 * 60_000L
+        if (Server.signedIn && System.currentTimeMillis() - Library.lastSync > every && !Settings.offline) Library.sync()
         else Library.whenLoaded { TasteProfile.check() }
     }
     LaunchedEffect(UiState.pendingOpen) { if (UiState.pendingOpen != null) playerOpen = true }

@@ -37,6 +37,24 @@ fun main() {
         WebHost.backToJellyfin = { jsBackTo("$jellyfin/web/") }
     }
     WebHost.sharePicture = { png, name, text -> jsSharePng(latin1(png), name, text) }
+    // The DJ Deck: the browser's audio pulls the mix block by block, and decodes the songs.
+    com.andy.jellywave.dj.DjPlatform.pull = { render ->
+        jsDjStart { n ->
+            val buf = FloatArray(n * 2)
+            render(buf, n)
+            CharArray(n * 2) { (buf[it].coerceIn(-1f, 1f) * 32767f).toInt().toChar() }.concatToString()
+        }
+    }
+    com.andy.jellywave.dj.DjPlatform.pullStop = { jsDjStop() }
+    com.andy.jellywave.dj.DjPlatform.decoder = { src, chunk, done ->
+        var rate = 44_100
+        jsDecode(src, { r -> rate = r }, { s, frames ->
+            val sb = java.nio.ShortBuffer.allocate(frames * 2)
+            for (i in 0 until frames * 2) sb.put(s[i].code.toShort())
+            sb.flip()
+            chunk(sb, 2, rate)
+        }, { ok -> done(ok) })
+    }
     WebHost.keepScreenOn = { on -> jsWakeLock(on) }
     startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") }
     val token = if (jellyfin != null) jsJellyfinToken() else null
@@ -129,3 +147,8 @@ private fun jsWakeLock(on: Boolean): Unit = js(
     globalThis.swWakeApply();
 }"""
 )
+
+private fun jsDjStart(pull: (Int) -> String): Int = js("globalThis.SwAudio.djStart(pull)")
+private fun jsDjStop(): Unit = js("globalThis.SwAudio.djStop()")
+private fun jsDecode(url: String, onBegin: (Int) -> Unit, onChunk: (String, Int) -> Boolean, onDone: (Boolean) -> Unit): Unit =
+    js("globalThis.SwAudio.decode(url, function (rate, ms) { onBegin(rate); }, onChunk, onDone)")

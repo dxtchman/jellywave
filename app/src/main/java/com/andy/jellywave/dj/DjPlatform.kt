@@ -72,6 +72,11 @@ object DjPlatform {
 
     fun onDeckPlay() = post { if (PlayerUi.isPlaying) PlayerUi.toggle() }
 
+    /** The phone writes to its own sound output: there's no pulled output or browser decoder here (see the web version). */
+    fun startPull(render: (FloatArray, Int) -> Unit): Int? = null
+    fun stopPull() {}
+    fun decodeAsync(src: String, chunk: (java.nio.ShortBuffer, Int, Int) -> Boolean, done: (Boolean) -> Unit): Boolean = false
+
     /** Keeps the decks clear of the camera cutout and a side navigation bar when the phone is sideways. */
     @androidx.compose.runtime.Composable
     fun sideInsets(m: androidx.compose.ui.Modifier): androidx.compose.ui.Modifier = m.windowInsetsPadding(

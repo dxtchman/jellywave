@@ -46,7 +46,29 @@ object GenreFamilies {
 
     /** A tag lowercased with "&" spelled out, so "Drum & Bass" and "drum and bass" match. */
     fun normTag(tag: String): String =
-        tag.lowercase().replace('_', ' ').replace(" & ", " and ").replace(" n' ", " n ").trim().replace(Regex("\\s+"), " ")
+        collapseSpaces(tag.lowercase().replace('_', ' ').replace(" & ", " and ").replace(" n' ", " n ").trim())
+
+    /**
+     * Each run of whitespace as one space: the same as replacing the regex \s+ (space, tab, newline, vertical tab, form
+     * feed, return) with " ", without a regex (it runs for every tag of every song, and a regex is slow in a browser).
+     */
+    private fun collapseSpaces(s: String): String {
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r' || (c == ' ' && i + 1 < s.length && isSpace(s[i + 1]))) break
+            i++
+        }
+        if (i == s.length) return s
+        val sb = StringBuilder(s.length)
+        var prev = false
+        for (ch in s) {
+            if (isSpace(ch)) { if (!prev) sb.append(' '); prev = true } else { sb.append(ch); prev = false }
+        }
+        return sb.toString()
+    }
+
+    private fun isSpace(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
 
     /** The separate tags in a genre field (Jellyfin uses "|", badly tagged files ";", "/" or ","). */
     fun splitTags(s: String): List<String> = s.split('|', ';', '/', ',').map { it.trim() }.filter { it.isNotEmpty() }

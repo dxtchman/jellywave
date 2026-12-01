@@ -10,6 +10,42 @@ class JSONException(message: String?, cause: Throwable? = null) : RuntimeExcepti
 
 private fun jsNum(d: Double): String = js("String(d)")
 
+// ---------------------------------------------------------------- the browser's own JSON reader
+
+private fun jsParse(s: String): JsAny? = js("JSON.parse(s)")
+/** 0 null, 1 string, 2 number, 3 boolean, 4 array, 5 object. */
+private fun jsKind(v: JsAny?): Int = js("(v === null || v === undefined) ? 0 : typeof v === 'string' ? 1 : typeof v === 'number' ? 2 : typeof v === 'boolean' ? 3 : Array.isArray(v) ? 4 : 5")
+private fun jsGet(o: JsAny, k: String): JsAny? = js("o[k]")
+private fun jsHasKey(o: JsAny, k: String): Boolean = js("Object.prototype.hasOwnProperty.call(o, k)")
+private fun jsKeyList(o: JsAny): String = js("Object.keys(o).join('\\u0001')")
+private fun jsKeyCount(o: JsAny): Int = js("Object.keys(o).length")
+private fun jsLength(a: JsAny): Int = js("a.length")
+private fun jsAt(a: JsAny, i: Int): JsAny? = js("a[i]")
+private fun jsAsString(v: JsAny): String = js("v")
+private fun jsAsNumber(v: JsAny): Double = js("v")
+private fun jsAsBoolean(v: JsAny): Boolean = js("v")
+private fun jsIsSafeInt(v: JsAny): Boolean = js("Number.isSafeInteger(v)")
+private fun jsStringify(v: JsAny): String = js("JSON.stringify(v)")
+
+/** A value the browser's JSON reader gave, as org.json would hold it. */
+internal fun fromJs(v: JsAny?): Any = when (jsKind(v)) {
+    1 -> jsAsString(v!!)
+    2 -> {
+        val d = jsAsNumber(v!!)
+        if (jsIsSafeInt(v)) { if (d >= Int.MIN_VALUE && d <= Int.MAX_VALUE) d.toInt() else d.toLong() } else d
+    }
+    3 -> jsAsBoolean(v!!)
+    4 -> JSONArray(JsBacked(v!!))
+    5 -> JSONObject(JsBacked(v!!))
+    else -> JSONObject.NULL
+}
+
+/** A JSON object or array still in the browser's hands: fields are converted only when asked for. */
+internal class JsBacked(val v: JsAny)
+
+/** The browser's parse of [s], or null when it isn't strict JSON (then the lenient reader below takes it). */
+internal fun browserParse(s: String): JsAny? = try { jsParse(s) } catch (e: Throwable) { null }
+
 internal object Json {
     fun numberToString(n: Number): String = when (n) {
         is Double -> { if (n.isNaN() || n.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); jsNum(n) }
@@ -181,14 +217,45 @@ class JSONTokener(private val s: String) {
 
 class JSONObject() {
     private val map = LinkedHashMap<String, Any>()
+    /** Still the browser's object: fields come over from it as they're read (into [map]); null once all are here. */
+    private var js: JsAny? = null
+    private var fetched: HashSet<String>? = null
 
-    constructor(source: String) : this(JSONTokener(source))
+    internal constructor(b: JsBacked) : this() { js = b.v; fetched = HashSet() }
+
+    /** Fast: the browser reads it (strict JSON); anything else goes through the lenient reader. */
+    constructor(source: String) : this() {
+        val t = source.trimStart()
+        val parsed = if (t.startsWith("{")) browserParse(source) else null
+        if (parsed != null && jsKind(parsed) == 5) { js = parsed; fetched = HashSet() }
+        else readFrom(JSONTokener(source))
+    }
+
+    /** The value of [key] from the browser's object, brought over once. */
+    private fun pull(key: String) {
+        val o = js ?: return
+        val f = fetched!!
+        if (key in f) return
+        f += key
+        if (jsHasKey(o, key)) map[key] = fromJs(jsGet(o, key)) else map.remove(key)
+    }
+
+    /** Everything over from the browser's object (before writing, or listing the keys). */
+    private fun pullAll() {
+        val o = js ?: return
+        val keys = jsKeyList(o)
+        if (keys.isNotEmpty()) for (k in keys.split('\u0001')) pull(k)
+        js = null
+        fetched = null
+    }
 
     constructor(m: Map<*, *>?) : this() {
         m?.forEach { (k, v) -> if (v != null) map[k.toString()] = Json.wrap(v)!! }
     }
 
-    constructor(x: JSONTokener) : this() {
+    constructor(x: JSONTokener) : this() { readFrom(x) }
+
+    private fun readFrom(x: JSONTokener) {
         if (x.nextClean() != '{') throw x.syntaxError("A JSONObject text must begin with '{'")
         while (true) {
             when (x.nextClean()) {
@@ -215,19 +282,22 @@ class JSONObject() {
 
     // ---------------------------------------------------------------- reading
 
-    fun opt(key: String?): Any? = if (key == null) null else map[key]
-    fun has(key: String) = map.containsKey(key)
-    fun isNull(key: String) = map[key].let { it == null || it == NULL }
-    fun length() = map.size
-    fun isEmpty() = map.isEmpty()
-    fun keys(): MutableIterator<String> = map.keys.toMutableList().iterator()
-    fun keySet(): MutableSet<String> = map.keys
-    fun names(): JSONArray? = if (map.isEmpty()) null else JSONArray(map.keys.toList())
-    fun toMap(): Map<String, Any?> = map.mapValues { (_, v) -> when (v) { is JSONObject -> v.toMap(); is JSONArray -> v.toList(); NULL -> null; else -> v } }
+    /** The value for [key], from the browser's object if it's still there. */
+    private fun v(key: String): Any? { if (js != null) pull(key); return map[key] }
 
-    private fun wrong(key: String, type: String): JSONException = JSONException("JSONObject[\"$key\"] is not a $type (${map[key]?.let { it::class.simpleName }} : ${map[key]}).")
+    fun opt(key: String?): Any? = if (key == null) null else v(key)
+    fun has(key: String) = js?.let { jsHasKey(it, key) } ?: map.containsKey(key)
+    fun isNull(key: String) = v(key).let { it == null || it == NULL }
+    fun length() = js?.let { jsKeyCount(it) } ?: map.size
+    fun isEmpty() = length() == 0
+    fun keys(): MutableIterator<String> { pullAll(); return map.keys.toMutableList().iterator() }
+    fun keySet(): MutableSet<String> { pullAll(); return map.keys }
+    fun names(): JSONArray? { pullAll(); return if (map.isEmpty()) null else JSONArray(map.keys.toList()) }
+    fun toMap(): Map<String, Any?> = run { pullAll(); map }.mapValues { (_, v) -> when (v) { is JSONObject -> v.toMap(); is JSONArray -> v.toList(); NULL -> null; else -> v } }
 
-    fun get(key: String): Any = map[key] ?: throw JSONException("JSONObject[\"$key\"] not found.")
+    private fun wrong(key: String, type: String): JSONException = JSONException("JSONObject[\"$key\"] is not a $type (${v(key)?.let { it::class.simpleName }} : ${v(key)}).")
+
+    fun get(key: String): Any = v(key) ?: throw JSONException("JSONObject[\"$key\"] not found.")
     fun getString(key: String): String = get(key).let { it as? String ?: throw wrong(key, "string") }
     fun getInt(key: String): Int = Json.toInt(get(key)) ?: throw wrong(key, "int")
     fun getLong(key: String): Long = Json.toLong(get(key)) ?: throw wrong(key, "long")
@@ -239,29 +309,29 @@ class JSONObject() {
     fun getJSONArray(key: String): JSONArray = get(key).let { it as? JSONArray ?: throw wrong(key, "JSONArray") }
 
     fun optString(key: String): String = optString(key, "")
-    fun optString(key: String, defaultValue: String?): String = map[key].let { if (it == null || it == NULL) defaultValue ?: "" else it.toString() }
+    fun optString(key: String, defaultValue: String?): String = v(key).let { if (it == null || it == NULL) defaultValue ?: "" else it.toString() }
     fun optInt(key: String): Int = optInt(key, 0)
-    fun optInt(key: String, defaultValue: Int): Int = Json.toInt(map[key]) ?: defaultValue
+    fun optInt(key: String, defaultValue: Int): Int = Json.toInt(v(key)) ?: defaultValue
     fun optLong(key: String): Long = optLong(key, 0L)
-    fun optLong(key: String, defaultValue: Long): Long = Json.toLong(map[key]) ?: defaultValue
+    fun optLong(key: String, defaultValue: Long): Long = Json.toLong(v(key)) ?: defaultValue
     fun optDouble(key: String): Double = optDouble(key, Double.NaN)
-    fun optDouble(key: String, defaultValue: Double): Double = Json.toDouble(map[key]) ?: defaultValue
+    fun optDouble(key: String, defaultValue: Double): Double = Json.toDouble(v(key)) ?: defaultValue
     fun optFloat(key: String): Float = optDouble(key, Double.NaN).toFloat()
-    fun optFloat(key: String, defaultValue: Float): Float = Json.toDouble(map[key])?.toFloat() ?: defaultValue
+    fun optFloat(key: String, defaultValue: Float): Float = Json.toDouble(v(key))?.toFloat() ?: defaultValue
     fun optBoolean(key: String): Boolean = optBoolean(key, false)
-    fun optBoolean(key: String, defaultValue: Boolean): Boolean = Json.toBoolean(map[key]) ?: defaultValue
-    fun optNumber(key: String): Number? = map[key].let { it as? Number ?: Json.toDouble(it) }
-    fun optJSONObject(key: String): JSONObject? = map[key] as? JSONObject
-    fun optJSONArray(key: String): JSONArray? = map[key] as? JSONArray
+    fun optBoolean(key: String, defaultValue: Boolean): Boolean = Json.toBoolean(v(key)) ?: defaultValue
+    fun optNumber(key: String): Number? = v(key).let { it as? Number ?: Json.toDouble(it) }
+    fun optJSONObject(key: String): JSONObject? = v(key) as? JSONObject
+    fun optJSONArray(key: String): JSONArray? = v(key) as? JSONArray
 
     // ---------------------------------------------------------------- writing
 
-    fun put(key: String, value: Any?): JSONObject { val w = Json.wrap(value); if (w == null) map.remove(key) else map[key] = w; return this }
-    fun put(key: String, value: Boolean): JSONObject { map[key] = value; return this }
-    fun put(key: String, value: Int): JSONObject { map[key] = value; return this }
-    fun put(key: String, value: Long): JSONObject { map[key] = value; return this }
-    fun put(key: String, value: Double): JSONObject { if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); map[key] = value; return this }
-    fun put(key: String, value: Float): JSONObject { if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); map[key] = value; return this }
+    fun put(key: String, value: Any?): JSONObject { pullAll(); val w = Json.wrap(value); if (w == null) map.remove(key) else map[key] = w; return this }
+    fun put(key: String, value: Boolean): JSONObject { pullAll(); map[key] = value; return this }
+    fun put(key: String, value: Int): JSONObject { pullAll(); map[key] = value; return this }
+    fun put(key: String, value: Long): JSONObject { pullAll(); map[key] = value; return this }
+    fun put(key: String, value: Double): JSONObject { pullAll(); if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); map[key] = value; return this }
+    fun put(key: String, value: Float): JSONObject { pullAll(); if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); map[key] = value; return this }
     fun put(key: String, value: Collection<*>?): JSONObject = put(key, value?.let { JSONArray(it) } as Any?)
     fun put(key: String, value: Map<*, *>?): JSONObject = put(key, value?.let { JSONObject(it) } as Any?)
     fun putOpt(key: String?, value: Any?): JSONObject { if (key != null && value != null) put(key, value); return this }
@@ -270,6 +340,7 @@ class JSONObject() {
         return this
     }
     fun accumulate(key: String, value: Any?): JSONObject {
+        pullAll()
         val old = map[key]
         when {
             old == null -> put(key, if (value is JSONArray) JSONArray().put(value) else value)
@@ -279,6 +350,7 @@ class JSONObject() {
         return this
     }
     fun append(key: String, value: Any?): JSONObject {
+        pullAll()
         val old = map[key]
         when (old) {
             null -> map[key] = JSONArray().put(value)
@@ -288,6 +360,7 @@ class JSONObject() {
         return this
     }
     fun increment(key: String): JSONObject {
+        pullAll()
         when (val v = map[key]) {
             null -> map[key] = 1
             is Int -> map[key] = v + 1
@@ -298,11 +371,14 @@ class JSONObject() {
         }
         return this
     }
-    fun remove(key: String): Any? = map.remove(key)
-    fun clear() = map.clear()
+    fun remove(key: String): Any? { pullAll(); return map.remove(key) }
+    fun clear() { js = null; fetched = null; map.clear() }
     fun similar(other: Any?): Boolean = other is JSONObject && other.toString() == toString()
 
     internal fun write(sb: StringBuilder, indent: Int, level: Int) {
+        val o = js
+        if (o != null && indent == 0 && fetched!!.isEmpty()) { sb.append(jsStringify(o)); return }
+        pullAll()
         sb.append('{')
         var first = true
         for ((k, v) in map) {
@@ -320,8 +396,8 @@ class JSONObject() {
 
     override fun toString(): String = StringBuilder().also { write(it, 0, 0) }.toString()
     fun toString(indentFactor: Int): String = StringBuilder().also { write(it, indentFactor, 0) }.toString()
-    override fun equals(other: Any?) = other is JSONObject && other.map == map
-    override fun hashCode() = map.hashCode()
+    override fun equals(other: Any?) = other is JSONObject && run { pullAll(); other.pullAll(); other.map == map }
+    override fun hashCode() = run { pullAll(); map.hashCode() }
 
     companion object {
         /** JSON's null: equals null, prints "null". */
@@ -340,12 +416,41 @@ class JSONObject() {
 
 class JSONArray() : Iterable<Any?> {
     private val list = ArrayList<Any>()
+    /** Still the browser's array: elements come over as they're read; null once all are here. */
+    private var js: JsAny? = null
+    private var got: Array<Any?>? = null
 
-    constructor(source: String) : this(JSONTokener(source))
+    internal constructor(b: JsBacked) : this() { js = b.v; got = arrayOfNulls(jsLength(b.v)) }
+
+    /** Fast: the browser reads it (strict JSON); anything else goes through the lenient reader. */
+    constructor(source: String) : this() {
+        val t = source.trimStart()
+        val parsed = if (t.startsWith("[")) browserParse(source) else null
+        if (parsed != null && jsKind(parsed) == 4) { js = parsed; got = arrayOfNulls(jsLength(parsed)) }
+        else readFrom(JSONTokener(source))
+    }
+
+    private fun at(i: Int): Any? {
+        val a = js ?: return list.getOrNull(i)
+        val g = got!!
+        if (i < 0 || i >= g.size) return null
+        return g[i] ?: fromJs(jsAt(a, i)).also { g[i] = it }
+    }
+
+    private fun pullAll() {
+        val a = js ?: return
+        val g = got!!
+        list.clear()
+        for (i in g.indices) list.add(g[i] ?: fromJs(jsAt(a, i)))
+        js = null
+        got = null
+    }
 
     constructor(c: Collection<*>?) : this() { c?.forEach { list.add(Json.wrap(it) ?: JSONObject.NULL) } }
 
-    constructor(x: JSONTokener) : this() {
+    constructor(x: JSONTokener) : this() { readFrom(x) }
+
+    private fun readFrom(x: JSONTokener) {
         if (x.nextClean() != '[') throw x.syntaxError("A JSONArray text must start with '['")
         var c = x.nextClean()
         if (c == 0.toChar()) throw x.syntaxError("Expected a ',' or ']'")
@@ -374,12 +479,12 @@ class JSONArray() : Iterable<Any?> {
 
     constructor(@Suppress("UNUSED_PARAMETER") initialCapacity: Int) : this()
 
-    override fun iterator(): Iterator<Any?> = list.iterator()
-    fun length() = list.size
-    fun isEmpty() = list.isEmpty()
-    fun opt(i: Int): Any? = list.getOrNull(i)
+    override fun iterator(): Iterator<Any?> { pullAll(); return list.iterator() }
+    fun length() = got?.size ?: list.size
+    fun isEmpty() = length() == 0
+    fun opt(i: Int): Any? = at(i)
     fun isNull(i: Int) = opt(i).let { it == null || it == JSONObject.NULL }
-    fun toList(): List<Any?> = list.map { when (it) { is JSONObject -> it.toMap(); is JSONArray -> it.toList(); JSONObject.NULL -> null; else -> it } }
+    fun toList(): List<Any?> = run { pullAll(); list }.map { when (it) { is JSONObject -> it.toMap(); is JSONArray -> it.toList(); JSONObject.NULL -> null; else -> it } }
 
     private fun wrong(i: Int, type: String) = JSONException("JSONArray[$i] is not a $type (${opt(i)?.let { it::class.simpleName }} : ${opt(i)}).")
 
@@ -409,25 +514,26 @@ class JSONArray() : Iterable<Any?> {
     fun optJSONObject(i: Int): JSONObject? = opt(i) as? JSONObject
     fun optJSONArray(i: Int): JSONArray? = opt(i) as? JSONArray
 
-    fun put(value: Any?): JSONArray { list.add(Json.wrap(value) ?: JSONObject.NULL); return this }
-    fun put(value: Boolean): JSONArray { list.add(value); return this }
-    fun put(value: Int): JSONArray { list.add(value); return this }
-    fun put(value: Long): JSONArray { list.add(value); return this }
-    fun put(value: Double): JSONArray { if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); list.add(value); return this }
-    fun put(value: Float): JSONArray { if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); list.add(value); return this }
+    fun put(value: Any?): JSONArray { pullAll(); list.add(Json.wrap(value) ?: JSONObject.NULL); return this }
+    fun put(value: Boolean): JSONArray { pullAll(); list.add(value); return this }
+    fun put(value: Int): JSONArray { pullAll(); list.add(value); return this }
+    fun put(value: Long): JSONArray { pullAll(); list.add(value); return this }
+    fun put(value: Double): JSONArray { pullAll(); if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); list.add(value); return this }
+    fun put(value: Float): JSONArray { pullAll(); if (value.isNaN() || value.isInfinite()) throw JSONException("JSON does not allow non-finite numbers."); list.add(value); return this }
     fun put(value: Collection<*>?): JSONArray = put(value?.let { JSONArray(it) } as Any?)
     fun put(value: Map<*, *>?): JSONArray = put(value?.let { JSONObject(it) } as Any?)
     fun put(i: Int, value: Any?): JSONArray {
+        pullAll()
         if (i < 0) throw JSONException("JSONArray[$i] not found.")
         val w = Json.wrap(value) ?: JSONObject.NULL
         if (i < list.size) list[i] = w else { while (list.size < i) list.add(JSONObject.NULL); list.add(w) }
         return this
     }
-    fun putAll(c: Collection<*>): JSONArray { c.forEach { put(it) }; return this }
-    fun putAll(a: JSONArray): JSONArray { list.addAll(a.list); return this }
-    fun remove(i: Int): Any? = if (i in list.indices) list.removeAt(i) else null
-    fun clear() = list.clear()
-    fun join(separator: String): String = list.joinToString(separator) { StringBuilder().also { sb -> Json.write(it, sb, 0, 0) }.toString() }
+    fun putAll(c: Collection<*>): JSONArray { pullAll(); c.forEach { put(it) }; return this }
+    fun putAll(a: JSONArray): JSONArray { pullAll(); a.pullAll(); list.addAll(a.list); return this }
+    fun remove(i: Int): Any? { pullAll(); return if (i in list.indices) list.removeAt(i) else null }
+    fun clear() { js = null; got = null; list.clear() }
+    fun join(separator: String): String = run { pullAll(); list }.joinToString(separator) { StringBuilder().also { sb -> Json.write(it, sb, 0, 0) }.toString() }
     fun similar(other: Any?): Boolean = other is JSONArray && other.toString() == toString()
     fun toJSONObject(names: JSONArray?): JSONObject? {
         if (names == null || names.isEmpty() || isEmpty()) return null
@@ -437,6 +543,9 @@ class JSONArray() : Iterable<Any?> {
     }
 
     internal fun write(sb: StringBuilder, indent: Int, level: Int) {
+        val a = js
+        if (a != null && indent == 0 && got!!.all { it == null }) { sb.append(jsStringify(a)); return }
+        pullAll()
         sb.append('[')
         for ((n, v) in list.withIndex()) {
             if (n > 0) sb.append(',')
@@ -449,6 +558,6 @@ class JSONArray() : Iterable<Any?> {
 
     override fun toString(): String = StringBuilder().also { write(it, 0, 0) }.toString()
     fun toString(indentFactor: Int): String = StringBuilder().also { write(it, indentFactor, 0) }.toString()
-    override fun equals(other: Any?) = other is JSONArray && other.list == list
-    override fun hashCode() = list.hashCode()
+    override fun equals(other: Any?) = other is JSONArray && run { pullAll(); other.pullAll(); other.list == list }
+    override fun hashCode() = run { pullAll(); list.hashCode() }
 }

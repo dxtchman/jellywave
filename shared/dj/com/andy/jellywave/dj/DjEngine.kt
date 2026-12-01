@@ -191,6 +191,13 @@ object DjEngine {
     /** Opens the sound output and starts mixing (when the DJ Deck is opened). */
     fun start() {
         if (running) return
+        // The web version: the browser asks for the mix block by block (it can't wait on a device as loop() does).
+        DjPlatform.startPull { dst, frames -> pullInto(dst, frames) }?.let { rate ->
+            outRate = rate
+            outputLabel = "This browser • " + (if (rate == 44_100) "44.1" else (rate / 1000).toString()) + " kHz"
+            running = true
+            return
+        }
         val o = DjPlatform.openOutput(DjPlatform.outputDevice) ?: run { message = "No sound output could be opened"; return }
         out = o
         outRate = o.rate
@@ -212,6 +219,7 @@ object DjEngine {
     /** Stops the sound output (leaving the DJ Deck with nothing playing). */
     fun stop() {
         running = false
+        DjPlatform.stopPull()
         thread?.join(500)
         thread = null
         runCatching { out?.close() }
@@ -242,6 +250,17 @@ object DjEngine {
 
     val active: Boolean get() = running
     val anyPlaying: Boolean get() = decks.any { it.playing }
+
+    /** The next [frames] of the mix into [dst] (the web version's output pulls it). */
+    private fun pullInto(dst: FloatArray, frames: Int) {
+        var done = 0
+        while (done < frames) {
+            val n = minOf(BLOCK, frames - done)
+            locked { render(n) }
+            mix.copyInto(dst, done * 2, 0, n * 2)
+            done += n
+        }
+    }
 
     private fun loop() {
         val o = out ?: return
@@ -533,25 +552,31 @@ object DjEngine {
         if (src == null) { dt.error = "This song isn't available to load"; changed(); return }
         var began = false
         var lastNotice = 0L
-        val ok = runCatching {
-            com.andy.jellywave.AudioDecode.decode(src, 0, 0) { buf, ch, rate, _ ->
-                if (!began) {
-                    dt.begin(rate, dt.track.durationMs)
-                    began = true
-                    // Grid from the song's measurement, if it has one.
-                    com.andy.jellywave.Analysis.get(dt.track.key)?.takeIf { it.period > 0 }?.let { dt.setGrid(it.period.toDouble(), it.phase.toDouble()) }
-                    restoreCues(d, dt)
-                }
-                dt.append(buf, ch)
-                val now = System.currentTimeMillis()
-                if (now - lastNotice > 400) { lastNotice = now; changed() }
-                d.track === dt && !dt.done
+        fun chunk(buf: ShortBuffer, ch: Int, rate: Int): Boolean {
+            if (!began) {
+                dt.begin(rate, dt.track.durationMs)
+                began = true
+                // Grid from the song's measurement, if it has one.
+                com.andy.jellywave.Analysis.get(dt.track.key)?.takeIf { it.period > 0 }?.let { dt.setGrid(it.period.toDouble(), it.phase.toDouble()) }
+                restoreCues(d, dt)
             }
+            dt.append(buf, ch)
+            val now = System.currentTimeMillis()
+            if (now - lastNotice > 400) { lastNotice = now; changed() }
+            return d.track === dt && !dt.done
+        }
+        fun finish(ok: Boolean) {
+            dt.finish()
+            if (!ok && dt.loaded == 0) dt.error = "The song couldn't be loaded"
+            if (dt.period <= 0 && dt.loaded > dt.rate * 20) measure(dt)
+            changed()
+        }
+        // The web version decodes in the browser and hands the song over as it goes.
+        if (DjPlatform.decodeAsync(src, { buf, ch, rate -> chunk(buf, ch, rate) }, { ok -> finish(ok) })) return
+        val ok = runCatching {
+            com.andy.jellywave.AudioDecode.decode(src, 0, 0) { buf, ch, rate, _ -> chunk(buf, ch, rate) }
         }.getOrDefault(false)
-        dt.finish()
-        if (!ok && dt.loaded == 0) dt.error = "The song couldn't be loaded"
-        if (dt.period <= 0 && dt.loaded > dt.rate * 20) measure(dt)
-        changed()
+        finish(ok)
     }
 
     /** Finds the tempo and beat grid from the song in memory (the same measuring the mixes use). */

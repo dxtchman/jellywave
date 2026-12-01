@@ -2,6 +2,7 @@ package com.andy.jellywave
 
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -90,21 +91,29 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
 
     override suspend fun fetchTracks(favorites: MutableSet<String>): List<Track> = withContext(Dispatchers.IO) {
         val out = ArrayList<Track>()
-        var start = 0
-        while (true) {
-            val o = getObj(
-                "/Users/${uid()}/Items?IncludeItemTypes=Audio&Recursive=true&Fields=$fields" +
-                    "&EnableUserData=true&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=1000"
-            )
+        fun page(start: Int) = "/Users/${uid()}/Items?IncludeItemTypes=Audio&Recursive=true&Fields=$fields" +
+            "&EnableUserData=true&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=1000"
+        fun take(o: JSONObject): Int {
             val items = o.optJSONArray("Items") ?: JSONArray()
             for (i in 0 until items.length()) {
                 val j = items.getJSONObject(i)
                 out += parseTrack(j, kind, ns)
                 if (j.optJSONObject("UserData")?.optBoolean("IsFavorite") == true) favorites += wrap(j.str("Id"))
             }
-            start += items.length()
-            val total = o.optInt("TotalRecordCount", 0)
-            if (items.length() == 0 || start >= total) break
+            return items.length()
+        }
+        val first = getObj(page(0))
+        var start = take(first)
+        val total = first.optInt("TotalRecordCount", 0)
+        // The rest four pages at a time: the server takes about a second for each, so asking one by one took ~30 s
+        // for 30,000 songs. Pages are kept in order.
+        while (start in 1 until total) {
+            val starts = (0 until 4).map { start + it * 1000 }.filter { it < total }
+            val pages = kotlinx.coroutines.coroutineScope { starts.map { s -> async { getObj(page(s)) } }.map { it.await() } }
+            var got = 0
+            for (p in pages) got += take(p)
+            if (got == 0) break
+            start += got
         }
         out
     }
