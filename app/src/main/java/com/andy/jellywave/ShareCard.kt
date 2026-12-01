@@ -73,49 +73,153 @@ object ShareCard {
         return bmp
     }
 
+    /** The looks a song card can be shared in (Share in the player lets you pick). */
+    data class SongStyle(val id: String, val name: String, val height: Int)
+
+    val songStyles = listOf(
+        SongStyle("record", "Record", 1350),
+        SongStyle("square", "Square", 1350),
+        SongStyle("story", "Story", 1920),
+        SongStyle("frosted", "Frosted", 1350),
+    )
+
     /**
-     * A song card (4:5) to share what's playing: the cover big in the middle on its own colors, the title, artist and
-     * album under it, and a small Sonicwave mark.
+     * A song card to share what's playing, in one of [songStyles]: "square" (the cover big on its own colors),
+     * "record" (the cover printed on a vinyl record, like the player's record view), "frosted" (the cover blurred
+     * behind a frosted panel) or "story" (frosted, tall, for Instagram and Snapchat stories). (The player's other looks
+     * are shared as a picture of the player itself; see the share sheet.) [scale] draws it smaller (for the
+     * previews); the full size is 1080 wide.
      */
-    fun song(title: String, artist: String, album: String, cover: Bitmap?): Bitmap {
-        val h = 1350
+    fun song(title: String, artist: String, album: String, cover: Bitmap?, style: String = "square", scale: Float = 1f): Bitmap {
+        val h = songStyles.firstOrNull { it.id == style }?.height ?: 1350
+        val bmp = Bitmap.createBitmap((W * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(scale, scale)
+        when (style) {
+            "record" -> drawRecord(c, h, title, artist, album, cover)
+            "frosted" -> drawGlass(c, h, title, artist, album, cover, tall = false)
+            "story" -> drawGlass(c, h, title, artist, album, cover, tall = true)
+            else -> drawSquare(c, h, title, artist, album, cover)
+        }
+        return bmp
+    }
+
+    /** The cover's vivid color and a deep one, for backgrounds. */
+    private fun coverColors(cover: Bitmap?): Pair<Int, Int> {
         val palette = cover?.let { Palette.from(it).generate() }
         val top = palette?.let { it.getVibrantColor(it.getDominantColor(0xFF6A3093.toInt())) } ?: 0xFF6A3093.toInt()
         val bottom = palette?.let { it.getDarkMutedColor(it.getDarkVibrantColor(0xFF141E30.toInt())) } ?: 0xFF141E30.toInt()
-        val bmp = Bitmap.createBitmap(W, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
+        return top to bottom
+    }
+
+    private fun gradientBackground(c: Canvas, h: Int, cover: Bitmap?) {
+        val (top, bottom) = coverColors(cover)
         c.drawRect(0f, 0f, W.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, h.toFloat(), top, bottom, Shader.TileMode.CLAMP) })
         // Darker toward the bottom so the words always read.
         c.drawRect(0f, h * 0.45f, W.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, h * 0.45f, 0f, h.toFloat(), 0x00000000, 0x99000000.toInt(), Shader.TileMode.CLAMP) })
-        val side = 760f
+    }
+
+    /** The cover heavily blurred and filling the card (shrunk to a few pixels, then stretched back smoothly). */
+    private fun blurredBackground(c: Canvas, h: Int, cover: Bitmap?) {
+        if (cover == null) { gradientBackground(c, h, null); return }
+        val tiny = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(cover, 48, 48, true), 10, 10, true)
+        val side = maxOf(W, h).toFloat()
         val left = (W - side) / 2f
-        val topY = 120f
-        val dst = RectF(left, topY, left + side, topY + side)
-        // A soft shadow under the cover.
-        c.drawRoundRect(RectF(dst.left + 6, dst.top + 18, dst.right + 6, dst.bottom + 18), 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 })
+        val top = (h - side) / 2f
+        c.drawBitmap(tiny, null, RectF(left, top, left + side, top + side), Paint(Paint.FILTER_BITMAP_FLAG))
+        c.drawRect(0f, 0f, W.toFloat(), h.toFloat(), Paint().apply { color = 0x59000000 })
+    }
+
+    private fun roundedCover(c: Canvas, cover: Bitmap?, dst: RectF, radius: Float) {
+        c.drawRoundRect(RectF(dst.left + 6, dst.top + 18, dst.right + 6, dst.bottom + 18), radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 })
         if (cover != null) {
             c.save()
-            c.clipPath(android.graphics.Path().apply { addRoundRect(dst, 36f, 36f, android.graphics.Path.Direction.CW) })
+            c.clipPath(android.graphics.Path().apply { addRoundRect(dst, radius, radius, android.graphics.Path.Direction.CW) })
             c.drawBitmap(cover, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
             c.restore()
         } else {
-            c.drawRoundRect(dst, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF })
+            c.drawRoundRect(dst, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF })
         }
-        val pad = 90f
-        val avail = W - pad * 2
-        fun centered(text: String, paint: TextPaint, y: Float) {
+    }
+
+    /** Title, artist and album centered from [y] down, and the Sonicwave mark at the bottom. */
+    private fun songText(c: Canvas, h: Int, y: Float, title: String, artist: String, album: String, big: Boolean = false) {
+        val avail = W - 180f
+        fun centered(text: String, paint: TextPaint, at: Float) {
             val t = android.text.TextUtils.ellipsize(text, paint, avail, android.text.TextUtils.TruncateAt.END).toString()
-            c.drawText(t, (W - paint.measureText(t)) / 2f, y, paint)
+            c.drawText(t, (W - paint.measureText(t)) / 2f, at, paint)
         }
-        val titleP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 64f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-        val artistP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = 46f }
-        val albumP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); textSize = 38f }
-        centered(title, titleP, topY + side + 120f)
-        centered(artist, artistP, topY + side + 186f)
-        if (album.isNotBlank()) centered(album, albumP, topY + side + 240f)
+        val k = if (big) 1.15f else 1f
+        val titleP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 64f * k; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val artistP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = 46f * k }
+        val albumP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); textSize = 38f * k }
+        centered(title, titleP, y)
+        centered(artist, artistP, y + 66f * k)
+        if (album.isNotBlank()) centered(album, albumP, y + 120f * k)
         val mark = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3FFFFFF.toInt(); textSize = 34f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
         centered("Sonicwave", mark, h - 60f)
-        return bmp
+    }
+
+    private fun drawSquare(c: Canvas, h: Int, title: String, artist: String, album: String, cover: Bitmap?) {
+        gradientBackground(c, h, cover)
+        val side = 760f
+        val left = (W - side) / 2f
+        val top = 120f
+        roundedCover(c, cover, RectF(left, top, left + side, top + side), 36f)
+        songText(c, h, top + side + 120f, title, artist, album)
+    }
+
+    /** The cover printed on a vinyl record: grooves, a dark rim, the label ring and the spindle hole. */
+    private fun drawRecord(c: Canvas, h: Int, title: String, artist: String, album: String, cover: Bitmap?) {
+        gradientBackground(c, h, cover)
+        val r = 390f
+        val cx = W / 2f
+        val cy = 110f + r
+        c.drawCircle(cx + 8, cy + 22, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000 })
+        c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111114.toInt() })
+        if (cover != null) {
+            c.save()
+            c.clipPath(android.graphics.Path().apply { addCircle(cx, cy, r - 6, android.graphics.Path.Direction.CW) })
+            c.drawBitmap(cover, null, RectF(cx - r, cy - r, cx + r, cy + r), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.restore()
+        }
+        val groove = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f }
+        var gr = r - 10f
+        var k = 0
+        while (gr > r * 0.32f) {
+            groove.color = if (k % 11 == 0) 0x33000000 else 0x14000000
+            c.drawCircle(cx, cy, gr, groove)
+            gr -= 9f
+            k++
+        }
+        // A sheen across the vinyl, the rim, the label ring and the hole.
+        c.drawCircle(cx, cy, r - 6, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.SweepGradient(cx, cy, intArrayOf(0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF), null)
+        })
+        c.drawCircle(cx, cy, r - 3, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 8f; color = 0x99000000.toInt() })
+        c.drawCircle(cx, cy, r * 0.30f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0x44000000 })
+        c.drawCircle(cx, cy, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0B0B0D.toInt() })
+        songText(c, h, cy + r + 110f, title, artist, album)
+    }
+
+    /** The cover blurred behind a frosted-glass panel holding the cover and the words. */
+    private fun drawGlass(c: Canvas, h: Int, title: String, artist: String, album: String, cover: Bitmap?, tall: Boolean) {
+        blurredBackground(c, h, cover)
+        val panelTop = if (tall) 300f else 100f
+        val panelBottom = if (tall) h - 330f else h - 150f
+        val panel = RectF(80f, panelTop, W - 80f, panelBottom)
+        c.drawRoundRect(panel, 48f, 48f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF })
+        c.drawRoundRect(panel, 48f, 48f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f; color = 0x40FFFFFF })
+        val side = if (tall) 760f else 700f
+        val left = (W - side) / 2f
+        val top = panelTop + 60f
+        roundedCover(c, cover, RectF(left, top, left + side, top + side), 30f)
+        if (tall) {
+            val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFFFFF.toInt(); textSize = 40f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); letterSpacing = 0.12f }
+            val t = "NOW PLAYING"
+            c.drawText(t, (W - label.measureText(t)) / 2f, panelTop - 70f, label)
+        }
+        songText(c, h, top + side + (if (tall) 140f else 110f), title, artist, album, big = tall)
     }
 
     /** A Wrapped story card (9:16): a gradient, a small line, a big line and a small line. */

@@ -83,6 +83,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -476,6 +483,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     LaunchedEffect(t?.key, Settings.waveform) { wave = if (t != null && Settings.waveform) Waveforms.load(t) else null }
     var sheet by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    /** The share sheet (pick a look, then share it) is open. */
+    var sharing by remember { mutableStateOf(false) }
     LaunchedEffect(UiState.pendingOpen) {
         if (UiState.pendingOpen == "menu" && t != null) menu = true
         UiState.pendingOpen = null
@@ -710,7 +719,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 Row(Modifier.offset(x = edge)) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     val shareScope = androidx.compose.runtime.rememberCoroutineScope()
-                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { shareScope.launch { shareSong(ctx, t) } }
+                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { sharing = true }
                     SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, box = button) { UiState.addToPlaylist = listOf(t) }
                     val fav = Library.isFavorite(t)
                     SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
@@ -784,6 +793,16 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 ActionButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", false) { sheet = "queue" }
             }
         }
+    }
+
+    if (sharing && t != null) {
+        ShareSongSheet(
+            t,
+            NpCtx(
+                t = t, tint = tint, pos = pos, dur = dur, wave = wave, lyrics = lyricLines, scrubMs = null,
+                onScrub = {}, showLyrics = false, setLyrics = {}, openSheet = {}, onClose = {},
+            ),
+        ) { sharing = false }
     }
 
     if (sheet != null) {
@@ -1687,11 +1706,103 @@ private fun SideButton(
     }
 }
 
-/** Shares the song as a picture (its cover, title and artist) with a line of text, through the share sheet. */
-private suspend fun shareSong(ctx: android.content.Context, t: Track) {
-    val cover = runCatching { com.andy.jellywave.ShareCard.cover(ctx, t) }.getOrNull()
-    val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.andy.jellywave.ShareCard.song(t.title, t.artist, t.album, cover) }
-    com.andy.jellywave.ShareCard.share(ctx, bmp, "${t.title} — ${t.artist}")
+/**
+ * Sharing the song: pick how it looks, then share the picture (or just the words). The cards: the record, the square
+ * cover, a tall story and frosted glass. And every player look from Settings → Look (Glass, Click Wheel, Turntable,
+ * VHS, Cassette, Neon…), shared as a picture of the player itself in that look.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShareSongSheet(t: Track, look: NpCtx, onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val looks = NpThemes.all.filter { it.id != "default" }
+    val options = com.andy.jellywave.ShareCard.songStyles.map { it.id to it.name } + looks.map { it.id to it.name }
+    var pick by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (Settings.discArt) "record" else "square") }
+    val isLook = looks.any { it.id == pick }
+    val cover by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, t.key) {
+        value = runCatching { com.andy.jellywave.ShareCard.cover(context, t) }.getOrNull()
+    }
+    val preview by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, pick, cover, isLook) {
+        value = null
+        if (!isLook) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.andy.jellywave.ShareCard.song(t.title, t.artist, t.album, cover, pick, 0.5f)
+        }
+    }
+    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var busy by remember { mutableStateOf(false) }
+    val text = "${t.title} — ${t.artist}"
+    ModalBottomSheet(onDismissRequest = onDone, containerColor = JW.surface) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text("Share", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(options.size) { i ->
+                    val (id, name) = options[i]
+                    androidx.compose.material3.FilterChip(selected = pick == id, onClick = { pick = id }, label = { Text(name) })
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(430.dp).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                if (isLook) {
+                    // The player in that look, phone-sized but shown small; what's recorded is the full-size picture.
+                    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+                    val fullW = cfg.screenWidthDp.dp
+                    val fullH = cfg.screenHeightDp.dp
+                    val k = (414.dp / fullH).coerceAtMost(1f)
+                    Box(
+                        Modifier.size(fullW * k, fullH * k).clip(RoundedCornerShape(16.dp))
+                            // Only a picture: taps don't reach the player's buttons.
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() }
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.requiredSize(fullW, fullH)
+                                .graphicsLayer { scaleX = k; scaleY = k }
+                                .drawWithContent {
+                                    layer.record { this@drawWithContent.drawContent() }
+                                    drawLayer(layer)
+                                },
+                        ) {
+                            JellywaveTheme(dark = true) {
+                                Box(Modifier.fillMaxSize().background(DarkColors.bg)) { ThemedNowPlaying(pick, look) }
+                            }
+                        }
+                    }
+                } else {
+                    val p = preview
+                    if (p == null) CircularProgressIndicator(color = JW.accent)
+                    else androidx.compose.foundation.Image(p.asImageBitmap(), "Preview", Modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { com.andy.jellywave.ShareCard.shareText(context, text); onDone() }, modifier = Modifier.weight(1f)) { Text("Just the words") }
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val bmp = if (isLook) {
+                                runCatching { layer.toImageBitmap().asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                            } else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                com.andy.jellywave.ShareCard.song(t.title, t.artist, t.album, cover, pick, 1f)
+                            }
+                            busy = false
+                            if (bmp == null) { Library.toast("Couldn't make the picture"); return@launch }
+                            com.andy.jellywave.ShareCard.share(context, bmp, text)
+                            onDone()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (busy) "Making it…" else "Share") }
+            }
+        }
+    }
 }
 
 /** An icon with its name under it, beside the lyric above the title (Sing, DJ). */
