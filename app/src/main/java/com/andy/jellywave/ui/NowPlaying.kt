@@ -663,8 +663,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     delay(33)
                 }
             }
-            // The title, then the buttons (thumbs down and block on the left; share, add and the heart on the right), then
-            // the album and the artist, each the whole width. All centered; long names scroll, like the title.
+            // The title, album and artist together, centered (long names scroll, like the title); then the buttons (thumbs
+            // down and block on the left; share, add and the heart on the right) just over the waveform.
             val edge = 10.dp
             val button = 44.dp
             androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "title") { s ->
@@ -676,28 +676,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         style = if (songPalette.size >= 2) androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(songPalette)))
                         else androidx.compose.material3.LocalTextStyle.current,
                     )
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(button), contentAlignment = Alignment.Center) {
-                Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
-                    val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
-                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
-                        if (disliked) {
-                            com.andy.jellywave.YourTaste.allow(t)
-                            Library.toast("It can come up again")
-                        } else {
-                            com.andy.jellywave.YourTaste.dislike(t)
-                            Library.toast("Got it: it won't come up in the DJ, mixes or radio")
-                            com.andy.jellywave.PlayerUi.next()
-                        }
-                    }
-                    SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
-                }
-                Row(Modifier.align(Alignment.CenterEnd).offset(x = edge)) {
-                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { sharing = true }
-                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, box = button) { UiState.addToPlaylist = listOf(t) }
-                    val fav = Library.isFavorite(t)
-                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
                 }
             }
             androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "album") { s ->
@@ -724,6 +702,37 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         textAlign = TextAlign.Center,
                         modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
                     )
+                }
+            }
+            // The buttons sit right on top of the waveform: their boxes' empty bottom edge overlaps its empty top edge
+            // (the icons themselves stay clear, so both still work).
+            Box(
+                Modifier.fillMaxWidth().height(button).layout { m, c ->
+                    val p = m.measure(c)
+                    val down = 8.dp.roundToPx()
+                    layout(p.width, p.height - down) { p.place(0, down) }
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
+                    val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
+                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
+                        if (disliked) {
+                            com.andy.jellywave.YourTaste.allow(t)
+                            Library.toast("It can come up again")
+                        } else {
+                            com.andy.jellywave.YourTaste.dislike(t)
+                            Library.toast("Got it: it won't come up in the DJ, mixes or radio")
+                            com.andy.jellywave.PlayerUi.next()
+                        }
+                    }
+                    SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
+                }
+                Row(Modifier.align(Alignment.CenterEnd).offset(x = edge)) {
+                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { sharing = true }
+                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, box = button) { UiState.addToPlaylist = listOf(t) }
+                    val fav = Library.isFavorite(t)
+                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
                 }
             }
             Box {
