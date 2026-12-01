@@ -554,7 +554,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Box(Modifier.fillMaxWidth().weight(1f).padding(top = 2.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                 AnimatedContent(showLyrics, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "lyrics") { lyrics ->
                     if (lyrics) {
-                        LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize(), songColors.first)
+                        LyricsView(t, lyricLines, scrubMs, Modifier.fillMaxSize(), songColors.first, songPalette)
                     } else {
                         var drag by remember { mutableFloatStateOf(0f) }
                         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -606,8 +606,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
-            // The visualizer lives inside the waveform now; songs without one still get the bars.
-            if (Settings.visualizer && !showLyrics && wave == null) VizBars(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 6.dp))
             // Turning Sing on from the cover opens the lyrics (that's where you sing along).
             val onSing = { if (!showLyrics) { showLyrics = true; Settings.lyricsOpen = true } }
             // The vocal slider, only while singing.
@@ -624,7 +622,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 // The lyric being sung, the whole width, just under the cover.
                 Box(Modifier.fillMaxWidth().height(10.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 58.sp.toDp() })) {
                     androidx.compose.animation.Crossfade(ll, Modifier.fillMaxSize(), tween(SONG_FADE_MS), label = "lyric") { lines ->
-                        if (lines != null && lines.isNotEmpty() && lines.first().timeMs >= 0) LyricPreview(lines, scrubMs, songColors.first) { showLyrics = true; Settings.lyricsOpen = true }
+                        if (lines != null && lines.isNotEmpty() && lines.first().timeMs >= 0) LyricPreview(lines, scrubMs, songColors.first, songPalette) { showLyrics = true; Settings.lyricsOpen = true }
                     }
                 }
             }
@@ -887,16 +885,8 @@ private fun SeekBar(pos: Long, dur: Long, wave: FloatArray?, from: FloatArray? =
         if (wave != null) {
             WaveBar(wave, shown, if (dragging) played else null, onChange, onDone, from, morph, Settings.visualizer, palette)
         } else {
-            Slider(
-                value = shown,
-                onValueChange = onChange,
-                onValueChangeFinished = onDone,
-                colors = SliderDefaults.colors(
-                    thumbColor = if (dragging) colors.first else JW.text,
-                    activeTrackColor = if (dragging) colors.first else JW.text,
-                    inactiveTrackColor = JW.text.copy(alpha = 0.2f),
-                ),
-            )
+            // No waveform (yet): a bar in the song's colors, the same height so nothing moves when the shape arrives.
+            GradientSeekBar(shown, palette, dragging, onChange, onDone)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Text(
@@ -1227,41 +1217,6 @@ private fun PlayBubble(palette: List<Color>) {
     }
 }
 
-/** Live bars that move with the music. */
-@Composable
-private fun VizBars(modifier: Modifier) {
-    val bands = 36
-    val levels = remember { FloatArray(bands) }
-    val tmp = remember { FloatArray(bands) }
-    var frame by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            Viz.spectrum(tmp)
-            for (i in 0 until bands) {
-                val v = tmp[i]
-                levels[i] = if (v > levels[i]) levels[i] * 0.4f + v * 0.6f else levels[i] * 0.86f + v * 0.14f
-            }
-            frame++
-            delay(33)
-        }
-    }
-    val ink = JW.text
-    Canvas(modifier) {
-        if (frame < 0) return@Canvas
-        val w = size.width / bands
-        for (i in 0 until bands) {
-            val h = (levels[i] * size.height).coerceAtLeast(2f)
-            val x = i * w + w / 2f
-            drawLine(
-                color = ink.copy(alpha = 0.3f + 0.5f * levels[i]),
-                start = Offset(x, size.height),
-                end = Offset(x, size.height - h),
-                strokeWidth = w * 0.55f,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
-}
 
 /**
  * The song's position, updated every frame while it plays (so lyrics change on the beat, not up to a quarter
@@ -1283,7 +1238,7 @@ internal fun rememberPlayhead(): State<Long> {
 
 /** The lyric line being sung, under the song title. */
 @Composable
-private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Color = JW.accent, onOpen: () -> Unit) {
+private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Color = JW.accent, palette: List<Color> = emptyList(), onOpen: () -> Unit) {
     val head = rememberPlayhead()
     val scrub by rememberUpdatedState(scrubMs)
     // Which line is being sung, worked out from the playhead (30 times a second) without redrawing this until the
@@ -1295,7 +1250,11 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Colo
     Column(Modifier.fillMaxSize().clickable(onClick = onOpen), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
-            color = if (scrubMs != null) highlight else JW.text.copy(alpha = 0.92f),
+            // The line being sung sweeps through the song's colors; while seeking it's the one solid color.
+            style = androidx.compose.material3.LocalTextStyle.current.merge(
+                if (scrubMs != null || palette.size < 2) androidx.compose.ui.text.TextStyle(color = if (scrubMs != null) highlight else JW.text.copy(alpha = 0.92f))
+                else androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(palette)),
+            ),
             fontSize = 22.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 28.sp,
@@ -1313,7 +1272,7 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Colo
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier, highlight: Color = JW.accent) {
+internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modifier: Modifier, highlight: Color = JW.accent, palette: List<Color> = emptyList()) {
     val l = lines
     // Sing mode ends when you leave the lyrics, so the vocals don't stay quiet without you knowing why.
     DisposableEffect(Unit) { onDispose { Karaoke.set(false) } }
@@ -1416,17 +1375,22 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                     if (synced && active && !scrubbing && !picking && (sing || line.cues.isNotEmpty()) && line.text.isNotBlank()) {
                         KaraokeLine(line, l.getOrNull(i + 1)?.timeMs, now, size, rowMod)
                     } else {
+                        // The line being sung sweeps through the song's colors (one solid color while seeking).
+                        val sweep = synced && active && !scrubbing && !isPicked && palette.size >= 2
                         Text(
                             line.text.ifBlank { "♪" },
                             fontSize = size,
                             lineHeight = if (!synced) 26.sp else size * 1.3f,
                             fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium,
                             color = when {
+                                sweep -> Color.Unspecified
                                 !synced || isPicked -> JW.text
                                 active -> if (scrubbing) highlight else JW.text
                                 i < current -> JW.text.copy(alpha = 0.35f)
                                 else -> JW.text.copy(alpha = if (sing) 0.42f else 0.5f)
                             },
+                            style = if (sweep) androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(palette)))
+                            else androidx.compose.material3.LocalTextStyle.current,
                             modifier = rowMod,
                         )
                     }
@@ -1747,4 +1711,34 @@ private fun DjSideButton() {
         }
     }
     if (asking) AskDjDialog { asking = false }
+}
+
+/** The seek bar for songs without a waveform: the played part sweeps through the song's colors; tap or drag to seek. */
+@Composable
+private fun GradientSeekBar(value: Float, palette: List<Color>, dragging: Boolean, onChange: (Float) -> Unit, onDone: () -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
+    val track = JW.text.copy(alpha = 0.16f)
+    val stops = if (palette.size >= 2) palette else List(2) { palette.firstOrNull() ?: JW.accent }
+    androidx.compose.foundation.Canvas(
+        Modifier.fillMaxWidth().height(56.dp).padding(vertical = 4.dp)
+            .pointerInput(Unit) { detectTapGestures { change((it.x / size.width).coerceIn(0f, 1f)); done() } }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { change((it.x / size.width).coerceIn(0f, 1f)) },
+                    onDragEnd = { done() },
+                    onDragCancel = { done() },
+                ) { c, _ -> c.consume(); change((c.position.x / size.width).coerceIn(0f, 1f)) }
+            },
+    ) {
+        val f = value.coerceIn(0f, 1f)
+        val h = (if (dragging) 8.dp else 6.dp).toPx()
+        val y = size.height / 2
+        val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
+        drawRoundRect(track, Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(size.width, h), r)
+        if (f > 0f) drawRoundRect(Brush.horizontalGradient(stops, 0f, size.width), Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(size.width * f, h), r)
+        val c = along(stops, f)
+        drawCircle(c.copy(alpha = 0.3f), (if (dragging) 14.dp else 10.dp).toPx(), Offset(size.width * f, y))
+        drawCircle(c, (if (dragging) 8.dp else 6.dp).toPx(), Offset(size.width * f, y))
+    }
 }
