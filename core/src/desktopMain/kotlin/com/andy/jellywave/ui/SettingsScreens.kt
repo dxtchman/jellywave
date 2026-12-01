@@ -489,7 +489,8 @@ private fun PlaybackSettings() {
 
     Section("Equalizer and output")
     ClickRow("Equalizer", if (Eq.enabled) "On • ${Settings.eqPreset}" else "Off") { nav.push(Route.EqR) }
-    SwitchRow(
+    // A browser can't hand songs to a USB DAC untouched: the web version leaves this out.
+    if (!com.andy.jellywave.WebHost.isWeb) SwitchRow(
         "Bit-perfect USB output",
         "Sends songs to a USB DAC untouched (Android 14+). EQ, leveling and crossfade pause while it's plugged in." +
             com.andy.jellywave.BitPerfect.status.let { if (it.isNotEmpty()) "\n$it" else "" },
