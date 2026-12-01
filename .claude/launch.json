@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sonicwave-web",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8099", "--bind", "127.0.0.1", "-d", "core/build/dist/wasmJs/productionExecutable"],
+      "port": 8099
+    }
+  ]
+}

@@ -12,6 +12,15 @@ plugins {
 kotlin {
     jvmToolchain(17)
     jvm("desktop")
+    // The web version: the same app in a browser (WebAssembly), see web/README.md.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        moduleName = "sonicwave"
+        browser {
+            commonWebpackConfig { outputFileName = "sonicwave.js" }
+        }
+        binaries.executable()
+    }
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
         it.binaries.framework {
             baseName = "JellywaveCore"
@@ -59,6 +68,11 @@ kotlin {
                 implementation(compose.animation)
                 implementation("net.java.dev.jna:jna:5.15.0")
                 implementation("net.java.dev.jna:jna-platform:5.15.0")
+            }
+        }
+        val wasmJsMain by getting {
+            dependencies {
+                implementation("io.ktor:ktor-client-js:3.0.1")
             }
         }
         iosMain.dependencies {

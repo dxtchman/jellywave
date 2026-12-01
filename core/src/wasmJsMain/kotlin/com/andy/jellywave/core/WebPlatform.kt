@@ -1,0 +1,106 @@
+package com.andy.jellywave.core
+
+import com.russhwolf.settings.Settings
+import com.russhwolf.settings.StorageSettings
+import kotlinx.browser.window
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+/**
+ * The browser. Settings go in localStorage, the app's files in IndexedDB (read in before the app starts by
+ * index.html), and covers in the browser's own cache.
+ */
+class WebPlatform : Platform {
+    private val agent = jsUserAgent()
+    private val safari = "Safari" in agent && "Chrome" !in agent && "Chromium" !in agent && "Android" !in agent
+
+    override val name = "Web"
+    override val deviceName: String = "Sonicwave Web (" + when {
+        "Edg/" in agent -> "Edge"
+        "Firefox/" in agent -> "Firefox"
+        "Chrome/" in agent -> "Chrome"
+        safari -> "Safari"
+        else -> "browser"
+    } + ")"
+    override val dataDir = "/sonicwave"
+    override val settings: Settings = StorageSettings()
+
+    /**
+     * What browsers play as they are. Every current browser plays MP3, AAC and FLAC; Safari has no Ogg, so the server
+     * converts those to MP3 for it.
+     */
+    override val stream = StreamProfile(
+        direct = setOf("mp3", "aac", "m4a", "m4b", "mp4", "flac", "wav") + (if (safari) emptySet() else setOf("ogg", "oga", "opus", "webm")),
+        opus = !safari,
+    )
+
+    /** A narrow window (a phone's browser) gets the phone layout: one column and the bottom bar. */
+    override val isPhone: Boolean = window.innerWidth < 700
+
+    override fun openUrl(url: String) { window.open(url, "_blank") }
+
+    override fun keepScreenOn(on: Boolean) = jsWakeLock(on)
+
+    @OptIn(ExperimentalEncodingApi::class)
+    override fun shareImage(png: ByteArray, name: String, text: String): String? {
+        jsDownload(name, Base64.encode(png), "image/png")
+        return "Saved $name"
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    override fun shareFile(bytes: ByteArray, name: String): String? {
+        jsDownload(name, Base64.encode(bytes), "application/octet-stream")
+        return null
+    }
+
+    override val fileStore: FileStore = object : FileStore {
+        override fun read(name: String): String? = jsFileGet(name)
+        override fun write(name: String, text: String) = jsFilePut(name, text)
+        override fun delete(name: String) = jsFileDelete(name)
+    }
+
+    override val diskImageCache = false
+}
+
+private fun jsUserAgent(): String = js("navigator.userAgent")
+
+private fun jsFileGet(name: String): String? = js("(globalThis.swFiles && globalThis.swFiles.has(name)) ? globalThis.swFiles.get(name) : null")
+
+private fun jsFilePut(name: String, text: String): Unit = js("{ if (globalThis.swPut) globalThis.swPut(name, text); }")
+
+private fun jsFileDelete(name: String): Unit = js("{ if (globalThis.swDelete) globalThis.swDelete(name); }")
+
+/** Saves a file through the browser's download. */
+private fun jsDownload(name: String, base64: String, mime: String): Unit = js(
+    """{
+    const a = document.createElement('a');
+    a.href = 'data:' + mime + ';base64,' + base64;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}"""
+)
+
+/** The Screen Wake Lock: held while wanted, taken again when the tab comes back (browsers drop it when hidden). */
+private fun jsWakeLock(on: Boolean): Unit = js(
+    """{
+    globalThis.swWakeWanted = on;
+    globalThis.swWakeApply = globalThis.swWakeApply || function () {
+        if (globalThis.swWakeWanted && document.visibilityState === 'visible' && navigator.wakeLock && !globalThis.swWake) {
+            navigator.wakeLock.request('screen').then(function (s) {
+                globalThis.swWake = s;
+                s.addEventListener('release', function () { globalThis.swWake = null; });
+            }).catch(function () {});
+        } else if (!globalThis.swWakeWanted && globalThis.swWake) {
+            globalThis.swWake.release();
+            globalThis.swWake = null;
+        }
+    };
+    if (!globalThis.swWakeHooked) {
+        globalThis.swWakeHooked = true;
+        document.addEventListener('visibilitychange', function () { globalThis.swWakeApply(); });
+    }
+    globalThis.swWakeApply();
+}"""
+)

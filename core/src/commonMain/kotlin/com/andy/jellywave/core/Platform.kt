@@ -34,19 +34,32 @@ interface Platform {
     fun keepScreenOn(on: Boolean) {}
     /** Offers a file to save or send (the share sheet). Returns an error message, or null when it opened. */
     fun shareFile(bytes: ByteArray, name: String): String? = "Saving files isn't available here"
+
+    /** Where the app's files go when there's no file system to write to (the browser), or null for [dataDir]. */
+    val fileStore: FileStore? get() = null
+    /** Whether covers are also kept on disk (the browser keeps them in its own cache instead). */
+    val diskImageCache: Boolean get() = true
+}
+
+/** Whole files by name, for a platform without a file system. */
+interface FileStore {
+    fun read(name: String): String?
+    fun write(name: String, text: String)
+    fun delete(name: String)
 }
 
 /** A picked file, or one found inside a .zip. */
 class PickedFile(val name: String, val bytes: ByteArray)
 
-/** Reading and writing whole files in [Platform.dataDir]. */
-class DataFiles(private val dir: String) {
-    fun read(name: String): String? = runCatching {
+/** Reading and writing whole files in [Platform.dataDir] (or the platform's [FileStore]). */
+class DataFiles(private val dir: String, private val store: FileStore? = null) {
+    fun read(name: String): String? = if (store != null) store.read(name) else runCatching {
         val p = Path(dir, name)
         if (!SystemFileSystem.exists(p)) null else SystemFileSystem.source(p).buffered().use { it.readString() }
     }.getOrNull()
 
     fun write(name: String, text: String) {
+        if (store != null) return store.write(name, text)
         runCatching {
             SystemFileSystem.createDirectories(Path(dir))
             val tmp = Path(dir, "$name.tmp")
@@ -55,12 +68,15 @@ class DataFiles(private val dir: String) {
         }
     }
 
-    fun readBytes(name: String): ByteArray? = runCatching {
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    fun readBytes(name: String): ByteArray? = if (store != null) store.read(name)?.let { runCatching { kotlin.io.encoding.Base64.decode(it) }.getOrNull() } else runCatching {
         val p = Path(dir, name)
         if (!SystemFileSystem.exists(p)) null else SystemFileSystem.source(p).buffered().use { it.readByteArray() }
     }.getOrNull()
 
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
     fun writeBytes(name: String, bytes: ByteArray) {
+        if (store != null) return store.write(name, kotlin.io.encoding.Base64.encode(bytes))
         runCatching {
             SystemFileSystem.createDirectories(Path(dir))
             val tmp = Path(dir, "$name.tmp")
@@ -70,6 +86,7 @@ class DataFiles(private val dir: String) {
     }
 
     fun delete(name: String) {
+        if (store != null) return store.delete(name)
         runCatching { SystemFileSystem.delete(Path(dir, name), mustExist = false) }
     }
 }

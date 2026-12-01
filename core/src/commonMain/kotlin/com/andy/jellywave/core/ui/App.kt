@@ -130,7 +130,7 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
     setSingletonImageLoaderFactory { ctx ->
         ImageLoader.Builder(ctx)
             .components { add(KtorNetworkFetcherFactory(httpClient = { Http.client })) }
-            .diskCache { DiskCache.Builder().directory("${platform.dataDir}/images".toPath()).maxSizeBytes(300L * 1024 * 1024).build() }
+            .apply { if (platform.diskImageCache) diskCache { DiskCache.Builder().directory("${platform.dataDir}/images".toPath()).maxSizeBytes(300L * 1024 * 1024).build() } }
             .crossfade(true)
             .build()
     }

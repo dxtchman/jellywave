@@ -28,7 +28,7 @@ private data class LibraryCache(
 class AppState(val platform: Platform, engine: AudioEngine) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val prefs = platform.settings
-    val files = DataFiles(platform.dataDir)
+    val files = DataFiles(platform.dataDir, platform.fileStore)
 
     val client: Client = Client(
         deviceId = prefs.getStringOrNull("device_id") ?: newAccountId().drop(1).let { "jw-${platform.name.lowercase()}-$it" }.also { prefs.putString("device_id", it) },
