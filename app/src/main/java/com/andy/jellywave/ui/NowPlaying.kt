@@ -663,45 +663,26 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     delay(33)
                 }
             }
-            // The title, album and artist centered, stacked down to the buttons: thumbs down and block on the left; add and
-            // the heart on the right with share on top of the heart. The artist's bottom is level with the bottom of add
-            // and the heart, and nothing runs under a button (long names scroll, like the title).
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val edge = 10.dp
-                val button = 44.dp
-                val iconInset = (button - 26.dp) / 2
-                androidx.compose.animation.Crossfade(t, Modifier.align(Alignment.BottomCenter).padding(bottom = iconInset), tween(SONG_FADE_MS), label = "title") { s ->
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        // The title sweeps through the song's colors.
-                        Text(
-                            s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = button - edge).basicMarquee(),
-                            style = if (songPalette.size >= 2) androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(songPalette)))
-                            else androidx.compose.material3.LocalTextStyle.current,
-                        )
-                        Text(
-                            s.album.ifBlank { " " },
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            color = JW.text.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = button - edge).basicMarquee().clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
-                        )
-                        Text(
-                            s.artist,
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            color = JW.dim,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = button * 2 - edge).basicMarquee().clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
-                        )
-                    }
+            // The title, then the album with the buttons either side of it (thumbs down and block on the left; share, add
+            // and the heart on the right, their middles level with the album's), then the artist. All centered; long
+            // names scroll, like the title, and the album never runs under a button.
+            val edge = 10.dp
+            val button = 40.dp
+            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "title") { s ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    // The title sweeps through the song's colors.
+                    Text(
+                        s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
+                        modifier = Modifier.basicMarquee(),
+                        style = if (songPalette.size >= 2) androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(songPalette)))
+                        else androidx.compose.material3.LocalTextStyle.current,
+                    )
                 }
-                Row(Modifier.align(Alignment.BottomStart).offset(x = -edge)) {
+            }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
                     val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
-                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
+                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, size = 24.dp, box = button) {
                         if (disliked) {
                             com.andy.jellywave.YourTaste.allow(t)
                             Library.toast("It can come up again")
@@ -711,15 +692,39 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             com.andy.jellywave.PlayerUi.next()
                         }
                     }
-                    SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
+                    SideButton(Icons.Rounded.Block, "Block this song", false, size = 24.dp, box = button) { UiState.blocking = t }
                 }
-                Column(Modifier.align(Alignment.BottomEnd).offset(x = edge), horizontalAlignment = Alignment.End) {
-                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { sharing = true }
-                    Row {
-                        SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, box = button) { UiState.addToPlaylist = listOf(t) }
-                        val fav = Library.isFavorite(t)
-                        SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
+                androidx.compose.animation.Crossfade(t, Modifier.padding(horizontal = button * 3 - edge), tween(SONG_FADE_MS), label = "album") { s ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(
+                            s.album.ifBlank { " " },
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            color = JW.text.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
+                        )
                     }
+                }
+                Row(Modifier.align(Alignment.CenterEnd).offset(x = edge)) {
+                    SideButton(Icons.Rounded.Share, "Share", false, size = 24.dp, box = button) { sharing = true }
+                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, size = 24.dp, box = button) { UiState.addToPlaylist = listOf(t) }
+                    val fav = Library.isFavorite(t)
+                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 26.dp, box = button) { Library.toggleFavorite(t) }
+                }
+            }
+            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "artist") { s ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        s.artist,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = JW.dim,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.ArtistR(s.artistOrAlbumArtist)) },
+                    )
                 }
             }
             Box {
