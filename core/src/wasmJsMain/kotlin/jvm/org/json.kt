@@ -55,6 +55,12 @@ internal object Json {
 
     fun quote(s: String, sb: StringBuilder) {
         sb.append('"')
+        // Most strings need no escaping: copied in one go (a character at a time made saving a big library slow).
+        var plain = true
+        for (c in s) {
+            if (c < ' ' || c == '"' || c == '\\' || c == '/' || c in '\u0080'..'\u009f' || c in '\u2000'..'\u20ff') { plain = false; break }
+        }
+        if (plain) { sb.append(s).append('"'); return }
         var prev = ' '
         for (c in s) {
             when (c) {

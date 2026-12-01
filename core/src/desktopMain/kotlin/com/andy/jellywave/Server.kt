@@ -79,8 +79,11 @@ interface MediaServer {
     /** Whether the server can show and control its other apps (Devices screen). */
     val hasRemoteDevices: Boolean get() = false
 
-    /** Every song. Fills [favorites] with the ids of hearted songs. */
-    suspend fun fetchTracks(favorites: MutableSet<String>): List<Track>
+    /**
+     * Every song. Fills [favorites] with the ids of hearted songs. [progress] hears how it's going as it goes (the songs
+     * so far, of how many; 0 while the count isn't known), so they can show while the rest are still coming.
+     */
+    suspend fun fetchTracks(favorites: MutableSet<String>, progress: (List<Track>, Int) -> Unit = { _, _ -> }): List<Track>
 
     /** Album volume leveling (album id -> dB) and favorite album ids. */
     suspend fun fetchAlbums(gains: MutableMap<String, Float>, favorites: MutableSet<String>)

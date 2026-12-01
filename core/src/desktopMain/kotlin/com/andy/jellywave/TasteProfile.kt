@@ -68,6 +68,8 @@ object TasteProfile {
     fun check() {
         loadLocal()
         if (!Server.signedIn || asking || checking) return
+        // A first sync shows songs as they arrive: the picker waits for all of them (the sync checks again when done).
+        if (Library.filling) return
         if (askNext && Library.remote.isNotEmpty()) {
             askNext = false
             fromSetup = true

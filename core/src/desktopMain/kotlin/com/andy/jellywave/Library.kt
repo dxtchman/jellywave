@@ -63,6 +63,17 @@ object Library {
 
     var syncing by mutableStateOf(false)
         private set
+    /** How far the running sync's download has got: songs so far, of [syncTotal] (0 while that isn't known yet). */
+    var syncGot by mutableStateOf(0)
+        private set
+    var syncTotal by mutableStateOf(0)
+        private set
+    /**
+     * True while a server's first sync (nothing saved for it yet) is showing its songs as they arrive, instead of an
+     * empty app until the last one is in. Things that need the whole library (the genre and artist picker) wait.
+     */
+    var filling by mutableStateOf(false)
+        private set
     var syncError by mutableStateOf<String?>(null)
         private set
     var lastSync by mutableStateOf(0L)
@@ -340,13 +351,36 @@ object Library {
                 awaitLoaded()
                 val favs = HashSet<String>()
                 val account = Settings.serverAccount
+                val before = remote
+                // The first sync of a server: its songs show as they come in (the first ones within a second), a few
+                // times along the way rather than every page, since every screen showing the library redraws (and the
+                // mixes are made again) each time: each time about twice as many, and none past halfway, as all of
+                // them follow soon after. Later syncs keep showing the saved library until the new one is complete.
+                filling = before.isEmpty()
+                syncGot = 0
+                syncTotal = 0
+                var shown = 0
+                var shownAt = 0L
+                val progress: (List<Track>, Int) -> Unit = { soFar, total ->
+                    val n = soFar.size
+                    val now = System.currentTimeMillis()
+                    val show = filling && n < total && (shown == 0 || (n >= shown * 2 && n * 2 <= total && now - shownAt >= 2_500))
+                    val copy = if (show) ArrayList(soFar) else null
+                    if (show) { shown = n; shownAt = now }
+                    scope.launch {
+                        if (account != Settings.serverAccount || !syncing) return@launch
+                        syncGot = n
+                        syncTotal = total
+                        if (copy != null && filling) { remote = copy; reindex() }
+                    }
+                }
                 val tracks = try {
-                    WebHost.timed("downloading the library") { Server.api.fetchTracks(favs) }
+                    WebHost.timed("downloading the library") { Server.api.fetchTracks(favs, progress) }
                 } catch (e: java.io.IOException) {
                     // A Plex server reached at a home address from outside (or the other way round): try its others.
                     if (!Server.api.reconnect()) throw e
                     favs.clear()
-                    Server.api.fetchTracks(favs)
+                    Server.api.fetchTracks(favs, progress)
                 }
                 // Switched to another server while this one was loading: drop what came back.
                 if (account != Settings.serverAccount) {
@@ -356,7 +390,6 @@ object Library {
                 val pls = runCatching { Server.api.playlists() }.getOrDefault(remotePlaylists)
                 // Songs whose files moved come back with new ids: carry everything kept by the old ids across.
                 // (Off the main thread: matching 20k songs froze the screen for seconds on every sync.)
-                val before = remote
                 val moved = withContext(Dispatchers.Default) { runCatching { IdMigration.run(before, tracks, favs) }.getOrDefault(0) }
                 if (moved > 0) toast("${Server.label} moved $moved songs: your playlists, downloads and history came along")
                 // Only replace the list when it really changed: every screen showing the library redraws when it does.
@@ -366,6 +399,7 @@ object Library {
                 remotePlaylists = pls
                 lastSync = System.currentTimeMillis()
                 reindex()
+                filling = false
                 Settings.prefs.edit()
                     .putString(Servers.pk("jf_favs"), favs.joinToString("\n"))
                     .putLong(Servers.pk("last_sync"), lastSync)
@@ -414,6 +448,7 @@ object Library {
                 if (showToast) toast("Sync failed: $syncError")
             } finally {
                 syncing = false
+                filling = false
                 // The sync that was running belonged to the server switched away from: sync the new one now.
                 if (switched) sync(showToast)
             }
@@ -463,10 +498,15 @@ object Library {
         emptyList()
     }
 
-    private fun writeCache(name: String, tracks: List<Track>) {
+    private suspend fun writeCache(name: String, tracks: List<Track>) {
         val tmp = File(app.filesDir, "$name.tmp")
         tmp.bufferedWriter().use { w ->
-            for (t in tracks) { w.write(t.toJson().toString()); w.write("\n") }
+            for ((i, t) in tracks.withIndex()) {
+                w.write(t.toJson().toString())
+                w.write("\n")
+                // The web version writes on the page's only thread: a breath every thousand songs keeps it moving.
+                if (WebHost.isWeb && i % 1000 == 999) kotlinx.coroutines.yield()
+            }
         }
         tmp.renameTo(File(app.filesDir, name))
     }

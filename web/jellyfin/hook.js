@@ -8,8 +8,8 @@
         if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0]))) return;
     } catch (e) { return; }
 
-    // TVs keep Jellyfin's Music: Sonicwave isn't made for a remote's arrow keys yet. (Jellyfin's page marks its TV
-    // layout with layout-tv; the TV apps' browsers say so in their user agent.)
+    // TVs keep Jellyfin's Music for now: Sonicwave's remote-control navigation has no visible focus yet. (Jellyfin's
+    // page marks its TV layout with layout-tv; the TV apps' browsers say so in their user agent.)
     function isTv() {
         return document.documentElement.classList.contains('layout-tv') ||
             /Web0S|webOS|Tizen|SMART-TV|SmartTV|HbbTV|AFT[A-Z]|CrKey|Android TV|GoogleTV|BRAVIA|Roku|PlayStation|Xbox/i.test(navigator.userAgent);

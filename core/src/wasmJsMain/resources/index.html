@@ -8,11 +8,23 @@
   <script src="sonicwave-audio.js"></script>
   <style>
     html, body { margin: 0; height: 100%; background: #0b0b12; overflow: hidden; }
-    #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #8a8d9e; font: 15px system-ui, sans-serif; }
+    /* The loading screen: up from the first moment until the app has drawn your library. Its wave moves on the
+       browser's compositor, so it keeps moving even while the app is busy reading the library in. */
+    #loading { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 18px; background: #0b0b12; color: #8a8d9e; font: 15px system-ui, -apple-system, sans-serif; transition: opacity .35s ease; }
+    #loading.gone { opacity: 0; pointer-events: none; }
+    #loading .wave { display: flex; align-items: center; gap: 6px; height: 56px; }
+    #loading .wave i { display: block; width: 7px; height: 56px; border-radius: 4px; background: var(--sw-accent, #ff7a1a);
+      transform: scaleY(.25); animation: swWave 1.1s ease-in-out infinite; will-change: transform; }
+    #loading .wave i:nth-child(2) { animation-delay: -.9s; } #loading .wave i:nth-child(3) { animation-delay: -.7s; }
+    #loading .wave i:nth-child(4) { animation-delay: -.5s; } #loading .wave i:nth-child(5) { animation-delay: -.3s; }
+    @keyframes swWave { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+    #loading .name { color: #f2f2f7; font-size: 26px; font-weight: 800; letter-spacing: .2px; }
+    #loading .what { min-height: 20px; text-align: center; padding: 0 24px; }
   </style>
 </head>
 <body>
-<div id="loading">Loading Sonicwave…</div>
+<div id="loading"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><div class="name">Sonicwave</div><div class="what" id="loading-what">Loading…</div></div>
 <script>
   // The app's saved files (library cache, queue, history) live in this browser's IndexedDB. They're all read
   // before the app starts, so the app can read them right away the way it reads files on a phone or computer.
@@ -24,12 +36,45 @@
       document.getElementById('loading').textContent = 'Sonicwave needs a newer browser: Chrome or Edge 119+, Firefox 120+ or Safari 18.2+.';
       return;
     }
+    // What the loading screen says, and taking it away (the app does both once it has drawn). If something went wrong
+    // and the app never says so, it goes after a minute anyway rather than hiding the page for good.
+    globalThis.swLoading = function (text) { var w = document.getElementById('loading-what'); if (w) w.textContent = text; };
+    globalThis.swLoaded = function () {
+      var l = document.getElementById('loading');
+      if (!l || l.classList.contains('gone')) return;
+      l.classList.add('gone');
+      setTimeout(function () { l.remove(); }, 400);
+    };
+    setTimeout(globalThis.swLoaded, 60000);
+    // In the color picked in the app (Settings → Look), which it leaves here for next time.
+    try { var accent = localStorage.getItem('sonicwave-accent'); if (accent) document.documentElement.style.setProperty('--sw-accent', accent); } catch (e) {}
     // Stalls of the page (Chrome reports them): printed so slow spots show up in the console.
     try {
       new PerformanceObserver(function (list) {
         list.getEntries().forEach(function (e) { if (e.duration >= 200) console.log('Sonicwave: page busy for ' + Math.round(e.duration) + ' ms'); });
       }).observe({ type: 'longtask', buffered: true });
     } catch (e) {}
+    // Keys reach the app even when nothing on the page has been clicked yet (a TV remote, a keyboard): the app's canvas
+    // gets focus and the key. A TV remote's Back key (LG 461, Samsung 10009) works as Escape: back a screen, then
+    // back to Jellyfin.
+    document.addEventListener('keydown', function (e) {
+      if (e.swForwarded) return;
+      var c = document.querySelector('canvas');
+      if (!c) return;
+      var tv = e.keyCode === 461 || e.keyCode === 10009;
+      var a = document.activeElement;
+      if (!tv && (a === c || (a && a !== document.body && a !== document.documentElement))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (a !== c) c.focus();
+      var init = tv ? { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 }
+                    : { key: e.key, code: e.code, keyCode: e.keyCode, which: e.which, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey };
+      ['keydown'].concat(tv ? ['keyup'] : []).forEach(function (type) {
+        var k = new KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true }, init));
+        k.swForwarded = true;
+        c.dispatchEvent(k);
+      });
+    }, true);
     const files = new Map();
     let db = null;
     globalThis.swFiles = files;

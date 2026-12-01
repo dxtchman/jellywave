@@ -1,6 +1,19 @@
 package com.andy.jellywave.core
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.ComposeViewport
 import com.andy.jellywave.JellyfinApi
 import com.andy.jellywave.Server
@@ -13,6 +26,7 @@ import com.andy.jellywave.ui.startDesktop
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Where the app keeps its files in the browser (IndexedDB, through the java.io.File stand-in). */
@@ -25,7 +39,9 @@ private const val DATA_DIR = "/sonicwave"
  */
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
-    document.getElementById("loading")?.remove()
+    // The loading screen (index.html) stays up until the app has drawn the library: reading a big saved library in and
+    // drawing it the first time takes a few seconds on a phone, which was a blank, stuck-looking page before.
+    jsLoading("Opening your library…")
     WebHost.isWeb = true
     // Served from a Jellyfin server's web folder (…/web/sonicwave/): that's the server, the way back is there, and
     // Jellyfin's page may have a sign-in to reuse.
@@ -57,10 +73,60 @@ fun main() {
     }
     WebHost.keepScreenOn = { on -> jsWakeLock(on) }
     startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") }
+    // The loading screen's wave in the color picked in Settings → Look, next time.
+    runCatching { jsSaveAccent(cssColor(com.andy.jellywave.ui.JW.accent.toArgb())) }
     val token = if (jellyfin != null) jsJellyfinToken() else null
     if (jellyfin != null && token != null && !Server.signedIn) signInFromJellyfin(jellyfin, token)
     ComposeViewport(document.body!!) {
-        DesktopWindowContent(DATA_DIR)
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
+        val root = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+        // The PC app's keys (on its window there), plus moving between buttons with the arrow keys or a TV remote. The
+        // whole app has focus from the start, so keys arrive before anything is clicked (Compose only sends keys to
+        // what has focus); a text field still gets its own keys first.
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.fillMaxSize()
+                .focusRequester(root)
+                .focusable()
+                .onKeyEvent { e -> webKeys(e, focus, inputMode) },
+        ) {
+            DesktopWindowContent(DATA_DIR)
+        }
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { root.requestFocus() } }
+        // Away with the loading screen once the saved library is in and has been drawn (a first visit has none to read:
+        // the app's own loading page then shows the songs coming in).
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { com.andy.jellywave.Library.loaded }.first { it }
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            jsLoaded()
+        }
+    }
+}
+
+/**
+ * Keys nothing on screen took (a text field keeps its own): space plays or pauses, Ctrl (Cmd) + arrows and the media
+ * keys skip, Escape or a TV remote's Back goes back (to Jellyfin from the main screen), and the arrow keys move
+ * between buttons, so a TV remote or a keyboard can work the whole app (Enter or OK presses the one picked).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun webKeys(e: KeyEvent, focus: androidx.compose.ui.focus.FocusManager, inputMode: androidx.compose.ui.input.InputModeManager): Boolean {
+    if (e.type != KeyEventType.KeyDown) return false
+    val mod = e.isCtrlPressed || e.isMetaPressed
+    return when {
+        e.key == Key.Spacebar || e.key == Key.MediaPlayPause -> { com.andy.jellywave.PlayerUi.toggle(); true }
+        e.key == Key.MediaNext || (mod && e.key == Key.DirectionRight) -> { com.andy.jellywave.PlayerUi.next(); true }
+        e.key == Key.MediaPrevious || (mod && e.key == Key.DirectionLeft) -> { com.andy.jellywave.PlayerUi.previous(); true }
+        // Escape and Back (index.html turns the Back key of LG and Samsung remotes into Escape).
+        e.key == Key.Escape || e.key == Key.Back -> {
+            if (!androidx.activity.compose.BackDispatcher.back()) WebHost.backToJellyfin?.invoke()
+            true
+        }
+        e.key == Key.DirectionUp -> arrow(FocusDirection.Up, focus, inputMode)
+        e.key == Key.DirectionDown -> arrow(FocusDirection.Down, focus, inputMode)
+        e.key == Key.DirectionLeft -> arrow(FocusDirection.Left, focus, inputMode)
+        e.key == Key.DirectionRight -> arrow(FocusDirection.Right, focus, inputMode)
+        else -> false
     }
 }
 
@@ -152,3 +218,18 @@ private fun jsDjStart(pull: (Int) -> String): Int = js("globalThis.SwAudio.djSta
 private fun jsDjStop(): Unit = js("globalThis.SwAudio.djStop()")
 private fun jsDecode(url: String, onBegin: (Int) -> Unit, onChunk: (String, Int) -> Boolean, onDone: (Boolean) -> Unit): Unit =
     js("globalThis.SwAudio.decode(url, function (rate, ms) { onBegin(rate); }, onChunk, onDone)")
+
+/** An arrow key: keyboard mode (buttons can take focus then), and focus moves that way, or into the app at first. */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun arrow(dir: FocusDirection, focus: androidx.compose.ui.focus.FocusManager, inputMode: androidx.compose.ui.input.InputModeManager): Boolean {
+    inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+    if (focus.moveFocus(dir)) return true
+    return focus.moveFocus(FocusDirection.Enter)
+}
+
+private fun jsLoading(text: String): Unit = js("{ if (globalThis.swLoading) globalThis.swLoading(text); }")
+private fun jsLoaded(): Unit = js("{ if (globalThis.swLoaded) globalThis.swLoaded(); }")
+private fun jsSaveAccent(css: String): Unit = js("{ try { localStorage.setItem('sonicwave-accent', css); } catch (e) {} }")
+
+/** A color as CSS ("#ff7a1a"). */
+private fun cssColor(argb: Int): String = "#" + (argb and 0xFFFFFF).toString(16).padStart(6, '0')

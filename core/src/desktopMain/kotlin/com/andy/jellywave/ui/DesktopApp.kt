@@ -298,7 +298,8 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
         // download the whole library again. The sync button still syncs any time.
         val every = if (com.andy.jellywave.WebHost.isWeb) 6 * 3_600_000L else 30 * 60_000L
         if (Server.signedIn && System.currentTimeMillis() - Library.lastSync > every && !Settings.offline) Library.sync()
-        else Library.whenLoaded { TasteProfile.check() }
+        // No songs saved for the server (cleared, or never finished): get them now rather than show an empty app.
+        else Library.whenLoaded { if (Server.signedIn && !Settings.offline && Library.remote.isEmpty()) Library.sync() else TasteProfile.check() }
     }
     LaunchedEffect(UiState.pendingOpen) { if (UiState.pendingOpen != null) playerOpen = true }
     // The web version: the screen stays on while music plays (Settings → Look → Keep the screen on), like the phone.

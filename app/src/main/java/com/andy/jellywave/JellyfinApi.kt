@@ -2,6 +2,7 @@ package com.andy.jellywave
 
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -69,23 +70,41 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
 
     // ---------- Library ----------
 
-    override suspend fun fetchTracks(favorites: MutableSet<String>): List<Track> = withContext(Dispatchers.IO) {
+    override suspend fun fetchTracks(favorites: MutableSet<String>, progress: (List<Track>, Int) -> Unit): List<Track> = withContext(Dispatchers.IO) {
         val out = ArrayList<Track>()
-        var start = 0
-        while (true) {
-            val o = getObj(
-                "/Users/${uid()}/Items?IncludeItemTypes=Audio&Recursive=true&Fields=$fields" +
-                    "&EnableUserData=true&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=1000"
-            )
+        // The server counts the whole library for the first page only (counting it again for every page doubled the time).
+        fun page(start: Int, limit: Int = 1000) = "/Users/${uid()}/Items?IncludeItemTypes=Audio&Recursive=true&Fields=$fields" +
+            "&EnableUserData=true&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=$limit" + if (start > 0) "&EnableTotalRecordCount=false" else ""
+        fun take(o: JSONObject): Int {
             val items = o.optJSONArray("Items") ?: JSONArray()
             for (i in 0 until items.length()) {
                 val j = items.getJSONObject(i)
                 out += parseTrack(j, kind, ns)
                 if (j.optJSONObject("UserData")?.optBoolean("IsFavorite") == true) favorites += wrap(j.str("Id"))
             }
-            start += items.length()
-            val total = o.optInt("TotalRecordCount", 0)
-            if (items.length() == 0 || start >= total) break
+            return items.length()
+        }
+        // A small first page: the first songs (and how many there are) are in within a moment, where a full one took
+        // the server a couple of seconds.
+        val first = getObj(page(0, 200))
+        var start = take(first)
+        val total = first.optInt("TotalRecordCount", 0)
+        progress(out, total)
+        // The rest four pages at a time: the server takes about a second for each, so asking one by one took ~30 s
+        // for 30,000 songs. Each page is read as soon as it's in (while the ones after it still download), in order.
+        while (start in 1 until total) {
+            val starts = (0 until 4).map { start + it * 1000 }.filter { it < total }
+            val got = kotlinx.coroutines.coroutineScope {
+                val pages = starts.map { s -> async { getObj(page(s)) } }
+                var n = 0
+                for (p in pages) {
+                    n += take(p.await())
+                    progress(out, total)
+                }
+                n
+            }
+            if (got == 0) break
+            start += got
         }
         out
     }

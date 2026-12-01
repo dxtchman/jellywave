@@ -17,7 +17,9 @@ layout in a narrow window, the PC's sidebar layout in a wide one. The browser-on
   engine's mix block by block and decodes songs with Web Audio.
 - `kotlin/web/Main.kt`: starts the PC app (`startDesktop`, `DesktopWindowContent`) and tells it, through `WebHost`,
   that it's in a browser (and which Jellyfin it's served from).
-- `resources/index.html`: reads the saved files out of IndexedDB before the app starts.
+- `resources/index.html`: reads the saved files out of IndexedDB before the app starts, and shows the loading screen
+  until the app has drawn the library (its wave runs on the browser's compositor, so it keeps moving while the app
+  reads a big library in). A first visit then shows the app's own loading page, and the songs as they arrive.
 
 On the PC nothing here is used: `WebHost` stays off, and `desktopMain/kotlin/com/andy/jellywave/jvmonly/` holds the
 PC-only versions of the few things the browser does differently.
@@ -90,7 +92,8 @@ The DJ's voice needs the PC's voice service reachable from the browser.
   it.
 - Phone browsers' on-screen keyboards haven't been tried yet. Compose for the web 1.7 handles key presses, and
   newer versions handle on-screen keyboards better.
-- It needs WebAssembly with garbage collection: older browsers, most TVs and the older Jellyfin Media Player keep
-  Jellyfin's own Music (`hook.js` checks). TVs are left out until there's remote-control navigation.
+- It needs WebAssembly with garbage collection: older browsers, most TVs (before about 2025) and the older Jellyfin
+  Media Player keep Jellyfin's own Music (`hook.js` checks). TVs keep it too for now: the arrow keys move focus and
+  Back works, but there's no visible focus on most buttons yet.
 - Heavy work (sorting genres, making mixes) runs on the page's one thread, so the page can pause for about a second
   after a sync. The browser console shows how long each step takes ("Sonicwave: … took … ms").

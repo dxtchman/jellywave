@@ -47,7 +47,7 @@ class SubsonicApi(private val ns: String) : MediaServer {
     /** ReplayGain album levels seen while reading the songs (album id -> dB), for [fetchAlbums]. */
     private val albumGains = HashMap<String, Float>()
 
-    override suspend fun fetchTracks(favorites: MutableSet<String>): List<Track> = withContext(Dispatchers.IO) {
+    override suspend fun fetchTracks(favorites: MutableSet<String>, progress: (List<Track>, Int) -> Unit): List<Track> = withContext(Dispatchers.IO) {
         val songs = allBySearch("").ifEmpty { allBySearch("\"\"") }.ifEmpty { allByAlbums() }
         albumGains.clear()
         songs.map { j ->

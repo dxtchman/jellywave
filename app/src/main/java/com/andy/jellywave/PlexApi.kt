@@ -78,7 +78,7 @@ class PlexApi(private val ns: String) : MediaServer {
 
     // ---------- Library ----------
 
-    override suspend fun fetchTracks(favorites: MutableSet<String>): List<Track> = withContext(Dispatchers.IO) {
+    override suspend fun fetchTracks(favorites: MutableSet<String>, progress: (List<Track>, Int) -> Unit): List<Track> = withContext(Dispatchers.IO) {
         // Tracks rarely carry genres; their albums do.
         val albums = runCatching { all(9) }.getOrDefault(emptyList()).associateBy { it.str("ratingKey") }
         val genres = albums.mapValues { (_, a) -> tags(a, "Genre") }

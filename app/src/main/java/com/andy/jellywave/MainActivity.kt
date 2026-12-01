@@ -149,7 +149,8 @@ fun App() {
         com.andy.jellywave.ui.Setup.checkFirstRun()
         if (!Library.hasAudioPermission()) launcher.launch(perms) else Library.scanLocal()
         if (Server.signedIn && System.currentTimeMillis() - Library.lastSync > 30 * 60_000L && !Settings.offline) Library.sync()
-        else Library.whenLoaded { TasteProfile.check() }
+        // No songs saved for the server (cleared, or never finished): get them now rather than show an empty app.
+        else Library.whenLoaded { if (Server.signedIn && !Settings.offline && Library.remote.isEmpty()) Library.sync() else TasteProfile.check() }
     }
 
     LaunchedEffect(UiState.pendingOpen) { if (UiState.pendingOpen != null) playerOpen = true }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -196,6 +197,9 @@ fun HomeScreen() {
         // Search, right where you look for things: between where songs come from and the tabs.
         SearchBox(query, searching, onQuery = { query = it }, onOpen = { searching = true }, onClose = closeSearch)
 
+        // A first sync bringing the rest of the songs in while the first ones already show.
+        if (Library.filling && tracks.isNotEmpty()) LoadingStrip()
+
         if (Settings.offline) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(8.dp)).background(JW.surface2).padding(10.dp),
@@ -322,7 +326,7 @@ private fun SourceChips() {
 private fun LibraryEmpty() {
     val nav = LocalNav.current
     when {
-        Library.scanning || Library.syncing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        !Library.loaded || Library.scanning || Library.syncing -> LibraryLoading()
         Settings.sourceFilter == 3 || (Settings.offline && Settings.sourceFilter == 2) ->
             EmptyState("No downloads yet", "Use ⋮ → Download on any ${Server.label} song, album or playlist to keep it on your phone.")
         !Library.hasAudioPermission() && !Server.signedIn -> EmptyState(
@@ -338,6 +342,83 @@ private fun LibraryEmpty() {
             if (!Server.signedIn) TextButton(onClick = { Setup.add() }) { Text("Connect a server") }
         }
     }
+}
+
+/**
+ * The library being read in or downloaded with nothing to show yet: what's happening and how far it's got, instead of
+ * an empty page. The first songs take its place as soon as they're in.
+ */
+@Composable
+private fun LibraryLoading() {
+    val got = Library.syncGot
+    val total = Library.syncTotal
+    val counting = Library.syncing && total > 0
+    val p by androidx.compose.animation.core.animateFloatAsState(if (counting) (got.toFloat() / total).coerceIn(0f, 1f) else 0f, label = "loading")
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Rounded.LibraryMusic, null, tint = JW.accent, modifier = Modifier.size(52.dp))
+        Spacer(Modifier.height(16.dp))
+        Text(
+            when {
+                Library.syncing -> "Getting your music from ${Server.label}"
+                Library.scanning -> "Looking for music"
+                else -> "Opening your library"
+            },
+            fontSize = 20.sp, fontWeight = FontWeight.Bold, color = JW.text, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            when {
+                counting -> "${songCount(got)} of ${songCount(total)} songs"
+                Library.syncing -> "Connecting…"
+                else -> "Just a moment…"
+            },
+            fontSize = 14.sp, color = JW.dim, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(20.dp))
+        val bar = Modifier.widthIn(max = 320.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+        if (counting) androidx.compose.material3.LinearProgressIndicator(progress = { p }, modifier = bar, color = JW.accent, trackColor = JW.surface2)
+        else androidx.compose.material3.LinearProgressIndicator(modifier = bar, color = JW.accent, trackColor = JW.surface2)
+        if (Library.syncing) {
+            Spacer(Modifier.height(14.dp))
+            Text("Your songs show up here as they arrive.", fontSize = 13.sp, color = JW.faint, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** A first sync still bringing songs in while the first ones show: how far it's got, under the search box. */
+@Composable
+private fun LoadingStrip() {
+    val got = Library.syncGot
+    val total = Library.syncTotal
+    val p by androidx.compose.animation.core.animateFloatAsState(if (total > 0) (got.toFloat() / total).coerceIn(0f, 1f) else 0f, label = "loading")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
+        Text(
+            if (total > 0 && got < total) "Loading your library · ${songCount(got)} of ${songCount(total)} songs" else "Loading your library · almost done",
+            fontSize = 12.sp, color = JW.dim,
+        )
+        Spacer(Modifier.height(5.dp))
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { p },
+            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+            color = JW.accent,
+            trackColor = JW.surface2,
+        )
+    }
+}
+
+/** 21450 -> "21,450". */
+private fun songCount(n: Int): String {
+    val s = n.toString()
+    val out = StringBuilder(s.length + s.length / 3)
+    for (i in s.indices) {
+        if (i > 0 && (s.length - i) % 3 == 0) out.append(',')
+        out.append(s[i])
+    }
+    return out.toString()
 }
 
 private val songSorts = listOf("Title", "Artist", "Album", "Recently added", "Most played", "Duration")
