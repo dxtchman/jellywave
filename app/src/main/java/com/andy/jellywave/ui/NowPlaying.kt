@@ -562,19 +562,27 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             // preview gets room): never cropped, never over the buttons below, and the same size
                             // while the lyrics fade in and out.
                             val pulse = Settings.vizPulse
-                            // Sing and Start DJ sit in the bottom corners: beside a round record there's room already;
-                            // a square cover moves up and leaves them a strip.
+                            val ring = if (pulse) 28.dp else 0.dp
+                            // Sing and Start DJ sit beside the bottom of the record or picture, their bottoms level with
+                            // its bottom. Beside a round record there's always room; a square picture only moves up to
+                            // leave them a strip underneath when it's too wide to have them beside it.
                             val square = !Settings.discArt
-                            val room = if (square) maxHeight - 46.dp else maxHeight
-                            val side = minOf(maxWidth * 0.94f, room) - (if (pulse) 28.dp else 0.dp)
-                            val place = if (square) Alignment.TopCenter else Alignment.Center
+                            val buttonW = 52.dp
+                            val buttonH = 48.dp
+                            val full = minOf(maxWidth * 0.94f, maxHeight) - ring
+                            val strip = square && (maxWidth - (full + ring)) / 2 < buttonW - 6.dp
+                            val side = if (strip) minOf(maxWidth * 0.94f, maxHeight - buttonH) - ring else full
+                            val place = if (strip) Alignment.TopCenter else Alignment.Center
+                            // Where the record or picture itself ends (inside its ring), from the top of this space.
+                            val artBottom = if (strip) side + ring / 2 + (if (pulse) ring / 2 else 0.dp) else (maxHeight + side) / 2
+                            val buttonsTop = (if (strip) maxHeight else artBottom) - buttonH
                             // The song as a spinning disc (the cover printed on it) or its square cover: tap to switch.
                             // With the beat ring (or border) round it when the visualizer is on.
                             if (pulse) { if (Settings.discArt) DiscVizRing(side, songPalette, Modifier.size(side + 28.dp).align(place)) else ArtVizBorder(side, songPalette, Modifier.size(side + 28.dp).align(place)) }
                             CoverArt(
                                 t,
                                 PlayerUi.isPlaying,
-                                Modifier.align(place).padding(top = if (square && pulse) 14.dp else 0.dp).size(side)
+                                Modifier.align(place).padding(top = if (strip && pulse) 14.dp else 0.dp).size(side)
                                     .pointerInput("viz") {
                                         detectTapGestures(onTap = { Settings.discArt = !Settings.discArt }, onLongPress = {
                                             Settings.vizPulse = !Settings.vizPulse
@@ -594,15 +602,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 artSize = 1000,
                                 speed = PlayerUi.speed,
                             )
+                            // Sing (left) and the DJ (right).
+                            Box(Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = buttonsTop)) {
+                                LabeledSideButton(Icons.Rounded.Mic, "Sing", Karaoke.on) { val was = Karaoke.on; Karaoke.toggle(); if (!was) { showLyrics = true; Settings.lyricsOpen = true } }
+                            }
+                            Box(Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = buttonsTop)) { DjSideButton() }
                         }
                     }
-                }
-                // Sing (left) and the DJ (right), up beside the bottom of the record or cover.
-                if (!showLyrics) {
-                    Box(Modifier.align(Alignment.BottomStart).offset(x = (-6).dp)) {
-                        LabeledSideButton(Icons.Rounded.Mic, "Sing", Karaoke.on) { val was = Karaoke.on; Karaoke.toggle(); if (!was) { showLyrics = true; Settings.lyricsOpen = true } }
-                    }
-                    Box(Modifier.align(Alignment.BottomEnd).offset(x = 6.dp)) { DjSideButton() }
                 }
             }
 
@@ -624,6 +630,21 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     androidx.compose.animation.Crossfade(ll, Modifier.fillMaxSize(), tween(SONG_FADE_MS), label = "lyric") { lines ->
                         if (lines != null && lines.isNotEmpty() && lines.first().timeMs >= 0) LyricPreview(lines, scrubMs, songColors.first, songPalette) { showLyrics = true; Settings.lyricsOpen = true }
                     }
+                }
+            }
+            // During an Automix blend the waveform morphs from the old song's shape into the new one's.
+            val blend = com.andy.jellywave.Automix.now
+            val fromWave by androidx.compose.runtime.produceState<FloatArray?>(null, blend?.fromKey) {
+                value = blend?.fromKey?.let { com.andy.jellywave.Library.get(it) }?.let { runCatching { Waveforms.load(it) }.getOrNull() }
+            }
+            val morph by androidx.compose.runtime.produceState(1f, blend) {
+                val b = blend
+                if (b == null) { value = 1f; return@produceState }
+                while (true) {
+                    val p = ((android.os.SystemClock.elapsedRealtime() - b.startedAt).toFloat() / b.ms.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    value = p
+                    if (p >= 1f) break
+                    delay(33)
                 }
             }
             // The title, album and artist centered across the whole width (scrolling only when they don't fit).
@@ -668,6 +689,17 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                     SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
                 }
+                // During a blend, its name ("Automix • Filter sweep") in the gap between the buttons, fading as it ends.
+                Box(Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    val b = blend
+                    if (b != null && morph < 1f) {
+                        Text(
+                            if (b.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(b.style) else "Crossfade",
+                            fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2,
+                            color = songColors.first.copy(alpha = (1f - morph * morph).coerceIn(0.3f, 1f)),
+                        )
+                    }
+                }
                 Row(Modifier.offset(x = edge)) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     val shareScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -677,22 +709,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
                 }
             }
-            // During an Automix blend the waveform morphs from the old song's shape into the new one's.
-            val blend = com.andy.jellywave.Automix.now
-            val fromWave by androidx.compose.runtime.produceState<FloatArray?>(null, blend?.fromKey) {
-                value = blend?.fromKey?.let { com.andy.jellywave.Library.get(it) }?.let { runCatching { Waveforms.load(it) }.getOrNull() }
-            }
-            val morph by androidx.compose.runtime.produceState(1f, blend) {
-                val b = blend
-                if (b == null) { value = 1f; return@produceState }
-                while (true) {
-                    val p = ((android.os.SystemClock.elapsedRealtime() - b.startedAt).toFloat() / b.ms.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    value = p
-                    if (p >= 1f) break
-                    delay(33)
-                }
-            }
-            SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, blend?.let { if (it.beatMatched) "Automix • " + com.andy.jellywave.Automix.styleName(it.style) else "Crossfade" }, songPalette) { scrubMs = it }
+            SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, null, songPalette) { scrubMs = it }
 
             // The play button's box is bigger than the button (room for its waves), and the times sit at the far left and
             // right while it's in the middle: so the row reaches up between the two times. The title, buttons and
