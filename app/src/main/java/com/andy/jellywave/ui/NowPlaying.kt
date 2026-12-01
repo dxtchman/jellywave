@@ -582,14 +582,14 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             // record and the title (so any room left over is shared, not all above the lyric).
                             val lyricH = 10.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 58.sp.toDp() }
                             val room = maxHeight - lyricH
-                            val full = minOf(maxWidth * 0.94f, room) - ring
-                            val side = if (square) minOf(full, maxWidth - (buttonW - 12.dp) * 2 - ring) else full
-                            // The record is centered in the room above the lyric; where it ends (inside its ring) is the
-                            // buttons' bottom, and a square picture's bottom too.
-                            val artBottom = (room + full) / 2
+                            // The record and the square picture are the same size (just narrow enough for Sing and
+                            // Start DJ at their sides) and sit at the top, so the lyric gets the room under them.
+                            val side = minOf(maxWidth * 0.94f - ring, maxWidth - (buttonW - 12.dp) * 2 - ring, room - ring)
+                            val artTop = ring / 2
+                            val artBottom = artTop + side
+                            // Sing and Start DJ: their bottoms level with the bottom of the record or picture.
                             val buttonsTop = artBottom - buttonH
                             val place = Alignment.TopCenter
-                            val artTop = artBottom - side
                             val ringTop = artTop - ring / 2
                             val lyricTop = artBottom + ring / 2
                             // The song as a spinning disc (the cover printed on it) or its square cover: tap to switch.
