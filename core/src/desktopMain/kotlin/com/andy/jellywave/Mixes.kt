@@ -135,13 +135,20 @@ object Mixes {
     fun build(): List<Mix> {
         // Thumbs-down songs stay out of every mix (Made for you, moods, decades, the daylist).
         val nope = YourTaste.disliked
-        val tracks = Library.visible().let { all -> if (nope.isEmpty()) all else all.filter { it.key !in nope } }
+        val all = Library.visible()
+        val tracks = if (nope.isEmpty()) all else all.filter { it.key !in nope }
         val counts = Library.playCounts
         val recent = Library.recentPlays
-        val key = "${Settings.serverAccount}|${Settings.userId}|${slot()}|p${com.andy.jellywave.mix.Daylist.Part.of(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.version}|y${YourTaste.version}|d${nope.hashCode()}"
+        // What they're made from. Stamps, not counters, so the same things give the same key each time the app opens
+        // and last time's mixes are used instead of being made again (seconds for a big library in a browser).
+        val base = "${Settings.serverAccount}|${Settings.userId}|${slot()}|p${com.andy.jellywave.mix.Daylist.Part.of(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}|${all.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.stamp()}"
+        val key = "$base|y${YourTaste.stamp}|d${nope.hashCode()}"
         // Saved last time with the same songs, plays, favorites and time of day: those are the mixes, no work needed.
         if (cache.isEmpty() || !mine()) restore()
         if (key == cacheKey) return cache
+        // Just opened, and what's learned about your taste (the model, the songs turned down) isn't worked out again
+        // yet: when nothing else changed, last time's mixes stand. Once it is, the key says whether they still do.
+        if (YourTaste.stamp.isEmpty() && cache.isNotEmpty() && cacheKey.startsWith("$base|y")) return cache
         // A mistake in one mix must never take the app down: keep the last mixes instead.
         val out = runCatching { WebHost.timed("making the mixes") { generate(tracks, counts, recent) } }.getOrElse { e ->
             android.util.Log.e("JW-Mixes", "making mixes failed", e)

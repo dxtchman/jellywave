@@ -483,7 +483,7 @@ object Library {
      */
     private fun readCache(name: String): List<Track> = try {
         val f = File(app.filesDir, name)
-        if (!f.exists()) emptyList() else f.bufferedReader().use { r ->
+        if (!f.exists()) emptyList() else WebHost.readTracks?.invoke(f.path) ?: f.bufferedReader().use { r ->
             r.mark(4)
             val first = r.read()
             r.reset()

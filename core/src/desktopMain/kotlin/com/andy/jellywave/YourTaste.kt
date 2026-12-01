@@ -36,6 +36,12 @@ object YourTaste {
     private val http by lazy { Server.http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build() }
     @Volatile private var builtFor = ""
     @Volatile private var sinceBuild = 0
+    /**
+     * What the model was built from (the songs, plays, favorites and how many listens were logged), the same each time
+     * the app opens for the same things (unlike [version]); "" until it's been built since the app opened.
+     */
+    @Volatile var stamp = ""
+        private set
 
     // ------------------------------------------------------------------ the log
 
@@ -141,6 +147,7 @@ object YourTaste {
             main.post { disliked = nope; Engine.buttonsChanged?.invoke() }
             builtFor = id
             sinceBuild = 0
+            stamp = "$id|${events.size}"
             main.post { version++ }
         }
     }
@@ -155,6 +162,7 @@ object YourTaste {
         }
         builtFor = ""
         sinceBuild = 0
+        stamp = ""
         rebuild(force = true)
         main.post(done)
     }
@@ -164,6 +172,7 @@ object YourTaste {
         model = TasteModel.EMPTY
         builtFor = ""
         sinceBuild = 0
+        stamp = ""
         main.post { disliked = emptySet(); version++ }
         rebuild(force = true)
     }

@@ -49,6 +49,8 @@ data class Track(
     }
 
     companion object {
+        // The web version reads saved songs with its own faster reader (core/src/wasmJsMain web/SavedTracks.kt), which
+        // must read them exactly like this: a field added here goes there too.
         fun fromJson(o: JSONObject) = Track(
             key = o.getString("k"),
             source = Source.valueOf(o.getString("s")),

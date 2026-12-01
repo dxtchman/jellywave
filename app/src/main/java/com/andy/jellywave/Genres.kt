@@ -22,8 +22,8 @@ object Genres {
 
     private fun build(tracks: List<Track>): Index {
         val songs = tracks.map { Triple(it.key, it.artistOrAlbumArtist, it.genres.ifBlank { it.genre }) }
-        val fromTags = GenreFamilies.library(songs)
-        val main = HashMap(GenreFamilies.primary(songs))
+        val (fromTags, primary) = GenreFamilies.libraryAndPrimary(songs)
+        val main = HashMap(primary)
         val m = Sound.map
         val z = if (m == null) emptyMap() else soundTag.keys.mapNotNull { tag -> m.tagScores(tag)?.let { tag to it } }.toMap()
         val out = HashMap<String, Set<String>>(fromTags.size)

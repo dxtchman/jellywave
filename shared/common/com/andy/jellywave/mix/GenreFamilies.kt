@@ -141,8 +141,10 @@ object GenreFamilies {
     fun classify(songs: List<Triple<String, String, String>>): Map<String, List<Pair<String, Double>>> {
         val own = HashMap<String, Map<String, Double>>(songs.size)
         val artist = HashMap<String, HashMap<String, Double>>()
+        // Thousands of songs share the same genre field ("Hip-Hop|Rap"): each one is worked out once.
+        val byField = HashMap<String, Map<String, Double>>()
         for ((key, a, field) in songs) {
-            val o = ownScores(field)
+            val o = byField.getOrPut(field) { ownScores(field) }
             own[key] = o
             if (o.isEmpty()) continue
             val m = artist.getOrPut(a.lowercase()) { HashMap() }
@@ -178,8 +180,17 @@ object GenreFamilies {
      * [songs] = (key, main artist, genre field).
      */
     fun library(songs: List<Triple<String, String, String>>): Map<String, Set<String>> =
-        classify(songs).mapValues { (_, ranked) ->
-            val top = ranked.firstOrNull()?.second ?: return@mapValues emptySet()
-            ranked.take(3).filterIndexed { i, (_, v) -> i == 0 || v >= top * 0.6 }.map { it.first }.toSet()
-        }
+        classify(songs).mapValues { (_, ranked) -> familiesOf(ranked) }
+
+    /** [library] and [primary] together, classifying the library once (asking each separately classifies it twice). */
+    fun libraryAndPrimary(songs: List<Triple<String, String, String>>): Pair<Map<String, Set<String>>, Map<String, String?>> {
+        val ranked = classify(songs)
+        return ranked.mapValues { (_, r) -> familiesOf(r) } to ranked.mapValues { it.value.firstOrNull()?.first }
+    }
+
+    /** The main family plus up to two more nearly as strong, from a song's ranked families. */
+    private fun familiesOf(ranked: List<Pair<String, Double>>): Set<String> {
+        val top = ranked.firstOrNull()?.second ?: return emptySet()
+        return ranked.take(3).filterIndexed { i, (_, v) -> i == 0 || v >= top * 0.6 }.map { it.first }.toSet()
+    }
 }

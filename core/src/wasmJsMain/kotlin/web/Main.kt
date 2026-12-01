@@ -43,6 +43,7 @@ fun main() {
     // drawing it the first time takes a few seconds on a phone, which was a blank, stuck-looking page before.
     jsLoading("Opening your library…")
     WebHost.isWeb = true
+    println("Sonicwave: app started")
     // Served from a Jellyfin server's web folder (…/web/sonicwave/): that's the server, the way back is there, and
     // Jellyfin's page may have a sign-in to reuse.
     val path = jsPath()
@@ -72,7 +73,8 @@ fun main() {
         }, { ok -> done(ok) })
     }
     WebHost.keepScreenOn = { on -> jsWakeLock(on) }
-    startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") }
+    WebHost.readTracks = { path -> readSavedTracks(path) }
+    WebHost.timed("starting up") { startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") } }
     // The loading screen's wave in the color picked in Settings → Look, next time.
     runCatching { jsSaveAccent(cssColor(com.andy.jellywave.ui.JW.accent.toArgb())) }
     val token = if (jellyfin != null) jsJellyfinToken() else null
@@ -99,6 +101,7 @@ fun main() {
             androidx.compose.runtime.snapshotFlow { com.andy.jellywave.Library.loaded }.first { it }
             androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
+            println("Sonicwave: library on screen")
             jsLoaded()
         }
     }

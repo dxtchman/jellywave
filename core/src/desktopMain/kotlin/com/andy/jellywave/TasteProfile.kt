@@ -30,6 +30,9 @@ object TasteProfile {
     /** True while the picker should be on screen. */
     var asking by mutableStateOf(false)
         private set
+    /** The picks themselves, as a number: the same picks give the same one each time the app opens (unlike [version]). */
+    fun stamp(): Int = (genres.joinToString(",") + "/" + artists.joinToString(",")).hashCode()
+
     /** Goes up whenever the picks change, so mixes rebuild. */
     var version by mutableIntStateOf(0)
         private set

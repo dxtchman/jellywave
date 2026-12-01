@@ -19,6 +19,11 @@ object WebHost {
     var sharePicture: ((png: ByteArray, name: String, text: String) -> Unit)? = null
     /** Keeps the screen awake (Settings → Look → Keep the screen on), or null on the PC. */
     var keepScreenOn: ((Boolean) -> Unit)? = null
+    /**
+     * Reads a saved song list (the file at this path) the fast way, or null to read it the usual way. The web version's
+     * own reader: reading a big library song by song through the browser's JSON took seconds on a phone.
+     */
+    var readTracks: ((path: String) -> List<Track>?)? = null
     /** Signing in with the Jellyfin page's sign-in (setup shows "Signing in…" meanwhile). */
     var signingIn by mutableStateOf(false)
 

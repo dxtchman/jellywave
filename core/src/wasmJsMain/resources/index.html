@@ -48,10 +48,16 @@
     setTimeout(globalThis.swLoaded, 60000);
     // In the color picked in the app (Settings → Look), which it leaves here for next time.
     try { var accent = localStorage.getItem('sonicwave-accent'); if (accent) document.documentElement.style.setProperty('--sw-accent', accent); } catch (e) {}
-    // Stalls of the page (Chrome reports them): printed so slow spots show up in the console.
+    // Stalls of the page (Chrome reports them) and the app's own timings, with when they happened (ms after the page
+    // started loading): printed so slow spots show up in the console.
+    var log = console.log.bind(console);
+    console.log = function (m) {
+      if (arguments.length === 1 && typeof m === 'string' && m.indexOf('Sonicwave: ') === 0) return log(m + ' (at ' + Math.round(performance.now()) + ' ms)');
+      return log.apply(console, arguments);
+    };
     try {
       new PerformanceObserver(function (list) {
-        list.getEntries().forEach(function (e) { if (e.duration >= 200) console.log('Sonicwave: page busy for ' + Math.round(e.duration) + ' ms'); });
+        list.getEntries().forEach(function (e) { if (e.duration >= 200) log('Sonicwave: page busy for ' + Math.round(e.duration) + ' ms (from ' + Math.round(e.startTime) + ' ms)'); });
       }).observe({ type: 'longtask', buffered: true });
     } catch (e) {}
     // Keys reach the app even when nothing on the page has been clicked yet (a TV remote, a keyboard): the app's canvas
@@ -81,6 +87,7 @@
     globalThis.swPut = (k, v) => { files.set(k, v); if (db) db.transaction('files', 'readwrite').objectStore('files').put(v, k); };
     globalThis.swDelete = (k) => { files.delete(k); if (db) db.transaction('files', 'readwrite').objectStore('files').delete(k); };
     function start() {
+      console.log('Sonicwave: saved files read in, loading the app');
       const s = document.createElement('script');
       s.src = 'sonicwave.js';
       s.type = 'application/javascript';

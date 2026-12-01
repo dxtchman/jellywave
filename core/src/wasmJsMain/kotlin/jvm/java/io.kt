@@ -33,6 +33,8 @@ internal object Fs {
     }
 
     fun isFile(p: String) = jsHas(TEXT + p) || jsHas(BYTES + p)
+    /** The key a text file at [p] (an absolute path) is kept under, for readers that take it straight from storage. */
+    fun textKey(p: String) = TEXT + p
     fun isDir(p: String) = p == "/" || jsHas(DIR + p) || jsKeys(TEXT + "$p/").isNotEmpty() || jsKeys(BYTES + "$p/").isNotEmpty()
 
     fun readText(p: String): String? = jsGet(TEXT + p) ?: jsGet(BYTES + p)?.let { kotlin.io.encoding.Base64.decode(it).decodeToString() }
