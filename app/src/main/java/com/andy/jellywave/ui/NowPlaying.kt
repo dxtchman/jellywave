@@ -663,11 +663,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     delay(33)
                 }
             }
-            // The title, then the album with the buttons either side of it (thumbs down and block on the left; share, add
-            // and the heart on the right, their middles level with the album's), then the artist. All centered; long
-            // names scroll, like the title, and the album never runs under a button.
+            // The title, then the buttons (thumbs down and block on the left; share, add and the heart on the right), then
+            // the album and the artist, each the whole width. All centered; long names scroll, like the title.
             val edge = 10.dp
-            val button = 40.dp
+            val button = 44.dp
             androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "title") { s ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     // The title sweeps through the song's colors.
@@ -679,10 +678,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     )
                 }
             }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(button), contentAlignment = Alignment.Center) {
                 Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
                     val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
-                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, size = 24.dp, box = button) {
+                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
                         if (disliked) {
                             com.andy.jellywave.YourTaste.allow(t)
                             Library.toast("It can come up again")
@@ -692,26 +691,26 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             com.andy.jellywave.PlayerUi.next()
                         }
                     }
-                    SideButton(Icons.Rounded.Block, "Block this song", false, size = 24.dp, box = button) { UiState.blocking = t }
-                }
-                androidx.compose.animation.Crossfade(t, Modifier.padding(horizontal = button * 3 - edge), tween(SONG_FADE_MS), label = "album") { s ->
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text(
-                            s.album.ifBlank { " " },
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            color = JW.text.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
-                        )
-                    }
+                    SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
                 }
                 Row(Modifier.align(Alignment.CenterEnd).offset(x = edge)) {
-                    SideButton(Icons.Rounded.Share, "Share", false, size = 24.dp, box = button) { sharing = true }
-                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, size = 24.dp, box = button) { UiState.addToPlaylist = listOf(t) }
+                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { sharing = true }
+                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, box = button) { UiState.addToPlaylist = listOf(t) }
                     val fav = Library.isFavorite(t)
-                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 26.dp, box = button) { Library.toggleFavorite(t) }
+                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
+                }
+            }
+            androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "album") { s ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        s.album.ifBlank { " " },
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = JW.text.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.basicMarquee().clickable { onClose(); nav.push(Route.AlbumR(s.albumKey)) },
+                    )
                 }
             }
             androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "artist") { s ->
