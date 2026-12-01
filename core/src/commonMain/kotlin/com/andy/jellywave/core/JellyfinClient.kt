@@ -281,7 +281,9 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
          */
         suspend fun fromHostLogin(client: Client, server: String, token: String): ServerAccount {
             val (secret, code) = quickConnectStart(client, server)
-            val r = Http.call("POST", "${ServerAddress.normalize(server)}/QuickConnect/Authorize?code=${urlEnc(code)}", mapOf("X-Emby-Token" to token))
+            // The token alone, with no device of ours: the page's sign-in stays the page's. (Newer servers only take
+            // the Authorization header, not X-Emby-Token.)
+            val r = Http.call("POST", "${ServerAddress.normalize(server)}/QuickConnect/Authorize?code=${urlEnc(code)}", mapOf("Authorization" to "MediaBrowser Token=\"$token\""))
             if (!r.ok) throw ServerError("Server returned HTTP ${r.code}", r.code)
             return quickConnectFinish(client, server, secret)
         }

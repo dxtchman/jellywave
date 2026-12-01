@@ -26,15 +26,13 @@ class WebPlatform : Platform {
     override val settings: Settings = PrefixedSettings(StorageSettings(), "sonicwave.")
 
     /**
-     * Served from a Jellyfin server's web folder (…/web/sonicwave/), with Jellyfin's own web page signed in in this
-     * browser: that server, and the page's sign-in (to approve a sign-in of our own with, see App.kt).
+     * Served from a Jellyfin server's web folder (…/web/sonicwave/): that server, and the sign-in Jellyfin's own web
+     * page has in this browser if any (to approve a sign-in of our own with, see App.kt).
      */
-    override val hostLogin: HostLogin? = run {
+    override val hostServer: HostServer? = run {
         val path = jsPathName()
         val at = path.indexOf("/web/")
-        if (at < 0) return@run null
-        val token = jsJellyfinToken() ?: return@run null
-        HostLogin(jsOrigin() + path.substring(0, at), token)
+        if (at < 0) null else HostServer(jsOrigin() + path.substring(0, at), jsJellyfinToken())
     }
 
     /**

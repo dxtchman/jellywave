@@ -38,10 +38,12 @@ library then opens it, and movies, shows and everything else stay Jellyfin's:
 - `start.sh` runs at each container start, in place of Jellyfin's own start. It copies Jellyfin's web folder (the
   container's is read-only and made fresh from the image each time), adds one script tag (`hook.js`), links
   Sonicwave in at `sonicwave/`, and starts Jellyfin on that copy. If any of it fails, Jellyfin starts as it is.
-- `hook.js` sends Jellyfin's Music page (`#/music?topParentId=…`) to Sonicwave. It also does this in Jellyfin's
+- `hook.js` sends Jellyfin's Music page (`#/music?topParentId=…`) to Sonicwave: Music links and tiles, and the
+  page switches Jellyfin makes with `history.pushState` (which no browser event reports). It also does this in Jellyfin's
   phone apps, which show the server's own web page.
 - Opened there for the first time, Sonicwave signs in as whoever is signed in to Jellyfin's web page in that browser.
-  It asks for a Quick Connect code and approves it with that page's sign-in, so it gets its own sign-in instead of
+  It asks for a Quick Connect code and approves it with that page's sign-in (the `Authorization` header: newer servers
+  turn `X-Emby-Token` off), so it gets its own sign-in instead of
   sharing the page's. Its settings are kept under `sonicwave.` so they never meet Jellyfin's in the same storage.
 - `deploy.sh` copies the build and these files to `~/jellyfin/sonicwave`, which is mounted in the container. After a
   new build, run it again: browsers pick the new version up on the next load.

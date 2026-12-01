@@ -57,7 +57,8 @@ import kotlinx.coroutines.launch
 /** First run, and Settings › Add a server: pick Jellyfin, Emby or Plex, then sign in. */
 @Composable
 fun SetupScreen(app: AppState, nav: Nav, firstRun: Boolean) {
-    var kind by remember { mutableStateOf<ServerKind?>(null) }
+    // Served from inside Jellyfin: that's the server, so straight to signing in to it.
+    var kind by remember { mutableStateOf(if (firstRun && app.platform.hostServer != null) ServerKind.JELLYFIN else null) }
     fun done(a: ServerAccount) {
         app.addAccount(a)
         app.toast("Signed in to ${a.title}")
@@ -109,7 +110,7 @@ private fun KindCard(icon: ImageVector, title: String, subtitle: String, onClick
 @Composable
 private fun PasswordSignIn(app: AppState, kind: ServerKind, done: (ServerAccount) -> Unit) {
     val scope = rememberCoroutineScope()
-    var server by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf(if (kind == ServerKind.JELLYFIN) app.platform.hostServer?.url.orEmpty() else "") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

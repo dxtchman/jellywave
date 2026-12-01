@@ -138,11 +138,12 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
     LaunchedEffect(app.loaded) { if (app.loaded) app.player.restore() }
     // Opened from inside Jellyfin's own web page the first time: signed in as whoever is signed in there. If that
     // doesn't work, the usual sign-in screen shows.
-    var hostSignIn by remember { mutableStateOf(platform.hostLogin != null && app.accounts.isEmpty()) }
+    var hostSignIn by remember { mutableStateOf(platform.hostServer?.token != null && app.accounts.isEmpty()) }
     LaunchedEffect(Unit) {
-        val host = platform.hostLogin
-        if (hostSignIn && host != null) {
-            runCatching { JellyfinClient.fromHostLogin(app.client, host.url, host.token) }.getOrNull()?.let {
+        val host = platform.hostServer
+        val token = host?.token
+        if (hostSignIn && token != null) {
+            runCatching { JellyfinClient.fromHostLogin(app.client, host.url, token) }.getOrNull()?.let {
                 app.addAccount(it)
                 app.finishSetup()
             }
