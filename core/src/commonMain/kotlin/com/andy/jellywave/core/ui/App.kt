@@ -154,15 +154,18 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
     val keepOn = app.keepScreenOn && app.player.playing
     LaunchedEffect(keepOn) { app.platform.keepScreenOn(keepOn) }
 
-    JellywaveTheme {
-        Surface(Modifier.fillMaxSize(), color = JW.bg) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                if (hostSignIn) Text("Signing in…", Modifier.align(Alignment.Center), color = JW.dim)
-                else if (!app.setupDone) SetupScreen(app, nav, firstRun = true) else MainLayout(app, nav)
-                Message(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
-                AdventureDialog(app)
-                CreditsDialog(app)
-                AddToPlaylistDialog(app)
+    val toHost: (() -> Unit)? = if (platform.hostServer != null) ({ platform.backToHost() }) else null
+    androidx.compose.runtime.CompositionLocalProvider(LocalBackToHost provides toHost) {
+        JellywaveTheme {
+            Surface(Modifier.fillMaxSize(), color = JW.bg) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    if (hostSignIn) Text("Signing in…", Modifier.align(Alignment.Center), color = JW.dim)
+                    else if (!app.setupDone) SetupScreen(app, nav, firstRun = true) else MainLayout(app, nav)
+                    Message(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
+                    AdventureDialog(app)
+                    CreditsDialog(app)
+                    AddToPlaylistDialog(app)
+                }
             }
         }
     }
@@ -183,7 +186,8 @@ private fun MainLayout(app: AppState, nav: Nav) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f)) {
                 if (wide) {
-                    NavigationRail(containerColor = JW.surface, modifier = Modifier.fillMaxHeight()) {
+                    val toHost = LocalBackToHost.current
+                    NavigationRail(containerColor = JW.surface, modifier = Modifier.fillMaxHeight(), header = toHost?.let { { BackToJellyfin(it) } }) {
                         tabs.forEach { t ->
                             NavigationRailItem(
                                 selected = nav.stack.first() == t.screen,

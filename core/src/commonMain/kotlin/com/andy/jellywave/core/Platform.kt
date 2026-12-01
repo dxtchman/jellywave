@@ -45,6 +45,9 @@ interface Platform {
      * web page has in this browser if there is one, or null.
      */
     val hostServer: HostServer? get() = null
+
+    /** Back to the Jellyfin page this app was opened from (see [hostServer]). */
+    fun backToHost() {}
 }
 
 /** See [Platform.hostServer]: the server's address, and the token its web page signed in with (or null). */

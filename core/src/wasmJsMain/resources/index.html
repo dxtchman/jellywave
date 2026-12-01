@@ -16,6 +16,13 @@
   // The app's saved files (library cache, queue, history) live in this browser's IndexedDB. They're all read
   // before the app starts, so the app can read them right away the way it reads files on a phone or computer.
   (function () {
+    // Browsers too old for Sonicwave Web (it needs WebAssembly with garbage collection) get a message, not a blank page.
+    let gc = false;
+    try { gc = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0])); } catch (e) {}
+    if (!gc) {
+      document.getElementById('loading').textContent = 'Sonicwave needs a newer browser: Chrome or Edge 119+, Firefox 120+ or Safari 18.2+.';
+      return;
+    }
     const files = new Map();
     let db = null;
     globalThis.swFiles = files;

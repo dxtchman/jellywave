@@ -72,7 +72,9 @@ fun Cover(app: AppState, art: String?, size: Dp, modifier: Modifier = Modifier, 
 @Composable
 fun TopBar(title: String, nav: Nav, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val toHost = LocalBackToHost.current
         if (nav.canGoBack) IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        else if (toHost != null) BackToJellyfin(toHost)
         else Spacer(Modifier.width(12.dp))
         Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         actions()
@@ -173,5 +175,18 @@ fun instantMix(app: AppState, id: String) {
         runCatching { s.instantMix(id, app.tracks) }
             .onSuccess { if (it.isEmpty()) app.toast("No mix for this one") else app.player.play(it) }
             .onFailure { app.toast("Instant mix failed: ${it.message}") }
+    }
+}
+
+/** Opened from inside Jellyfin: going back there (see [Platform.backToHost]), or null. */
+val LocalBackToHost = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** "‹ Jellyfin", top left when opened from inside Jellyfin. */
+@Composable
+fun BackToJellyfin(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.TextButton(onClick = onClick, modifier = modifier, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = JW.dim, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Jellyfin", color = JW.dim, fontSize = 14.sp, maxLines = 1)
     }
 }

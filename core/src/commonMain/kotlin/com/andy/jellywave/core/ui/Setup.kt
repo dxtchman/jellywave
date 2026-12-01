@@ -68,6 +68,7 @@ fun SetupScreen(app: AppState, nav: Nav, firstRun: Boolean) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                LocalBackToHost.current?.let { if (firstRun) BackToJellyfin(it) }
                 if (kind != null || !firstRun) IconButton(onClick = { if (kind != null) kind = null else nav.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 Spacer(Modifier.weight(1f))
                 if (firstRun) TextButton(onClick = { app.finishSetup() }) { Text("Skip", color = JW.dim) }

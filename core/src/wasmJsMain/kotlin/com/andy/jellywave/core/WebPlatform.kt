@@ -70,11 +70,21 @@ class WebPlatform : Platform {
     }
 
     override val diskImageCache = false
+
+    /** The Jellyfin page we came from (Back keeps its place), or Jellyfin's home when opened some other way. */
+    override fun backToHost() {
+        val host = hostServer ?: return
+        jsBackTo(host.url + "/web/")
+    }
 }
 
 private fun jsUserAgent(): String = js("navigator.userAgent")
 
 private fun jsPathName(): String = js("location.pathname")
+
+private fun jsBackTo(home: String): Unit = js(
+    "{ if (document.referrer && document.referrer.indexOf(home) === 0 && history.length > 1) history.back(); else location.assign(home); }"
+)
 
 private fun jsOrigin(): String = js("location.origin")
 
