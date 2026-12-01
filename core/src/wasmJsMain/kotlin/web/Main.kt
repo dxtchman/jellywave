@@ -2,10 +2,18 @@ package com.andy.jellywave.core
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import com.andy.jellywave.JellyfinApi
+import com.andy.jellywave.Server
+import com.andy.jellywave.Servers
+import com.andy.jellywave.WebHost
 import com.andy.jellywave.ui.DesktopWindowContent
+import com.andy.jellywave.ui.Setup
+import com.andy.jellywave.ui.UiState
 import com.andy.jellywave.ui.startDesktop
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Where the app keeps its files in the browser (IndexedDB, through the java.io.File stand-in). */
 private const val DATA_DIR = "/sonicwave"
@@ -18,8 +26,58 @@ private const val DATA_DIR = "/sonicwave"
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     document.getElementById("loading")?.remove()
+    WebHost.isWeb = true
+    // Served from a Jellyfin server's web folder (…/web/sonicwave/): that's the server, the way back is there, and
+    // Jellyfin's page may have a sign-in to reuse.
+    val path = jsPath()
+    val at = path.indexOf("/web/")
+    val jellyfin = if (at >= 0) jsOrigin() + path.substring(0, at) else null
+    if (jellyfin != null) {
+        WebHost.jellyfinUrl = jellyfin
+        WebHost.backToJellyfin = { jsBackTo("$jellyfin/web/") }
+    }
     startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") }
+    val token = if (jellyfin != null) jsJellyfinToken() else null
+    if (jellyfin != null && token != null && !Server.signedIn) signInFromJellyfin(jellyfin, token)
     ComposeViewport(document.body!!) {
         DesktopWindowContent(DATA_DIR)
     }
 }
+
+/**
+ * First visit from inside Jellyfin: signed in as whoever is signed in to Jellyfin's page, by approving a Quick Connect
+ * code with that page's sign-in. If it doesn't work, the usual sign-in shows (Jellyfin, with the address filled in).
+ */
+private fun signInFromJellyfin(server: String, token: String) {
+    WebHost.signingIn = true
+    UiState.scope.launch {
+        delay(300) // let "Signing in…" show first
+        runCatching { JellyfinApi.fromHostLogin(server, token) }
+            .onSuccess { a ->
+                Servers.add(a)
+                Setup.close(true)
+            }
+        WebHost.signingIn = false
+    }
+}
+
+private fun jsPath(): String = js("location.pathname")
+
+private fun jsOrigin(): String = js("location.origin")
+
+/** The Jellyfin page we came from (Back keeps its place), or Jellyfin's home when opened some other way. */
+private fun jsBackTo(home: String): Unit = js(
+    "{ if (document.referrer && document.referrer.indexOf(home) === 0 && history.length > 1) history.back(); else location.assign(home); }"
+)
+
+/** The token Jellyfin's own web page signed in with in this browser (the server it used last), or null. */
+private fun jsJellyfinToken(): String? = js(
+    """(function () {
+    try {
+        const c = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+        const s = (c.Servers || []).filter(function (x) { return x.AccessToken; });
+        s.sort(function (a, b) { return (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0); });
+        return s.length ? s[0].AccessToken : null;
+    } catch (e) { return null; }
+})()"""
+)

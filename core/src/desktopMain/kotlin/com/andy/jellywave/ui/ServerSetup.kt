@@ -115,7 +115,8 @@ object Setup {
 @Composable
 fun ServerSetup() {
     if (!Setup.open) return
-    var kind by remember { mutableStateOf<ServerKind?>(null) }
+    // Sonicwave Web inside Jellyfin: that's the server, so straight to signing in to it.
+    var kind by remember { mutableStateOf(if (com.andy.jellywave.WebHost.jellyfinUrl != null && !com.andy.jellywave.Server.signedIn) ServerKind.JELLYFIN else null) }
     BackHandler { if (kind != null) kind = null else Setup.close(false) }
 
     Box(
@@ -126,14 +127,18 @@ fun ServerSetup() {
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (kind != null) IconButton(onClick = { kind = null }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                if (com.andy.jellywave.WebHost.backToJellyfin != null) BackToJellyfin()
+                else if (kind != null) IconButton(onClick = { kind = null }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 else Spacer(Modifier.size(48.dp))
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { Setup.close(false) }) { Text(if (Settings.setupDone) "Cancel" else "Skip", color = JW.dim) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
                 val k = kind
-                if (k == null) {
+                if (com.andy.jellywave.WebHost.signingIn) {
+                    Spacer(Modifier.height(80.dp))
+                    Text("Signing in…", color = JW.dim, fontSize = 18.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                } else if (k == null) {
                     Text("Where's your music?", fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -145,7 +150,8 @@ fun ServerSetup() {
                     KindCard({ ServerLogo(ServerKind.EMBY, it) }, "Emby", "Sign in with your Emby username and password.") { kind = ServerKind.EMBY }
                     KindCard({ ServerLogo(ServerKind.PLEX, it) }, "Plex", "Sign in with your Plex account at plex.tv/link.") { kind = ServerKind.PLEX }
                     KindCard({ ServerLogo(ServerKind.SUBSONIC, it) }, "Navidrome / Subsonic", "Navidrome, Gonic, Airsonic or any Subsonic server: user name and password.") { kind = ServerKind.SUBSONIC }
-                    KindCard({ Icon(Icons.Rounded.PhoneAndroid, null, tint = JW.accent, modifier = it) }, "Just this phone", "Play the music files on this phone. You can add a server later.") { Setup.close(false) }
+                    // A browser can't open music files by folder, so the web version has no "just this phone".
+                    if (!com.andy.jellywave.WebHost.isWeb) KindCard({ Icon(Icons.Rounded.PhoneAndroid, null, tint = JW.accent, modifier = it) }, "Just this phone", "Play the music files on this phone. You can add a server later.") { Setup.close(false) }
                 } else {
                     Text("Sign in to ${if (k == ServerKind.SUBSONIC) "Navidrome / Subsonic" else k.label}", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
@@ -191,7 +197,7 @@ fun ServerSignIn(kind: ServerKind, done: () -> Unit) {
 private fun PasswordSignIn(kind: ServerKind, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     val same = Settings.serverKind == kind.name
-    var server by remember { mutableStateOf(if (same) Settings.server else "") }
+    var server by remember { mutableStateOf(if (same) Settings.server else if (kind == ServerKind.JELLYFIN) com.andy.jellywave.WebHost.jellyfinUrl.orEmpty() else "") }
     var user by remember { mutableStateOf(if (same) Settings.userName else "") }
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

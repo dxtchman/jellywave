@@ -461,6 +461,8 @@ private fun Sidebar(root: Route, current: Route, go: (Route, Int?) -> Unit) {
     Column(
         Modifier.width(232.dp).fillMaxHeight().background(JW.surface).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 14.dp),
     ) {
+        // Sonicwave Web opened from Jellyfin: the way back, at the very top.
+        BackToJellyfin(Modifier.padding(bottom = 4.dp))
         Row(Modifier.padding(start = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Sonicwave", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = JW.text)
         }

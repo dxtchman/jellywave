@@ -46,7 +46,8 @@ object Updater {
     fun currentBuild(ctx: Context): Int = installer?.currentBuild ?: 0
 
     suspend fun check(ctx: Context, manual: Boolean) {
-        if (checking) return
+        // The web version is always the newest (the browser loads it from the server each time).
+        if (checking || WebHost.isWeb) return
         if (!manual && (!Settings.autoUpdate || System.currentTimeMillis() - Settings.lastUpdateCheck < EVERY_MS)) return
         val inst = installer
         val cur = inst?.currentBuild

@@ -171,6 +171,8 @@ fun HomeScreen() {
         val wide = LocalWide.current
         // Pages chosen in the desktop's sidebar show here.
         LaunchedEffect(Settings.homeTab) { if (pager.currentPage != Settings.homeTab) pager.scrollToPage(Settings.homeTab.coerceIn(0, tabs.size - 1)) }
+        // Sonicwave Web opened from Jellyfin, phone layout: the way back, top left.
+        if (!wide) BackToJellyfin(Modifier.padding(start = 8.dp, top = 4.dp))
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // A wide window has the name, Stats and Settings in its sidebar already.
             FitTitle(if (wide) tabs[tab] else "Sonicwave", 26.sp, Modifier.weight(1f))

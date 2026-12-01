@@ -450,6 +450,20 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
             }
         }
 
+        /**
+         * Web version inside Jellyfin: signs in as whoever is signed in to Jellyfin's own page in this browser, with
+         * [token] (that page's): a Quick Connect code approved with it, so this app gets a sign-in of its own.
+         */
+        suspend fun fromHostLogin(server: String, token: String): ServerAccount {
+            val (secret, code) = quickConnectStart(server)
+            withContext(Dispatchers.IO) {
+                val req = Request.Builder().url("${ServerAddress.normalize(server)}/QuickConnect/Authorize?code=${urlEnc(code)}")
+                    .header("Authorization", "MediaBrowser Token=\"$token\"").post("".toRequestBody(JSON)).build()
+                Server.http.newCall(req).execute().use { r -> if (!r.isSuccessful) throw IOException("Server returned HTTP ${r.code}") }
+            }
+            return quickConnectFinish(server, secret)
+        }
+
         suspend fun quickConnectFinish(server: String, secret: String): ServerAccount = withContext(Dispatchers.IO) {
             val url = ServerAddress.normalize(server)
             val json = post(ServerKind.JELLYFIN, "$url/Users/AuthenticateWithQuickConnect", JSONObject().put("Secret", secret))
