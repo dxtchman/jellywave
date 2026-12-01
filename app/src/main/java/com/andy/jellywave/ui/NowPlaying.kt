@@ -650,7 +650,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             // The title, album and artist centered across the whole width (scrolling only when they don't fit).
             androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth().padding(top = 2.dp), tween(SONG_FADE_MS), label = "title") { s ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.basicMarquee())
+                    // The title sweeps through the song's colors.
+                    Text(
+                        s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.basicMarquee(),
+                        style = if (songPalette.size >= 2) androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(songPalette)))
+                        else androidx.compose.material3.LocalTextStyle.current,
+                    )
                     Text(
                         s.album.ifBlank { " " },
                         fontSize = 15.sp,
@@ -1267,11 +1272,8 @@ private fun LyricPreview(lines: List<LyricLine>, scrubMs: Long?, highlight: Colo
     Column(Modifier.fillMaxSize().clickable(onClick = onOpen), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(
             lines.getOrNull(idx)?.text?.ifBlank { "♪" } ?: "♪",
-            // The line being sung sweeps through the song's colors; while seeking it's the one solid color.
-            style = androidx.compose.material3.LocalTextStyle.current.merge(
-                if (scrubMs != null || palette.size < 2) androidx.compose.ui.text.TextStyle(color = if (scrubMs != null) highlight else JW.text.copy(alpha = 0.92f))
-                else androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(palette)),
-            ),
+            // White, and the song's color while seeking.
+            color = if (scrubMs != null) highlight else JW.text.copy(alpha = 0.92f),
             fontSize = 22.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 28.sp,
@@ -1392,22 +1394,17 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
                     if (synced && active && !scrubbing && !picking && (sing || line.cues.isNotEmpty()) && line.text.isNotBlank()) {
                         KaraokeLine(line, l.getOrNull(i + 1)?.timeMs, now, size, rowMod)
                     } else {
-                        // The line being sung sweeps through the song's colors (one solid color while seeking).
-                        val sweep = synced && active && !scrubbing && !isPicked && palette.size >= 2
                         Text(
                             line.text.ifBlank { "♪" },
                             fontSize = size,
                             lineHeight = if (!synced) 26.sp else size * 1.3f,
                             fontWeight = if (synced) FontWeight.Bold else FontWeight.Medium,
                             color = when {
-                                sweep -> Color.Unspecified
                                 !synced || isPicked -> JW.text
                                 active -> if (scrubbing) highlight else JW.text
                                 i < current -> JW.text.copy(alpha = 0.35f)
                                 else -> JW.text.copy(alpha = if (sing) 0.42f else 0.5f)
                             },
-                            style = if (sweep) androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(palette)))
-                            else androidx.compose.material3.LocalTextStyle.current,
                             modifier = rowMod,
                         )
                     }
