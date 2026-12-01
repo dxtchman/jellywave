@@ -563,26 +563,25 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             // while the lyrics fade in and out.
                             val pulse = Settings.vizPulse
                             val ring = if (pulse) 28.dp else 0.dp
-                            // Sing and Start DJ sit beside the bottom of the record or picture, their bottoms level with
-                            // its bottom. Beside a round record there's always room; a square picture only moves up to
-                            // leave them a strip underneath when it's too wide to have them beside it.
+                            // Sing and Start DJ sit at the left and right of the record or picture, their bottoms level
+                            // with its bottom. Beside a round record there's room in the corners; a square picture stays
+                            // centered and is just narrow enough to leave them room at its sides.
                             val square = !Settings.discArt
                             val buttonW = 52.dp
                             val buttonH = 48.dp
                             val full = minOf(maxWidth * 0.94f, maxHeight) - ring
-                            val strip = square && (maxWidth - (full + ring)) / 2 < buttonW - 6.dp
-                            val side = if (strip) minOf(maxWidth * 0.94f, maxHeight - buttonH) - ring else full
-                            val place = if (strip) Alignment.TopCenter else Alignment.Center
+                            val side = if (square) minOf(full, maxWidth - (buttonW - 12.dp) * 2 - ring) else full
+                            val place = Alignment.Center
                             // Where the record or picture itself ends (inside its ring), from the top of this space.
-                            val artBottom = if (strip) side + ring / 2 + (if (pulse) ring / 2 else 0.dp) else (maxHeight + side) / 2
-                            val buttonsTop = (if (strip) maxHeight else artBottom) - buttonH
+                            val artBottom = (maxHeight + side) / 2
+                            val buttonsTop = artBottom - buttonH
                             // The song as a spinning disc (the cover printed on it) or its square cover: tap to switch.
                             // With the beat ring (or border) round it when the visualizer is on.
                             if (pulse) { if (Settings.discArt) DiscVizRing(side, songPalette, Modifier.size(side + 28.dp).align(place)) else ArtVizBorder(side, songPalette, Modifier.size(side + 28.dp).align(place)) }
                             CoverArt(
                                 t,
                                 PlayerUi.isPlaying,
-                                Modifier.align(place).padding(top = if (strip && pulse) 14.dp else 0.dp).size(side)
+                                Modifier.align(place).size(side)
                                     .pointerInput("viz") {
                                         detectTapGestures(onTap = { Settings.discArt = !Settings.discArt }, onLongPress = {
                                             Settings.vizPulse = !Settings.vizPulse
