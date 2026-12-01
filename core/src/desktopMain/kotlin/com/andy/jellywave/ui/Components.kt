@@ -140,6 +140,8 @@ val LocalNav = staticCompositionLocalOf<Nav> { error("Nav not provided") }
 object UiState {
     val scope = MainScope()
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
+    /** The song waiting for "Block this song?" to be answered (the box is open while it isn't null). */
+    var blocking by mutableStateOf<Track?>(null)
     var editTags by mutableStateOf<Track?>(null)
     var requestPermission: () -> Unit = {}
     /** Set when the notification or a widget opened the app: "player" or "menu" (the playing song's options). */
@@ -183,7 +185,7 @@ fun Art(art: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, size: In
         modifier.clip(RoundedCornerShape(corner)).background(JW.surface2),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.25f), modifier = Modifier.fillMaxSize(0.42f))
+        Icon(Icons.Rounded.MusicNote, null, tint = JW.text.copy(alpha = 0.25f), modifier = Modifier.fillMaxSize(0.42f))
         val model: Any? = if ((failed || art == null) && found != null) found else if (art != null && !failed) Library.artModel(art, size) else null
         if (model != null) {
             AsyncImage(
@@ -365,6 +367,7 @@ fun TrackMenu(tracks: List<Track>, expanded: Boolean, onDismiss: () -> Unit, pla
             if (com.andy.jellywave.YourTaste.isDisliked(t)) {
                 MenuItem("Play this again", Icons.Rounded.CheckCircle) { onDismiss(); com.andy.jellywave.YourTaste.allow(t); com.andy.jellywave.Library.toast("It can come up again") }
             }
+            MenuItem("Block…", Icons.Rounded.Block) { onDismiss(); UiState.blocking = t }
             if (t.source == Source.LOCAL) {
                 MenuItem("Edit tags", Icons.Rounded.Edit) { onDismiss(); UiState.editTags = t }
             }
@@ -552,6 +555,26 @@ fun ListRow(title: String, subtitle: String?, art: String? = null, icon: ImageVe
         }
         trailing()
     }
+}
+
+/** "Block this song?": says what blocking does and where to undo it, and blocks only when you say so. */
+@Composable
+fun BlockDialog() {
+    val t = UiState.blocking ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { UiState.blocking = null },
+        icon = { Icon(Icons.Rounded.Block, null) },
+        title = { Text("Block this song?") },
+        text = {
+            Text(
+                "\"${t.title}\" by ${t.artist} will be hidden everywhere in Sonicwave: albums, artists, search, playlists, mixes, " +
+                    "radio and the DJ. It stays on your server and in other apps.\n\n" +
+                    "You can unblock it any time in Settings → Library → Blocked songs.",
+            )
+        },
+        confirmButton = { TextButton(onClick = { UiState.blocking = null; com.andy.jellywave.Blocked.block(t) }) { Text("Block", color = Color(0xFFFF6B6B)) } },
+        dismissButton = { TextButton(onClick = { UiState.blocking = null }) { Text("Cancel") } },
+    )
 }
 
 @Composable

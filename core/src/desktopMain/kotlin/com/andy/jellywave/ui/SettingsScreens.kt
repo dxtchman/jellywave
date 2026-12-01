@@ -203,7 +203,7 @@ private fun settingsSummary(id: String): String = when (id) {
     "downloads" -> if (Downloads.done.isEmpty()) "Nothing downloaded yet"
         else "${"%,d".format(Downloads.done.size)} songs • %.1f GB".format(Locale.US, Downloads.totalBytes / 1_073_741_824.0)
     "library" -> "${"%,d".format(Library.local.size)} songs on this phone • ${"%,d".format(com.andy.jellywave.Analysis.count)} analyzed"
-    "look" -> JW.accents.getOrElse(Settings.accent) { JW.accents[0] }.first + " • " +
+    "look" -> (if (Settings.lightMode) "Light" else "Dark") + " • " + JW.accents.getOrElse(Settings.accent) { JW.accents[0] }.first + " • " +
         (NpThemes.all.firstOrNull { it.id == Settings.npTheme }?.name ?: "Sonicwave") + " player"
     "gestures" -> "Swipe right: ${swipeName(Settings.swipeRight)} • left: ${swipeName(Settings.swipeLeft)}"
     "sharing" -> listOfNotNull(
@@ -273,6 +273,9 @@ private fun UpdatesCard() {
                 if (com.andy.jellywave.Updater.checking) "Checking for updates…" else "Check for updates",
                 status.ifBlank { "You have build ${com.andy.jellywave.Updater.currentBuild(ctx)}" },
             ) { scope.launch { com.andy.jellywave.Updater.check(ctx, manual = true) } }
+        }
+        ClickRow("Share the error log", "What went wrong the last times a song couldn't play, to send to the developer") {
+            com.andy.jellywave.ShareCard.shareText(ctx, "Sonicwave build ${com.andy.jellywave.Updater.currentBuild(ctx)} playback errors\n\n" + com.andy.jellywave.PlayErrors.text())
         }
         com.andy.jellywave.Updater.progress?.let { p ->
             androidx.compose.material3.LinearProgressIndicator(
@@ -706,6 +709,24 @@ private fun LibrarySettings() {
     ) { Settings.minDurationSec = it; Library.scanLocal() }
     SwitchRow("Find missing cover art", "Looks up covers online for albums without one", Settings.artLookup) { Settings.artLookup = it }
 
+    // Songs blocked from the player or a song's menu: hidden everywhere here, still on the server.
+    Section("Blocked songs")
+    val blocked = com.andy.jellywave.Blocked.keys.toList()
+    if (blocked.isEmpty()) {
+        Note("None. Block a song with the ⊘ button in the player (or a song's menu) to hide it everywhere in Sonicwave without touching your server.")
+    } else {
+        blocked.forEach { key ->
+            val t = Library.get(key)
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t?.title ?: "A song that's no longer in your library", fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (t != null) Text("${t.artist} • ${t.album}", color = JW.dim, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = { com.andy.jellywave.Blocked.unblock(key) }) { Text("Unblock") }
+            }
+        }
+    }
+
     Section("Song analysis")
     SwitchRow(
         "Analyze songs on this phone",
@@ -727,6 +748,10 @@ private fun LibrarySettings() {
 
 @Composable
 private fun LookSettings() {
+    Section("Dark or light")
+    ThemeToggle(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    Note("Dark is the default. The full-screen player stays dark in both.")
+
     Section("Color")
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(JW.accents.size) { i ->
@@ -734,13 +759,17 @@ private fun LookSettings() {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { Settings.accent = i }.padding(4.dp)) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).background(c)
-                        .border(3.dp, if (Settings.accent == i) Color.White else Color.Transparent, CircleShape),
+                        .border(3.dp, if (Settings.accent == i) JW.text else Color.Transparent, CircleShape),
                 )
                 Text(name, fontSize = 11.sp, color = if (Settings.accent == i) JW.text else JW.dim, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
     SwitchRow("Colors from cover art", "Tints the player to match the album", Settings.dynamicColors) { Settings.dynamicColors = it }
+
+    Section("Screen")
+    // Only the web version can keep a screen awake (a computer's own settings decide there).
+    if (com.andy.jellywave.WebHost.isWeb) SwitchRow("Keep the screen on", "While music plays and Sonicwave is open, the screen doesn't go dark by itself", Settings.keepScreenOn) { Settings.keepScreenOn = it }
 
     Section("Player style")
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1146,16 +1175,17 @@ internal fun EqGraph(curve: FloatArray, correction: FloatArray?, bandFreqs: List
     val accent = JW.accent
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val label = androidx.compose.ui.text.TextStyle(color = JW.faint, fontSize = 10.sp)
+    val ink = JW.text
     androidx.compose.foundation.Canvas(modifier.clip(RoundedCornerShape(14.dp)).background(JW.surface)) {
         val w = size.width
         val h = size.height
         val range = 15f
         fun y(db: Float) = h / 2 - db.coerceIn(-range, range) / range * (h / 2 - 8f)
-        for (db in listOf(-12f, -6f, 6f, 12f)) drawLine(Color.White.copy(alpha = 0.05f), androidx.compose.ui.geometry.Offset(0f, y(db)), androidx.compose.ui.geometry.Offset(w, y(db)))
-        drawLine(Color.White.copy(alpha = 0.14f), androidx.compose.ui.geometry.Offset(0f, y(0f)), androidx.compose.ui.geometry.Offset(w, y(0f)))
+        for (db in listOf(-12f, -6f, 6f, 12f)) drawLine(ink.copy(alpha = 0.05f), androidx.compose.ui.geometry.Offset(0f, y(db)), androidx.compose.ui.geometry.Offset(w, y(db)))
+        drawLine(ink.copy(alpha = 0.14f), androidx.compose.ui.geometry.Offset(0f, y(0f)), androidx.compose.ui.geometry.Offset(w, y(0f)))
         for ((f, t) in listOf(100f to "100", 1000f to "1k", 10_000f to "10k")) {
             val xx = EqGraph.x(f, w)
-            drawLine(Color.White.copy(alpha = 0.05f), androidx.compose.ui.geometry.Offset(xx, 0f), androidx.compose.ui.geometry.Offset(xx, h))
+            drawLine(ink.copy(alpha = 0.05f), androidx.compose.ui.geometry.Offset(xx, 0f), androidx.compose.ui.geometry.Offset(xx, h))
             drawText(measurer, t, androidx.compose.ui.geometry.Offset(xx + 4f, h - 30f), label)
         }
         drawText(measurer, "+12", androidx.compose.ui.geometry.Offset(6f, y(12f) - 14f), label)
@@ -1163,7 +1193,7 @@ internal fun EqGraph(curve: FloatArray, correction: FloatArray?, bandFreqs: List
         if (correction != null) {
             val c = androidx.compose.ui.graphics.Path()
             correction.forEachIndexed { i, db -> val xx = i / (correction.size - 1f) * w; if (i == 0) c.moveTo(xx, y(db)) else c.lineTo(xx, y(db)) }
-            drawPath(c, Color.White.copy(alpha = 0.4f), style = androidx.compose.ui.graphics.drawscope.Stroke(
+            drawPath(c, ink.copy(alpha = 0.4f), style = androidx.compose.ui.graphics.drawscope.Stroke(
                 width = 1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
             ))
         }

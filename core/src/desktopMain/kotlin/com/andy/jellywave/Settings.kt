@@ -154,6 +154,10 @@ object Settings {
     var vizPulse by Pref("viz_pulse_v2", false)
     /** The song shown as a spinning record (true) or its square cover: tap the big one in the player to switch. */
     var discArt by Pref("np_disc", true)
+    /** Light mode (dark is the default). The full-screen player stays dark either way. */
+    var lightMode by Pref("light_mode", false)
+    /** Keeps the screen from going dark while music plays and Sonicwave is open in front. */
+    var keepScreenOn by Pref("keep_screen_on", true)
     var waveform by Pref("waveform", true)
     var analyze by Pref("analyze", true)
 

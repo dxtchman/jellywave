@@ -36,6 +36,8 @@ fun main() {
         WebHost.jellyfinUrl = jellyfin
         WebHost.backToJellyfin = { jsBackTo("$jellyfin/web/") }
     }
+    WebHost.sharePicture = { png, name, text -> jsSharePng(latin1(png), name, text) }
+    WebHost.keepScreenOn = { on -> jsWakeLock(on) }
     startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") }
     val token = if (jellyfin != null) jsJellyfinToken() else null
     if (jellyfin != null && token != null && !Server.signedIn) signInFromJellyfin(jellyfin, token)
@@ -80,4 +82,50 @@ private fun jsJellyfinToken(): String? = js(
         return s.length ? s[0].AccessToken : null;
     } catch (e) { return null; }
 })()"""
+)
+
+private fun latin1(b: ByteArray): String { val sb = StringBuilder(b.size); for (x in b) sb.append((x.toInt() and 0xFF).toChar()); return sb.toString() }
+
+/** The phone's share menu with the picture where the browser has one; otherwise it's downloaded. */
+private fun jsSharePng(latin1: String, name: String, text: String): Unit = js(
+    """{
+    var b = new Uint8Array(latin1.length);
+    for (var i = 0; i < latin1.length; i++) b[i] = latin1.charCodeAt(i) & 255;
+    var blob = new Blob([b], { type: 'image/png' });
+    var download = function () {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+    };
+    try {
+        var file = new File([blob], name, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], text: text }).catch(function () {});
+        else download();
+    } catch (e) { download(); }
+}"""
+)
+
+/** The Screen Wake Lock: held while wanted, taken again when the tab comes back (browsers drop it when hidden). */
+private fun jsWakeLock(on: Boolean): Unit = js(
+    """{
+    globalThis.swWakeWanted = on;
+    globalThis.swWakeApply = globalThis.swWakeApply || function () {
+        if (globalThis.swWakeWanted && document.visibilityState === 'visible' && navigator.wakeLock && !globalThis.swWake) {
+            navigator.wakeLock.request('screen').then(function (s) {
+                globalThis.swWake = s;
+                s.addEventListener('release', function () { globalThis.swWake = null; });
+            }).catch(function () {});
+        } else if (!globalThis.swWakeWanted && globalThis.swWake) {
+            globalThis.swWake.release();
+            globalThis.swWake = null;
+        }
+    };
+    if (!globalThis.swWakeHooked) {
+        globalThis.swWakeHooked = true;
+        document.addEventListener('visibilitychange', function () { globalThis.swWakeApply(); });
+    }
+    globalThis.swWakeApply();
+}"""
 )

@@ -145,8 +145,11 @@ object PlayerUi {
 
     // ---------- Actions ----------
 
-    fun play(tracks: List<Track>, start: Int = 0, shuffled: Boolean = false, dj: Boolean = false) {
+    fun play(tracks0: List<Track>, start0: Int = 0, shuffled: Boolean = false, dj: Boolean = false) {
         val c = controller ?: return Library.toast("Player is still starting, try again")
+        // Blocked songs never play (the start moves to the same song in the list without them).
+        val tracks = Blocked.filter(tracks0)
+        val start = tracks0.getOrNull(start0)?.let { s -> tracks.indexOfFirst { it.key == s.key } }?.takeIf { it >= 0 } ?: 0
         if (tracks.isEmpty()) return
         if (!dj) Dj.stop()
         c.shuffleModeEnabled = false
@@ -164,15 +167,17 @@ object PlayerUi {
         c.play()
     }
 
-    fun playNext(tracks: List<Track>) {
+    fun playNext(tracks0: List<Track>) {
         val c = controller ?: return
+        val tracks = Blocked.filter(tracks0).ifEmpty { return }
         if (c.mediaItemCount == 0) return play(tracks)
         c.addMediaItems((c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount), tracks.map { item(it) })
         Library.toast(if (tracks.size == 1) "Playing next: ${tracks[0].title}" else "Playing ${tracks.size} songs next")
     }
 
-    fun addToQueue(tracks: List<Track>) {
+    fun addToQueue(tracks0: List<Track>) {
         val c = controller ?: return
+        val tracks = Blocked.filter(tracks0).ifEmpty { return }
         if (c.mediaItemCount == 0) return play(tracks)
         c.addMediaItems(tracks.map { item(it) })
         Library.toast(if (tracks.size == 1) "Added ${tracks[0].title} to queue" else "Added ${tracks.size} songs to queue")
@@ -357,6 +362,12 @@ object PlayerUi {
     }
 
     fun removeAt(windowIndex: Int) { controller?.removeMediaItem(windowIndex) }
+
+    /** Takes every copy of a song out of the queue except the one playing (a blocked song). */
+    fun removeAll(key: String) {
+        val c = controller ?: return
+        for (i in c.mediaItemCount - 1 downTo 0) if (i != c.currentMediaItemIndex && c.getMediaItemAt(i).mediaId == key) c.removeMediaItem(i)
+    }
 
     fun move(from: Int, to: Int) {
         val c = controller ?: return

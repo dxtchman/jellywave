@@ -15,6 +15,10 @@ object WebHost {
     var jellyfinUrl: String? = null
     /** Back to the Jellyfin page Sonicwave was opened from, or null when it wasn't opened from Jellyfin. */
     var backToJellyfin: (() -> Unit)? = null
+    /** Shares a picture (the phone's share menu where the browser has one, or a download), or null on the PC. */
+    var sharePicture: ((png: ByteArray, name: String, text: String) -> Unit)? = null
+    /** Keeps the screen awake (Settings → Look → Keep the screen on), or null on the PC. */
+    var keepScreenOn: ((Boolean) -> Unit)? = null
     /** Signing in with the Jellyfin page's sign-in (setup shows "Signing in…" meanwhile). */
     var signingIn by mutableStateOf(false)
 }

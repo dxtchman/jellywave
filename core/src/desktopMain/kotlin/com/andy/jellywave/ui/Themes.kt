@@ -1043,7 +1043,7 @@ fun ThemePreview(id: String, modifier: Modifier) {
                 for (i in 0 until 5) drawLine(Color(0xFFFF2BD6), Offset(0f, h * (0.6f + i * 0.09f)), Offset(w, h * (0.6f + i * 0.09f)), 2f)
             }
             else -> {
-                drawRect(Brush.verticalGradient(listOf(lerp(JW.bg, JW.accent, 0.45f), JW.bg)))
+                drawRect(Brush.verticalGradient(listOf(lerp(DarkColors.bg, JW.accent, 0.45f), DarkColors.bg)))
                 drawRoundRect(JW.accent.copy(alpha = 0.8f), Offset(w * 0.15f, h * 0.12f), Size(w * 0.7f, w * 0.7f), CornerRadius(12f))
                 for (i in 0 until 14) {
                     val bh = h * (0.03f + 0.06f * abs(sin(i * 1.3f)))

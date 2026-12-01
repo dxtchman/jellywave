@@ -73,3 +73,6 @@ fun <K, V> Map<K, V>.toSortedMap(comparator: Comparator<in K>): MutableMap<K, V>
 fun <T> MutableCollection<T>.removeIf(f: (T) -> Boolean): Boolean = removeAll(f)
 fun <T> MutableList<T>.replaceAll(f: (T) -> T) { for (i in indices) this[i] = f(this[i]) }
 fun <T> Iterable<T>.forEachJ(f: (T) -> Unit) = forEach(f)
+
+/** The lines of a throwable's stack trace (the JVM gives StackTraceElements; their text is the same). */
+val Throwable.stackTrace: Array<String> get() = stackTraceToString().lines().drop(1).map { it.trim().removePrefix("at ") }.filter { it.isNotEmpty() }.toTypedArray()

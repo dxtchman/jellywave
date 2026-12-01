@@ -271,7 +271,8 @@ fun DesktopWindowContent(dataDir: String) {
             .diskCache { coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { "$dataDir/images".toPath() }).maxSizeBytes(400L * 1024 * 1024).build() }
             .build()
     }
-    JellywaveTheme {
+    // Dark unless Settings → Look picks light (the full-screen player stays dark either way), like the phone.
+    JellywaveTheme(dark = !Settings.lightMode) {
         androidx.compose.material3.Surface(color = JW.bg) { DesktopApp() }
     }
 }
@@ -296,6 +297,9 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
         else Library.whenLoaded { TasteProfile.check() }
     }
     LaunchedEffect(UiState.pendingOpen) { if (UiState.pendingOpen != null) playerOpen = true }
+    // The web version: the screen stays on while music plays (Settings → Look → Keep the screen on), like the phone.
+    val keepOn = Settings.keepScreenOn && PlayerUi.isPlaying
+    LaunchedEffect(keepOn) { com.andy.jellywave.WebHost.keepScreenOn?.invoke(keepOn) }
 
     val nav = remember {
         Nav(
@@ -350,7 +354,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
                 }
             }
             AnimatedVisibility(visible = playerOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                NowPlayingScreen(onClose = { playerOpen = false })
+                JellywaveTheme(dark = true) { NowPlayingScreen(onClose = { playerOpen = false }) }
             }
             DesktopNp.barSheet?.let { which ->
                 DesktopPopup({ DesktopNp.barSheet = null }) {
@@ -360,6 +364,7 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
                 }
             }
             AddToPlaylistDialog()
+            BlockDialog()
             AdventureDialog()
             CreditsDialog()
             TagEditorDialog()
@@ -699,6 +704,9 @@ private fun VolumeSlider(value: Float, modifier: Modifier = Modifier, onChange: 
     val lit = hovered || dragging
     val change by androidx.compose.runtime.rememberUpdatedState(onChange)
     val current by androidx.compose.runtime.rememberUpdatedState(value)
+    // The theme's colors, read here (drawing can't read the light or dark theme itself).
+    val textColor = JW.text
+    val accentColor = JW.accent
     androidx.compose.foundation.Canvas(
         modifier.height(28.dp)
             .hoverable(hover)
@@ -721,9 +729,9 @@ private fun VolumeSlider(value: Float, modifier: Modifier = Modifier, onChange: 
         val y = size.height / 2
         val r = androidx.compose.ui.geometry.CornerRadius(h / 2)
         val x = size.width * value.coerceIn(0f, 1f)
-        drawRoundRect(JW.text.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(size.width, h), r)
-        drawRoundRect(if (lit) JW.accent else JW.text.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(x, h), r)
-        drawCircle(JW.text, radius = (if (lit) 6.5f else 5f).dp.toPx(), center = androidx.compose.ui.geometry.Offset(x.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx()), y))
+        drawRoundRect(textColor.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(size.width, h), r)
+        drawRoundRect(if (lit) accentColor else textColor.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(x, h), r)
+        drawCircle(textColor, radius = (if (lit) 6.5f else 5f).dp.toPx(), center = androidx.compose.ui.geometry.Offset(x.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx()), y))
     }
 }
 
