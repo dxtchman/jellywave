@@ -704,16 +704,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     )
                 }
             }
-            // The buttons sit right on top of the waveform: their boxes' empty bottom edge overlaps its empty top edge
-            // (the icons themselves stay clear, so both still work).
-            Box(
-                Modifier.fillMaxWidth().height(button).layout { m, c ->
-                    val p = m.measure(c)
-                    val down = 8.dp.roundToPx()
-                    layout(p.width, p.height - down) { p.place(0, down) }
-                },
-                contentAlignment = Alignment.Center,
-            ) {
+            // The buttons just over the waveform, with a little room between them.
+            Box(Modifier.fillMaxWidth().height(button), contentAlignment = Alignment.Center) {
                 Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
                     val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
                     SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
@@ -735,6 +727,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
                 }
             }
+            Spacer(Modifier.height(6.dp))
             Box {
                 SeekBar(pos, dur, wave, fromWave.takeIf { blend != null }, morph, null, songPalette) { scrubMs = it }
                 // During a blend, its name ("Automix • Filter sweep") over the top of the waveform, fading as it ends.
