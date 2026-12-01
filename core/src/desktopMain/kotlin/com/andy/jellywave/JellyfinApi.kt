@@ -3,6 +3,7 @@ package com.andy.jellywave
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -378,16 +379,23 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
 
     private fun reporting() = Server.signedIn && !Settings.offline && !privateSession()
 
+    /** Sends a playback report. The web version doesn't wait for the answer (it froze the page for each round trip). */
+    private fun report(path: String, body: JSONObject) {
+        if (WebHost.isWeb) reports.launch { runCatching { send("POST", path, body) } }
+        else runCatching { sendNow("POST", path, body) }
+    }
+    private val reports by lazy { kotlinx.coroutines.MainScope() }
+
     override fun reportStart(itemId: String) {
-        if (reporting()) runCatching { sendNow("POST", "/Sessions/Playing", playBody(itemId, 0, false)) }
+        if (reporting()) report("/Sessions/Playing", playBody(itemId, 0, false))
     }
 
     override fun reportProgress(itemId: String, posMs: Long, paused: Boolean) {
-        if (reporting()) runCatching { sendNow("POST", "/Sessions/Playing/Progress", playBody(itemId, posMs, paused).put("EventName", "timeupdate")) }
+        if (reporting()) report("/Sessions/Playing/Progress", playBody(itemId, posMs, paused).put("EventName", "timeupdate"))
     }
 
     override fun reportStop(itemId: String, posMs: Long) {
-        if (reporting()) runCatching { sendNow("POST", "/Sessions/Playing/Stopped", JSONObject().put("ItemId", raw(itemId)).put("PositionTicks", posMs * 10_000).apply { if (emby) put("PlaySessionId", session(itemId)) }) }
+        if (reporting()) report("/Sessions/Playing/Stopped", JSONObject().put("ItemId", raw(itemId)).put("PositionTicks", posMs * 10_000).apply { if (emby) put("PlaySessionId", session(itemId)) })
     }
 
     companion object {

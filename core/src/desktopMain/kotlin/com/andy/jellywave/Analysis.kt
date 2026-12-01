@@ -70,10 +70,50 @@ object Analysis {
         } catch (e: Exception) {
         }
         try {
-            useServer(parseServer(serverFile().readText()))
+            useServer(parseServerFile(serverFile()))
         } catch (e: Exception) {
         }
         updateCount()
+    }
+
+    /** The server's measurements in [f]: the web version's fast reader when it has one, else [parseServer]. */
+    private fun parseServerFile(f: File): ServerData =
+        WebHost.compactAnalysis?.invoke(f.path)?.let { parseServerCompact(it) } ?: parseServer(f.readText())
+
+    /**
+     * The same as [parseServer], from the compact lines the web version's reader makes of the file: the version, bars
+     * and waveform file, then "S id bpm energy x y [wave]" per song, "A name fans" per artist and "M old new" per
+     * moved song, tab-separated.
+     */
+    private fun parseServerCompact(text: String): ServerData {
+        val lines = text.split('\n')
+        val head = lines[0].split('\t')
+        if (head[0].toDouble().toInt() != 1) throw IllegalArgumentException("unknown analysis version")
+        val bars = head[1].toDouble().toInt()
+        val wavesName = head.getOrElse(2) { "" }
+        val file = wavesName.takeIf { bars == Waveform.BARS && Regex("waves-[0-9a-f]{16}\\.bin").matches(it) }.orEmpty()
+        val out = HashMap<String, Feat>(lines.size * 2)
+        val waves = HashMap<String, Int>(lines.size * 2)
+        val fans = HashMap<String, Int>()
+        val moved = HashMap<String, String>()
+        for (i in 1 until lines.size) {
+            val l = lines[i]
+            if (l.isEmpty()) continue
+            val f = l.split('\t')
+            when (f[0]) {
+                "S" -> {
+                    val key = "jf:${f[1]}"
+                    out[key] = Feat(f[2].toDouble().toInt(), f[3].toDouble().toFloat(), f[4].toDouble().toFloat(), f[5].toDouble().toFloat())
+                    if (file.isNotEmpty() && f.size > 6) waves[key] = f[6].toDouble().toInt()
+                }
+                "A" -> {
+                    val k = Taste.normName(f[1])
+                    if (k.isNotEmpty()) fans[k] = maxOf(fans[k] ?: 0, f[2].toDouble().toInt())
+                }
+                "M" -> if (f[2].isNotEmpty()) moved[f[1]] = f[2]
+            }
+        }
+        return ServerData(out, waves, file, fans, moved)
     }
 
     private class ServerData(val feats: Map<String, Feat>, val waveIndex: Map<String, Int>, val wavesFile: String, val fans: Map<String, Int>, val moved: Map<String, String> = emptyMap())
@@ -159,7 +199,8 @@ object Analysis {
         }
     }
 
-    private fun downloadServer() {
+    // await(): the web version doesn't make the page wait for the download (several MB).
+    private suspend fun downloadServer() {
         if (!Server.online() || !Server.hasCompanion) return
         val prefs = Settings.prefs
         val etag = if (serverFile().exists()) prefs.getString("analysis_server_etag", "").orEmpty() else ""
@@ -168,12 +209,13 @@ object Analysis {
             .header("Authorization", Server.authHeader())
             .apply { if (etag.isNotEmpty()) header("If-None-Match", etag) }
             .build()
-        Server.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).await().use { r ->
             if (r.code == 304 || !r.isSuccessful) return
             val text = r.body?.string() ?: return
-            val parsed = parseServer(text)
+            // Read from the saved copy (so the web version's fast reader can), and only kept if it reads.
             val tmp = File(Library.app.filesDir, "analysis_server.json.tmp")
             tmp.writeText(text)
+            val parsed = parseServerFile(tmp)
             tmp.renameTo(serverFile())
             prefs.edit().putString("analysis_server_etag", r.header("ETag").orEmpty()).apply()
             useServer(parsed)

@@ -106,7 +106,9 @@ object PcVoice {
     }
 
     /** On, signed in, online, and the PC answered recently. */
-    fun usable() = Server.signedIn && Server.hasCompanion && !Settings.offline && System.currentTimeMillis() > downUntil
+    // Not in the web version: a browser waits for each of its answers on the page's only thread, so waking the voice
+    // (about 9 s after the PC has been quiet) froze the whole page, at every start and before every line.
+    fun usable() = !WebHost.isWeb && Server.signedIn && Server.hasCompanion && !Settings.offline && System.currentTimeMillis() > downUntil
 
     /** A short note that the DJ is quiet and why, at most every 10 minutes. */
     fun tellUnavailable() {
@@ -114,6 +116,7 @@ object PcVoice {
         if (now - toldAt < 10 * 60_000) return
         toldAt = now
         val why = when {
+            WebHost.isWeb -> "it isn't in the web version yet"
             !Server.signedIn -> "sign in to Jellyfin"
             Settings.offline -> "you're in offline mode"
             lastError.isNotEmpty() -> lastError

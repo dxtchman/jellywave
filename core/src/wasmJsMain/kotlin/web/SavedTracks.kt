@@ -147,3 +147,58 @@ private fun jsPrepareTracks(key: String): Int = js(
 private fun jsTrackValues(): String = js("globalThis.swTracks.d")
 private fun jsTrackEnds(): String = js("globalThis.swTracks.e")
 private fun jsDropTracks(): Unit = js("{ globalThis.swTracks = null; }")
+
+/**
+ * The server's sound measurements (analysis_server.json, see Analysis) read by the browser in one go and handed over as
+ * compact lines (Analysis.parseServerCompact): through the browser's JSON a value at a time it took ~4 s on a phone at
+ * every start. Null, to leave it to the usual reader, for anything it might read differently.
+ */
+internal fun compactAnalysis(path: String): String? = jsCompactAnalysis(java.io.Fs.textKey(java.io.File(path).absolutePath))
+
+private fun jsCompactAnalysis(key: String): String? = js(
+    """(function (key) {
+    var text = globalThis.swFiles ? globalThis.swFiles.get(key) : null;
+    if (typeof text !== 'string') return null;
+    var o;
+    try { o = JSON.parse(text); } catch (e) { return null; }
+    if (o === null || typeof o !== 'object' || Array.isArray(o)) return null;
+    var has = Object.prototype.hasOwnProperty;
+    var isObj = function (v) { return v !== null && typeof v === 'object' && !Array.isArray(v); };
+    var num = function (v) { return typeof v === 'number' && isFinite(v); };
+    var plain = function (s) { return typeof s === 'string' && s.indexOf('\t') < 0 && s.indexOf('\n') < 0; };
+    var opt = function (v) { return v === undefined || v === null ? '0' : (num(v) ? String(v) : null); };
+    var ver = opt(o.version), bars = opt(o.bars);
+    if (ver === null || bars === null) return null;
+    var waves = (o.waves === undefined || o.waves === null) ? '' : o.waves;
+    if (!plain(waves)) return null;
+    if (!isObj(o.songs)) return null;
+    var out = [ver + '\t' + bars + '\t' + waves];
+    for (var id in o.songs) {
+        if (!has.call(o.songs, id)) continue;
+        var a = o.songs[id];
+        if (!Array.isArray(a) || a.length < 4 || !plain(id)) return null;
+        var row = 'S\t' + id;
+        for (var i = 0; i < 4; i++) { if (!num(a[i])) return null; row += '\t' + a[i]; }
+        if (a.length > 4) { if (!num(a[4])) return null; row += '\t' + a[4]; }
+        out.push(row);
+    }
+    if (isObj(o.artists)) {
+        for (var name in o.artists) {
+            if (!has.call(o.artists, name)) continue;
+            var n = opt(o.artists[name]);
+            if (n === null || !plain(name)) return null;
+            out.push('A\t' + name + '\t' + n);
+        }
+    }
+    if (isObj(o.moved)) {
+        for (var k in o.moved) {
+            if (!has.call(o.moved, k)) continue;
+            var to = o.moved[k];
+            if (to === undefined || to === null) to = '';
+            if (!plain(to) || !plain(k)) return null;
+            out.push('M\t' + k + '\t' + to);
+        }
+    }
+    return out.join('\n');
+})(key)"""
+)

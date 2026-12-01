@@ -9,6 +9,7 @@ import com.andy.jellywave.mix.MixPlay
 import com.andy.jellywave.mix.TasteModel
 import com.andy.jellywave.mix.TasteModel.Event
 import com.andy.jellywave.mix.TasteModel.Kind
+import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -92,8 +93,14 @@ object YourTaste {
      * Sends this phone's new lines to the PC and takes back everything the user's other phones sent. Safe to
      * call often (after each library sync).
      */
-    fun sync() = exec.execute {
-        if (!Server.signedIn || !Server.hasCompanion || Settings.offline || !Server.online()) return@execute
+    fun sync() {
+        // The web version doesn't make the page wait for the PC (asleep, it can take a while to answer).
+        if (WebHost.isWeb) webScope.launch { syncNow() } else exec.execute { kotlinx.coroutines.runBlocking { syncNow() } }
+    }
+    private val webScope by lazy { kotlinx.coroutines.MainScope() }
+
+    private suspend fun syncNow() {
+        if (!Server.signedIn || !Server.hasCompanion || Settings.offline || !Server.online()) return
         val uid = user()
         val f = file(uid)
         val p = Settings.prefs
@@ -106,11 +113,11 @@ object YourTaste {
             if (fresh.isNotEmpty()) {
                 val req = Request.Builder().url(url()).header("X-Jellywave-Auth", Server.authHeader())
                     .post(fresh.joinToString("\n").toRequestBody("text/plain".toMediaType())).build()
-                http.newCall(req).execute().use { r -> if (r.isSuccessful) p.edit().putInt(sentKey, lines.size).apply() }
+                http.newCall(req).await().use { r -> if (r.isSuccessful) p.edit().putInt(sentKey, lines.size).apply() }
             }
             val since = p.getLong(gotKey, 0L)
             val req = Request.Builder().url(url() + "?since=" + (since - 1).coerceAtLeast(0)).header("X-Jellywave-Auth", Server.authHeader()).build()
-            val theirs = http.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else return@runCatching }
+            val theirs = http.newCall(req).await().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else return@runCatching }
             val mine = (if (f.exists()) f.readLines() else emptyList()).toHashSet()
             val news = theirs.lines().filter { it.isNotBlank() && it !in mine && Event.parse(it) != null }
             if (news.isNotEmpty()) {

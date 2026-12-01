@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.andy.jellywave.mix.SoundMap
+import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -42,15 +43,21 @@ object Sound {
     }
 
     /** Downloads a newer map if the PC made one. Safe to call often (asks at most every few hours). */
-    fun refresh(force: Boolean = false) = io.execute {
-        if (!Server.hasCompanion || !Server.online()) return@execute
+    fun refresh(force: Boolean = false) {
+        // The web version doesn't make the page wait for the download.
+        if (WebHost.isWeb) webScope.launch { refreshNow(force) } else io.execute { kotlinx.coroutines.runBlocking { refreshNow(force) } }
+    }
+    private val webScope by lazy { kotlinx.coroutines.MainScope() }
+
+    private suspend fun refreshNow(force: Boolean) {
+        if (!Server.hasCompanion || !Server.online()) return
         val p = Settings.prefs
-        if (!force && System.currentTimeMillis() - p.getLong("sound_checked", 0) < 3 * 3600_000L && map != null) return@execute
+        if (!force && System.currentTimeMillis() - p.getLong("sound_checked", 0) < 3 * 3600_000L && map != null) return
         runCatching {
             val etag = if (file.exists()) p.getString("sound_etag", "").orEmpty() else ""
             val req = Request.Builder().url(url("vectors")).header("Authorization", Server.authHeader())
                 .apply { if (etag.isNotEmpty()) header("If-None-Match", etag) }.build()
-            http.newCall(req).execute().use { r ->
+            http.newCall(req).await().use { r ->
                 p.edit().putLong("sound_checked", System.currentTimeMillis()).apply()
                 if (r.code == 304 || !r.isSuccessful) return@use
                 val bytes = r.body?.bytes() ?: return@use

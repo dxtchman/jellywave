@@ -45,6 +45,7 @@ fun main() {
     jsLoading("Opening your library…")
     WebHost.isWeb = true
     println("Sonicwave: app started")
+    jsStarted()
     // Served from a Jellyfin server's web folder (…/web/sonicwave/): that's the server, the way back is there, and
     // Jellyfin's page may have a sign-in to reuse.
     val path = jsPath()
@@ -75,6 +76,7 @@ fun main() {
     }
     WebHost.keepScreenOn = { on -> jsWakeLock(on) }
     WebHost.readTracks = { path -> readSavedTracks(path) }
+    WebHost.compactAnalysis = { path -> compactAnalysis(path) }
     WebHost.timed("starting up") { startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") } }
     // The loading screen's wave in the color picked in Settings → Look, next time.
     runCatching { jsSaveAccent(cssColor(com.andy.jellywave.ui.JW.accent.toArgb())) }
@@ -288,6 +290,7 @@ private fun arrow(dir: FocusDirection, focus: androidx.compose.ui.focus.FocusMan
 
 private fun jsLoading(text: String): Unit = js("{ if (globalThis.swLoading) globalThis.swLoading(text); }")
 private fun jsLoaded(): Unit = js("{ if (globalThis.swLoaded) globalThis.swLoaded(); }")
+private fun jsStarted(): Unit = js("{ if (globalThis.swStarted) globalThis.swStarted(); }")
 private fun jsSaveAccent(css: String): Unit = js("{ try { localStorage.setItem('sonicwave-accent', css); } catch (e) {} }")
 
 /** A color as CSS ("#ff7a1a"). */

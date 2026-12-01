@@ -24,6 +24,11 @@ object WebHost {
      * own reader: reading a big library song by song through the browser's JSON took seconds on a phone.
      */
     var readTracks: ((path: String) -> List<Track>?)? = null
+    /**
+     * The server's sound measurements file (Analysis) as compact lines the app splits itself, or null to read it the
+     * usual way: through the browser's JSON a value at a time it took ~4 s on a phone at every start.
+     */
+    var compactAnalysis: ((path: String) -> String?)? = null
     /** Signing in with the Jellyfin page's sign-in (setup shows "Signing in…" meanwhile). */
     var signingIn by mutableStateOf(false)
     /**
