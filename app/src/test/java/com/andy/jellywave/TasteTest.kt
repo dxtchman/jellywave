@@ -28,6 +28,29 @@ class TasteTest {
         assertEquals(setOf("chill"), Taste.genresOfTag("Trip Hop"))
         assertEquals(emptySet<String>(), Taste.genresOfTag("Audiobook"))
         assertEquals(setOf("bass", "electronic"), Taste.genresOf(song("X", "Dubstep;Electronic")))
+        // The last words say what a tag is: blues rock is rock, rhythm and blues is R&B.
+        assertEquals(setOf("rock"), Taste.genresOfTag("Blues Rock"))
+        assertEquals(setOf("rnb"), Taste.genresOfTag("Rhythm and Blues"))
+        assertEquals(setOf("rnb"), Taste.genresOfTag("Hip Hop Soul"))
+    }
+
+    @Test fun oneOddTagDoesNotMoveASong() {
+        val songs = listOf(
+            Triple("a1", "50 Cent", "Blues|East Coast Hip Hop|Gangsta Rap|Hip Hop|Hardcore Hip Hop"),
+            Triple("a2", "50 Cent", "East Coast Hip Hop|Gangsta Rap|Hip Hop|Pop Rap"),
+            Triple("b1", "AC/DC", "Arena Rock|Blues Rock|Hard Rock|Heavy Metal|Rock"),
+            Triple("c1", "XXXTENTACION", "Indie Folk|Singer-Songwriter|Trap"),
+            Triple("c2", "XXXTENTACION", "Trap|Hip Hop|Emo Rap|Trap Metal"),
+            Triple("c3", "XXXTENTACION", "Hip Hop|Trap|Emo Rap|Singer-Songwriter|Cloud Rap|Alternative R&B"),
+            Triple("d1", "Tiësto", "Electronic|Trance"),
+            Triple("e1", "Billie Holiday", "Jazz|Blues|Vocal Jazz|Swing|Traditional Pop"),
+        )
+        val main = com.andy.jellywave.mix.GenreFamilies.primary(songs)
+        assertEquals("hiphop", main["a1"])
+        assertEquals("rock", main["b1"])
+        assertEquals("hiphop", main["c1"])
+        assertEquals("trance", main["d1"])
+        assertEquals("jazz", main["e1"])
     }
 
     @Test fun namesMatchTheServersLookup() {

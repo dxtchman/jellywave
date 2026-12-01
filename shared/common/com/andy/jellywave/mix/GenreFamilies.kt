@@ -12,25 +12,25 @@ object GenreFamilies {
     val ALL = listOf(
         Family("hiphop", "Hip-Hop & Rap", 0xFF232526, 0xFFE52D27, listOf("hip hop", "hip-hop", "hiphop", "rap", "trap", "drill", "grime", "boom bap", "dirty south", "crunk", "horrorcore")),
         Family("pop", "Pop", 0xFFFF5F6D, 0xFFFFC371, listOf("pop", "electropop", "synthpop", "synth-pop", "k-pop", "kpop", "j-pop", "europop", "country pop")),
-        Family("rock", "Rock", 0xFF603813, 0xFFB29F94, listOf("rock", "grunge", "post-grunge", "shoegaze", "britpop", "rock and roll", "rock n roll")),
+        Family("rock", "Rock", 0xFF603813, 0xFFB29F94, listOf("rock", "grunge", "post-grunge", "shoegaze", "britpop", "rock and roll", "rock n roll", "blues rock", "rockabilly", "surf")),
         Family("alternative", "Alternative", 0xFF4B6CB7, 0xFF182848, listOf("alternative", "alternative rock", "alt rock", "alt-rock", "alternative metal", "grunge", "post-grunge", "nu metal", "rap rock")),
         Family("indie", "Indie", 0xFF56AB2F, 0xFFA8E063, listOf("indie", "indie rock", "indie pop", "indie folk", "indietronica", "indie electronic", "bedroom pop", "dream pop")),
-        Family("metal", "Metal", 0xFF141414, 0xFF8E0E00, listOf("metal", "metalcore", "deathcore", "djent", "post-hardcore", "screamo", "grindcore")),
+        Family("metal", "Metal", 0xFF141414, 0xFF8E0E00, listOf("metal", "metalcore", "deathcore", "djent", "post-hardcore", "screamo", "grindcore", "nu metal", "alternative metal")),
         Family("punk", "Punk & Emo", 0xFFED213A, 0xFF93291E, listOf("punk", "pop punk", "punk rock", "emo", "skate punk", "post-punk", "pop-punk", "easycore")),
-        Family("electronic", "Electronic & Dance", 0xFF8E2DE2, 0xFF4A00E0, listOf("electronic", "electronica", "edm", "electro", "dance", "idm", "big room", "electroclash")),
-        Family("bass", "Dubstep & Bass", 0xFF00B09B, 0xFF96C93D, listOf("dubstep", "brostep", "riddim", "bass music", "future bass", "melodic bass", "tearout", "wonky", "midtempo bass", "melodic dubstep", "trap edm")),
+        Family("electronic", "Electronic & Dance", 0xFF8E2DE2, 0xFF4A00E0, listOf("electronic", "electronica", "edm", "electro", "dance", "idm", "big room", "electroclash", "breakbeat", "breaks", "uk garage", "garage", "glitch", "glitch hop", "complextro", "synthwave", "club")),
+        Family("bass", "Dubstep & Bass", 0xFF00B09B, 0xFF96C93D, listOf("dubstep", "brostep", "riddim", "bass music", "future bass", "melodic bass", "tearout", "wonky", "midtempo bass", "melodic dubstep", "trap edm", "hybrid trap", "drumstep", "deathstep", "colour bass", "color bass")),
         Family("dnb", "Drum & Bass", 0xFFFC466B, 0xFF3F5EFB, listOf("drum and bass", "drum n bass", "drum'n'bass", "drumnbass", "dnb", "d and b", "liquid funk", "jungle", "neurofunk", "jump up")),
         Family("house", "House", 0xFFF953C6, 0xFFB91D73, listOf("house")),
         Family("trance", "Trance", 0xFF00C6FF, 0xFF0072FF, listOf("trance", "psytrance", "psy-trance", "goa")),
         Family("techno", "Techno", 0xFF2C3E50, 0xFF4CA1AF, listOf("techno", "minimal techno", "minimal")),
         Family("hardstyle", "Hardstyle", 0xFFCB2D3E, 0xFFEF473A, listOf("hardstyle", "rawstyle", "hard dance", "hardcore techno", "gabber", "frenchcore")),
-        Family("rnb", "R&B", 0xFF6A3093, 0xFFA044FF, listOf("r and b", "r&b", "rnb", "rhythm and blues", "neo soul", "neo-soul", "contemporary r&b", "contemporary r and b", "alternative r and b")),
+        Family("rnb", "R&B", 0xFF6A3093, 0xFFA044FF, listOf("r and b", "r&b", "rnb", "rhythm and blues", "neo soul", "neo-soul", "contemporary r&b", "contemporary r and b", "alternative r and b", "hip hop soul", "trap soul", "new jack swing")),
         Family("soul", "Soul & Funk", 0xFFF7971E, 0xFFFFD200, listOf("soul", "funk", "disco", "motown", "boogie", "nu-disco", "nu disco")),
         Family("country", "Country", 0xFFB79891, 0xFF94716B, listOf("country", "americana", "bluegrass", "country pop", "country rock", "outlaw country", "honky tonk")),
         Family("folk", "Folk & Acoustic", 0xFF5A3F37, 0xFF2C7744, listOf("folk", "acoustic", "singer-songwriter", "singer songwriter", "folk rock", "indie folk")),
         Family("chill", "Chill & Lo-fi", 0xFF3A7BD5, 0xFF00D2FF, listOf("lo-fi", "lofi", "lo fi", "chillhop", "chillout", "chill", "downtempo", "trip hop", "trip-hop", "ambient", "chillwave", "chillstep")),
         Family("jazz", "Jazz", 0xFF3E5151, 0xFFDECBA4, listOf("jazz", "bebop", "swing", "big band", "jazz fusion", "acid jazz")),
-        Family("blues", "Blues", 0xFF1E3C72, 0xFF2A5298, listOf("blues", "blues rock", "delta blues")),
+        Family("blues", "Blues", 0xFF1E3C72, 0xFF2A5298, listOf("blues", "delta blues", "chicago blues", "electric blues")),
         Family("classical", "Classical", 0xFF614385, 0xFF516395, listOf("classical", "orchestral", "baroque", "opera", "symphony", "modern classical", "neoclassical", "contemporary classical")),
         Family("soundtrack", "Soundtracks", 0xFF16222A, 0xFF3A6073, listOf("soundtrack", "score", "film score", "video game music", "game", "anime", "musical", "show tunes")),
         Family("reggae", "Reggae", 0xFF11998E, 0xFF38EF7D, listOf("reggae", "ska", "dancehall", "roots reggae", "dub")),
@@ -55,17 +55,91 @@ object GenreFamilies {
     private var tagCache: Map<String, Set<String>> = emptyMap()
 
     /**
-     * The families one tag belongs to: it is a family word or ends with one ("west coast hip hop" is hip-hop,
-     * "dance-pop" is pop, "pop rap" is rap and not pop).
+     * The families one tag belongs to: a family word it is exactly, or else the most specific family word it ends
+     * with (the last words say what it is): "west coast hip hop" is hip-hop, "dance-pop" is pop, "pop rap" is rap and
+     * not pop, "blues rock" is rock and not blues, "rhythm and blues" is R&B.
      */
     fun ofTag(tag: String): Set<String> {
         val t = normTag(tag)
         if (t.isEmpty()) return emptySet()
         tagCache[t]?.let { return it }
-        val out = ALL.filter { g -> g.words.any { w -> t == w || t.endsWith(" $w") || t.endsWith("-$w") } }.map { it.id }.toSet()
+        val exact = ALL.filter { g -> t in g.words }.map { it.id }.toSet()
+        val out = exact.ifEmpty {
+            var bestLen = 0
+            val best = HashSet<String>()
+            for (g in ALL) for (w in g.words) {
+                if (!t.endsWith(" $w") && !t.endsWith("-$w")) continue
+                if (w.length > bestLen) { bestLen = w.length; best.clear(); best += g.id } else if (w.length == bestLen) best += g.id
+            }
+            best
+        }
         tagCache = tagCache + (t to out)
         return out
     }
+
+    /** Tags that say little on their own (anything can be "rock" or "electronic"): they count for less. */
+    private val broad = setOf("electronic", "electronica", "dance", "edm", "rock", "pop", "alternative", "indie", "club")
+
+    /** Tags that describe how something's played more than its genre: they count for even less. */
+    private val descriptive = setOf("singer-songwriter", "singer songwriter", "acoustic", "chill")
+
+    /** How much one tag says about a song, out of the [count] tags it has. */
+    private fun weight(tag: String, count: Int): Double {
+        val t = normTag(tag)
+        val w = when {
+            t in descriptive -> 0.5
+            t in broad -> 0.6
+            t.contains(' ') || t.contains('-') -> 1.25
+            else -> 1.0
+        }
+        // A whole album's list of tags pasted on every song: each tag says less.
+        return if (count > 6) w * 6.0 / count else w
+    }
+
+    /** How strongly a song's own tags point at each family (adding up to 1), or empty when it has none. */
+    private fun ownScores(field: String): Map<String, Double> {
+        val tags = splitTags(field)
+        val out = HashMap<String, Double>()
+        for (tag in tags) {
+            val fams = ofTag(tag)
+            if (fams.isEmpty()) continue
+            val w = weight(tag, tags.size) / fams.size
+            fams.forEach { out[it] = (out[it] ?: 0.0) + w }
+        }
+        val total = out.values.sum()
+        return if (total <= 0) emptyMap() else out.mapValues { it.value / total }
+    }
+
+    /**
+     * Each song's families, best first, with how strongly: its own tags (specific ones like "East Coast Hip Hop"
+     * count more than "Rock", a whole album's pasted list less), steadied by what the artist's songs are tagged
+     * overall. So one odd tag ("Blues" on a 50 Cent album, "Indie Folk" on a rapper's) doesn't move a song.
+     * [songs] = (key, main artist, genre field).
+     */
+    fun classify(songs: List<Triple<String, String, String>>): Map<String, List<Pair<String, Double>>> {
+        val own = HashMap<String, Map<String, Double>>(songs.size)
+        val artist = HashMap<String, HashMap<String, Double>>()
+        for ((key, a, field) in songs) {
+            val o = ownScores(field)
+            own[key] = o
+            if (o.isEmpty()) continue
+            val m = artist.getOrPut(a.lowercase()) { HashMap() }
+            o.forEach { (f, v) -> m[f] = (m[f] ?: 0.0) + v }
+        }
+        val artistShare = artist.mapValues { (_, m) -> val total = m.values.sum(); m.mapValues { it.value / total } }
+        return songs.associate { (key, a, _) ->
+            val o = own[key].orEmpty()
+            val art = artistShare[a.lowercase()].orEmpty()
+            val score = HashMap<String, Double>()
+            o.forEach { (f, v) -> score[f] = v }
+            art.forEach { (f, v) -> score[f] = (score[f] ?: 0.0) + v * 0.8 }
+            key to score.entries.sortedByDescending { it.value }.map { it.key to it.value }
+        }
+    }
+
+    /** Each song's one main family (the Genres tab files every song under exactly one), or null when nothing says. */
+    fun primary(songs: List<Triple<String, String, String>>): Map<String, String?> =
+        classify(songs).mapValues { it.value.firstOrNull()?.first }
 
     /** The families of a song's genre field; empty when it has none or it's a whole-album list. */
     fun ofField(field: String): Set<String> {
@@ -77,29 +151,13 @@ object GenreFamilies {
     }
 
     /**
-     * Families for a whole library, keyed by song. Songs whose own tags say nothing (none, or a whole-album
-     * list) get their artist's: the families at least 35% of that artist's other songs are in.
+     * Families for a whole library, keyed by song (for mixes, the DJ and sentence playlists): the main one, plus up
+     * to two more that are nearly as strong (an "Indie Folk" song is indie and folk). See [classify].
      * [songs] = (key, main artist, genre field).
      */
-    fun library(songs: List<Triple<String, String, String>>): Map<String, Set<String>> {
-        val own = HashMap<String, Set<String>>(songs.size)
-        val byArtist = HashMap<String, HashMap<String, Int>>()
-        val artistSongs = HashMap<String, Int>()
-        for ((key, artist, field) in songs) {
-            val f = ofField(field)
-            own[key] = f
-            if (f.isEmpty()) continue
-            val a = artist.lowercase()
-            artistSongs[a] = (artistSongs[a] ?: 0) + 1
-            val m = byArtist.getOrPut(a) { HashMap() }
-            f.forEach { m[it] = (m[it] ?: 0) + 1 }
+    fun library(songs: List<Triple<String, String, String>>): Map<String, Set<String>> =
+        classify(songs).mapValues { (_, ranked) ->
+            val top = ranked.firstOrNull()?.second ?: return@mapValues emptySet()
+            ranked.take(3).filterIndexed { i, (_, v) -> i == 0 || v >= top * 0.6 }.map { it.first }.toSet()
         }
-        val artistFamilies = byArtist.mapValues { (a, m) ->
-            val n = artistSongs[a] ?: 1
-            m.filter { it.value >= n * 0.35 }.keys
-        }
-        return songs.associate { (key, artist, _) ->
-            key to (own[key]?.takeIf { it.isNotEmpty() } ?: artistFamilies[artist.lowercase()].orEmpty())
-        }
-    }
 }

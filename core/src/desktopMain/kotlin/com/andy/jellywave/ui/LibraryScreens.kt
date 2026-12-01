@@ -879,6 +879,8 @@ fun TrackListScreen(
     empty: String = "Nothing here yet.",
     onReorder: ((Int, Int) -> Unit)? = null,
     onRemove: ((Int, Track) -> Unit)? = null,
+    /** Shown under the title and Play / Shuffle (a genre's search box and sub-genres). */
+    header: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -905,6 +907,7 @@ fun TrackListScreen(
                 }
             }
             if (tracks.isNotEmpty()) PlayShuffleRow(tracks) { DownloadAllButton(tracks) }
+            header?.invoke()
         }
         if (loading) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         else if (tracks.isEmpty()) item { EmptyState("Empty", empty) }
@@ -947,26 +950,44 @@ fun GenreScreen(name: String) {
     val all = Library.visible()
     val data by androidx.compose.runtime.produceState<Pair<List<Track>, List<Pair<String, Int>>>?>(null, name, all) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val fam = com.andy.jellywave.Genres.of(all)
-            val ts = all.filter { family.id in fam[it.key].orEmpty() }.sortedWith(compareBy({ it.artistOrAlbumArtist.lowercase() }, { it.album.lowercase() }, { it.trackNo }))
+            // The songs whose main genre this is (every song is filed under one).
+            val main = com.andy.jellywave.Genres.primaryOf(all)
+            val ts = all.filter { main[it.key] == family.id }.sortedWith(compareBy({ it.artistOrAlbumArtist.lowercase() }, { it.album.lowercase() }, { it.trackNo }))
             ts to com.andy.jellywave.Genres.subGenres(family.id, ts)
         }
     }
     var sub by rememberSaveable(name) { mutableStateOf<String?>(null) }
+    var query by rememberSaveable(name) { mutableStateOf("") }
     val (ts, subs) = data ?: (emptyList<Track>() to emptyList())
-    val shown = remember(ts, sub) { sub?.let { s -> ts.filter { com.andy.jellywave.Genres.hasTag(it, s) } } ?: ts }
-    Column(Modifier.fillMaxSize()) {
-        if (subs.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                subs.forEach { (tag, n) ->
-                    FilterChip(selected = sub == tag, onClick = { sub = if (sub == tag) null else tag }, label = { Text("$tag  $n", fontSize = 12.sp) })
+    val shown = remember(ts, sub, query) {
+        val inSub = sub?.let { s -> ts.filter { com.andy.jellywave.Genres.hasTag(it, s) } } ?: ts
+        // Search inside this genre: song, artist or album.
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) inSub else inSub.filter { t -> t.title.lowercase().contains(q) || t.artist.lowercase().contains(q) || t.album.lowercase().contains(q) }
+    }
+    TrackListScreen(
+        family.name, if (data == null) "Sorting…" else "${shown.size} songs", shown, loading = data == null,
+        empty = if (query.isNotBlank()) "Nothing in ${family.name} matches \"${query.trim()}\"." else "Nothing here yet.",
+        header = {
+            // Search inside this genre, and its sub-genres to narrow it down.
+            androidx.compose.material3.OutlinedTextField(
+                query, { query = it },
+                singleLine = true,
+                placeholder = { Text("Search ${family.name}") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            if (subs.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    subs.forEach { (tag, n) ->
+                        FilterChip(selected = sub == tag, onClick = { sub = if (sub == tag) null else tag }, label = { Text("$tag  $n", fontSize = 12.sp) })
+                    }
                 }
             }
-        }
-        Box(Modifier.weight(1f)) {
-            TrackListScreen(family.name, if (data == null) "Sorting…" else "${shown.size} songs", shown, loading = data == null)
-        }
-    }
+        },
+    )
 }
 
 @Composable
