@@ -21,10 +21,38 @@
     @keyframes swWave { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
     #loading .name { color: #f2f2f7; font-size: 26px; font-weight: 800; letter-spacing: .2px; }
     #loading .what { min-height: 20px; text-align: center; padding: 0 24px; }
+    /* With a picture of the main screen from last time: that, at once, with a thin moving line along the top. */
+    #loading-snap { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+    #loading .bar { display: none; position: absolute; top: 0; left: 0; width: 30%; height: 3px; border-radius: 2px;
+      background: var(--sw-accent, #ff7a1a); animation: swBar 1.2s ease-in-out infinite; will-change: transform; }
+    @keyframes swBar { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+    #loading.snap #loading-snap, #loading.snap .bar { display: block; }
+    #loading.snap .wave, #loading.snap .name, #loading.snap .what { display: none; }
   </style>
 </head>
 <body>
-<div id="loading"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><div class="name">Sonicwave</div><div class="what" id="loading-what">Loading…</div></div>
+<div id="loading"><img id="loading-snap" alt=""><div class="bar"></div><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><div class="name">Sonicwave</div><div class="what" id="loading-what">Loading…</div></div>
+<script>
+  // The main screen as it was last time (the app keeps a picture of it), shown at once while the app gets ready: only
+  // at the same window size, and only to the same person (whoever is signed in to Jellyfin's page, when it is).
+  (function () {
+    try {
+      var s = JSON.parse(localStorage.getItem('sonicwave-snapshot') || 'null');
+      if (!s || !s.img || s.w !== innerWidth || s.h !== innerHeight) return;
+      var who = null;
+      try {
+        var c = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+        var servers = (c.Servers || []).filter(function (x) { return x.AccessToken && x.UserId; });
+        servers.sort(function (a, b) { return (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0); });
+        if (servers.length) who = servers[0].UserId;
+      } catch (e) {}
+      var norm = function (u) { return String(u || '').replace(/-/g, '').toLowerCase(); };
+      if (who && norm(who) !== norm(s.user)) return;
+      document.getElementById('loading-snap').src = s.img;
+      document.getElementById('loading').classList.add('snap');
+    } catch (e) {}
+  })();
+</script>
 <script>
   // The app's saved files (library cache, queue, history) live in this browser's IndexedDB. They're all read
   // before the app starts, so the app can read them right away the way it reads files on a phone or computer.

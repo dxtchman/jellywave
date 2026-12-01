@@ -26,6 +26,11 @@ object WebHost {
     var readTracks: ((path: String) -> List<Track>?)? = null
     /** Signing in with the Jellyfin page's sign-in (setup shows "Signing in…" meanwhile). */
     var signingIn by mutableStateOf(false)
+    /**
+     * The main screen is showing with nothing over it (no player, page, setup or picker): what the app opens to. The
+     * web version keeps a picture of it then, which its next start shows straight away while the app gets ready.
+     */
+    var atHome by mutableStateOf(false)
 
     /** Times [block] in the web version (printed to the browser's console), to see what keeps the page busy. */
     inline fun <T> timed(label: String, block: () -> T): T {

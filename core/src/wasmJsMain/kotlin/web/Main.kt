@@ -2,6 +2,7 @@ package com.andy.jellywave.core
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -75,6 +76,8 @@ fun main() {
     WebHost.keepScreenOn = { on -> jsWakeLock(on) }
     WebHost.readTracks = { path -> readSavedTracks(path) }
     WebHost.timed("starting up") { startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") } }
+    // A picture of someone else's main screen (another account signed in since) never shows.
+    jsKeepSnapshotOf(if (Server.signedIn) com.andy.jellywave.Settings.userId else "")
     // The loading screen's wave in the color picked in Settings → Look, next time.
     runCatching { jsSaveAccent(cssColor(com.andy.jellywave.ui.JW.accent.toArgb())) }
     val token = if (jellyfin != null) jsJellyfinToken() else null
@@ -83,11 +86,14 @@ fun main() {
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
         val root = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+        // Changed to have the whole screen drawn again, for the picture kept for the next start (see snapshots below).
+        val redraw = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
         // The PC app's keys (on its window there), plus moving between buttons with the arrow keys or a TV remote. The
         // whole app has focus from the start, so keys arrive before anything is clicked (Compose only sends keys to
         // what has focus); a text field still gets its own keys first.
         androidx.compose.foundation.layout.Box(
             androidx.compose.ui.Modifier.fillMaxSize()
+                .drawBehind { redraw.intValue }
                 .focusRequester(root)
                 .focusable()
                 .onKeyEvent { e -> webKeys(e, focus, inputMode) },
@@ -103,6 +109,7 @@ fun main() {
             androidx.compose.runtime.withFrameNanos { }
             println("Sonicwave: library on screen")
             jsLoaded()
+            keepSnapshots(redraw)
         }
     }
 }
@@ -236,3 +243,70 @@ private fun jsSaveAccent(css: String): Unit = js("{ try { localStorage.setItem('
 
 /** A color as CSS ("#ff7a1a"). */
 private fun cssColor(argb: Int): String = "#" + (argb and 0xFFFFFF).toString(16).padStart(6, '0')
+
+/**
+ * Keeps a picture of the main screen for the next start, which shows it the moment the page opens (index.html) while
+ * the app gets ready underneath, so opening feels instant. Taken a few seconds after the library is on screen (once
+ * the covers are in), and again when the main screen is back after a while; only of the main screen, with the whole
+ * library in. Only the signed-in person's, and index.html shows it only to them.
+ */
+private suspend fun keepSnapshots(redraw: androidx.compose.runtime.MutableIntState) {
+    var last = 0L
+    androidx.compose.runtime.snapshotFlow { WebHost.atHome }.collect { home ->
+        if (!home) return@collect
+        delay(if (last == 0L) 5_000 else 2_000)
+        val now = jvmcompat.JSystem.currentTimeMillis()
+        if (!WebHost.atHome || now - last < 120_000 || !Server.signedIn) return@collect
+        if (com.andy.jellywave.Library.filling || com.andy.jellywave.Library.visible().isEmpty()) return@collect
+        last = now
+        // Drawn again, and the picture taken right after (the browser clears what was drawn once it's on screen). A
+        // frame that wasn't drawn gives a blank picture, which isn't kept: then another try.
+        for (attempt in 0 until 3) {
+            redraw.intValue++
+            androidx.compose.runtime.withFrameNanos { jsSnapshotAfterDraw(com.andy.jellywave.Settings.userId) }
+            delay(200)
+            if (jsSnapshotTaken()) break
+        }
+    }
+}
+
+private fun jsSnapshotTaken(): Boolean = js("globalThis.swSnapTaken === true")
+
+/**
+ * Right after this frame is drawn (a microtask runs after the drawing, before the browser shows it and clears it): the
+ * screen as a JPEG, at up to twice the page's size, saved with the page size and whose it is. A blank one isn't kept.
+ */
+private fun jsSnapshotAfterDraw(user: String): Unit = js(
+    """{
+    globalThis.swSnapTaken = false;
+    queueMicrotask(function () {
+        try {
+            var c = document.querySelector('canvas');
+            if (!c || !c.width || !c.height) return;
+            var dpr = window.devicePixelRatio || 1, scale = Math.min(2, dpr) / dpr;
+            var w = Math.round(c.width * scale), h = Math.round(c.height * scale);
+            var o = document.createElement('canvas');
+            o.width = w; o.height = h;
+            var g = o.getContext('2d');
+            g.drawImage(c, 0, 0, w, h);
+            var px = g.getImageData(Math.floor(w / 2), Math.floor(h / 2), 1, 1).data, corner = g.getImageData(1, 1, 1, 1).data;
+            if (px[3] < 255 || corner[3] < 255) return;
+            var img = o.toDataURL('image/jpeg', 0.72);
+            localStorage.setItem('sonicwave-snapshot', JSON.stringify({ img: img, w: innerWidth, h: innerHeight, user: user, at: Date.now() }));
+            globalThis.swSnapTaken = true;
+        } catch (e) {
+            try { localStorage.removeItem('sonicwave-snapshot'); } catch (x) {}
+        }
+    });
+}"""
+)
+
+/** Drops the kept picture when it isn't [user]'s (signed out, or another account). */
+private fun jsKeepSnapshotOf(user: String): Unit = js(
+    """{
+    try {
+        var s = JSON.parse(localStorage.getItem('sonicwave-snapshot') || 'null');
+        if (s && (!user || s.user !== user)) localStorage.removeItem('sonicwave-snapshot');
+    } catch (e) {}
+}"""
+)

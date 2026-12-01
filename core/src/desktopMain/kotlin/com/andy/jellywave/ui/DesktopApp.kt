@@ -88,6 +88,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -302,6 +303,15 @@ fun DesktopApp(onNav: (Nav) -> Unit = {}) {
         else Library.whenLoaded { if (Server.signedIn && !Settings.offline && Library.remote.isEmpty()) Library.sync() else TasteProfile.check() }
     }
     LaunchedEffect(UiState.pendingOpen) { if (UiState.pendingOpen != null) playerOpen = true }
+    // The web version keeps a picture of the main screen for its next start (WebHost.atHome).
+    if (com.andy.jellywave.WebHost.isWeb) {
+        val atHome by remember {
+            derivedStateOf {
+                !playerOpen && stack.size == 1 && stack.last() == Route.Home && !Setup.open && !TasteProfile.asking && UiState.selected.isEmpty()
+            }
+        }
+        LaunchedEffect(atHome) { com.andy.jellywave.WebHost.atHome = atHome }
+    }
     // The web version: the screen stays on while music plays (Settings → Look → Keep the screen on), like the phone.
     val keepOn = Settings.keepScreenOn && PlayerUi.isPlaying
     LaunchedEffect(keepOn) { com.andy.jellywave.WebHost.keepScreenOn?.invoke(keepOn) }
