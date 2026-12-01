@@ -666,7 +666,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             // The title, album and artist together, centered (long names scroll, like the title); then the buttons (thumbs
             // down and block on the left; share, add and the heart on the right) just over the waveform.
             val edge = 10.dp
-            val button = 44.dp
+            val button = 50.dp
+            // The icons a size up from the rest of the player's small buttons.
+            val icon = 30.dp
             androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "title") { s ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     // The title sweeps through the song's colors.
@@ -708,7 +710,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Box(Modifier.fillMaxWidth().height(button), contentAlignment = Alignment.Center) {
                 Row(Modifier.align(Alignment.CenterStart).offset(x = -edge)) {
                     val disliked = com.andy.jellywave.YourTaste.isDisliked(t)
-                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, box = button) {
+                    SideButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, size = icon, box = button) {
                         if (disliked) {
                             com.andy.jellywave.YourTaste.allow(t)
                             Library.toast("It can come up again")
@@ -718,13 +720,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             com.andy.jellywave.PlayerUi.next()
                         }
                     }
-                    SideButton(Icons.Rounded.Block, "Block this song", false, box = button) { UiState.blocking = t }
+                    SideButton(Icons.Rounded.Block, "Block this song", false, size = icon, box = button) { UiState.blocking = t }
                 }
                 Row(Modifier.align(Alignment.CenterEnd).offset(x = edge)) {
-                    SideButton(Icons.Rounded.Share, "Share", false, box = button) { sharing = true }
-                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, box = button) { UiState.addToPlaylist = listOf(t) }
+                    SideButton(Icons.Rounded.Share, "Share", false, size = icon, box = button) { sharing = true }
+                    SideButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, size = icon, box = button) { UiState.addToPlaylist = listOf(t) }
                     val fav = Library.isFavorite(t)
-                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = 28.dp, box = button) { Library.toggleFavorite(t) }
+                    SideButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", fav, size = icon + 2.dp, box = button) { Library.toggleFavorite(t) }
                 }
             }
             Spacer(Modifier.height(6.dp))
