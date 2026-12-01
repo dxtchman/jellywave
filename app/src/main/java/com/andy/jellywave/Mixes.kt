@@ -133,10 +133,12 @@ object Mixes {
     /** Builds the mixes. Seconds for a big library: call it off the main thread. */
     @Synchronized
     fun build(): List<Mix> {
-        val tracks = Library.visible()
+        // Thumbs-down songs stay out of every mix (Made for you, moods, decades, the daylist).
+        val nope = YourTaste.disliked
+        val tracks = Library.visible().let { all -> if (nope.isEmpty()) all else all.filter { it.key !in nope } }
         val counts = Library.playCounts
         val recent = Library.recentPlays
-        val key = "${Settings.serverAccount}|${Settings.userId}|${slot()}|p${com.andy.jellywave.mix.Daylist.Part.of(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.version}|y${YourTaste.version}"
+        val key = "${Settings.serverAccount}|${Settings.userId}|${slot()}|p${com.andy.jellywave.mix.Daylist.Part.of(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}|${tracks.size}|${counts.size}|${recent.firstOrNull()}|${Library.localFavorites.size + Library.jfFavorites.size}|${Analysis.count / 25}|t${TasteProfile.version}|y${YourTaste.version}|d${nope.hashCode()}"
         // Saved last time with the same songs, plays, favorites and time of day: those are the mixes, no work needed.
         if (cache.isEmpty() || !mine()) restore()
         if (key == cacheKey) return cache
@@ -199,7 +201,7 @@ object Mixes {
         val sArtist = seed.artistOrAlbumArtist.lowercase()
         val sGenre = seed.genre.trim().lowercase()
         val picked = TasteProfile.artistKeys
-        val scored = Library.visible().filter { it.key != seed.key }.map { t ->
+        val scored = Library.visible().filter { it.key != seed.key && it.key !in YourTaste.disliked }.map { t ->
             var s = r.nextDouble() * 1.5
             if (t.artistOrAlbumArtist.lowercase() == sArtist) s += 3.0
             if (sGenre.isNotEmpty() && t.genre.trim().lowercase() == sGenre) s += 3.0

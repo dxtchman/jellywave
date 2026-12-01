@@ -594,7 +594,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                 val disliked = YourTaste.isDisliked(t)
                 BarButton(if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, "Don't play this", disliked, 19.dp) {
                     if (disliked) { YourTaste.allow(t); Library.toast("It can come up again") }
-                    else { YourTaste.dislike(t); Library.toast("Got it: it won't come up in the DJ, mixes or radio"); PlayerUi.next() }
+                    else { YourTaste.dislike(t); Library.toast("Got it: it won't come up on your front page, in mixes, the DJ or radio"); PlayerUi.next() }
                 }
                 BarButton(Icons.Rounded.AddCircleOutline, "Add to a playlist", false, 20.dp) { UiState.addToPlaylist = listOf(t) }
                 val fav = Library.isFavorite(t)

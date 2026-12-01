@@ -93,7 +93,7 @@ fun ForYouTab() {
     // Built off the main thread: building every mix for 20k songs on it froze the app (tapping the heart, which
     // changes the favorites the mixes depend on, took seconds to respond).
     val mixKey = listOf(part, com.andy.jellywave.Library.playCounts.size, com.andy.jellywave.Library.jfFavorites.size + com.andy.jellywave.Library.localFavorites.size, com.andy.jellywave.Library.visible().size,
-        com.andy.jellywave.TasteProfile.version, com.andy.jellywave.YourTaste.version, com.andy.jellywave.Analysis.count / 25)
+        com.andy.jellywave.TasteProfile.version, com.andy.jellywave.YourTaste.version, com.andy.jellywave.YourTaste.disliked, com.andy.jellywave.Analysis.count / 25)
     // Right away: the mixes from last time (kept on disk), then the fresh ones when anything they depend on changed.
     // Rebuilt once things settle (songs being analyzed, a sync coming in): a burst of changes makes one rebuild, not
     // a queue of them back to back, each taking seconds.
@@ -233,13 +233,16 @@ class ForYouRows(
 @Composable
 private fun rememberForYouRows(shown: List<String>): ForYouRows {
     val lib = com.andy.jellywave.Library
-    val key = listOf(shown, lib.recentPlays.firstOrNull(), lib.recentPlays.size, lib.visible().size, lib.userPlaylists.size, lib.remotePlaylists.size, lib.playCounts.size)
+    val key = listOf(shown, lib.recentPlays.firstOrNull(), lib.recentPlays.size, lib.visible().size, lib.userPlaylists.size, lib.remotePlaylists.size, lib.playCounts.size, com.andy.jellywave.YourTaste.disliked)
     val rows by produceState(ForYouRows(), key) {
         value = withContext(Dispatchers.Default) {
             val tracks = lib.visible()
+            // Thumbs-down songs stay off the front page: out of Recently played, and an album where every song got
+            // one is left out of Recently added.
+            val nope = com.andy.jellywave.YourTaste.disliked
             ForYouRows(
-                recent = if ("recent" in shown) lib.recentPlays.asSequence().mapNotNull { lib.get(it) }.distinctBy { it.key }.take(20).toList() else emptyList(),
-                added = if ("added" in shown) lib.albums(tracks).sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }.take(20) else emptyList(),
+                recent = if ("recent" in shown) lib.recentPlays.asSequence().filter { it !in nope }.mapNotNull { lib.get(it) }.distinctBy { it.key }.take(20).toList() else emptyList(),
+                added = if ("added" in shown) lib.albums(tracks).filter { a -> nope.isEmpty() || a.tracks.any { it.key !in nope } }.sortedByDescending { a -> a.tracks.maxOf { it.addedAt } }.take(20) else emptyList(),
                 playlists = if ("playlists" in shown) {
                     lib.userPlaylists.map { p ->
                         val first = p.keys.firstNotNullOfOrNull { lib.get(it) }

@@ -723,7 +723,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             Library.toast("It can come up again")
                         } else {
                             com.andy.jellywave.YourTaste.dislike(t)
-                            Library.toast("Got it: it won't come up in the DJ, mixes or radio")
+                            Library.toast("Got it: it won't come up on your front page, in mixes, the DJ or radio")
                             com.andy.jellywave.PlayerUi.next()
                         }
                     }

@@ -76,7 +76,8 @@ object SmartMixes {
         val r = PromptMix.make(q, songs(tracks, PlayLog.all()), System.currentTimeMillis() / 1000, seed, sound)
         val byKey = tracks.associateBy { it.key }
         val shown = q.copy(closest = !r.exact, heard = r.heard)
-        val list = r.keys.mapNotNull { byKey[it] }
+        val nope = YourTaste.disliked
+        val list = r.keys.mapNotNull { byKey[it] }.filter { it.key !in nope }
         PromptHistory.add(text, shown.summary, list)
         return shown to list
     }
