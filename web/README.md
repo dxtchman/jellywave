@@ -30,9 +30,32 @@ browser keeps it after the first visit.
 Jellyfin answers browsers from any address (`Access-Control-Allow-Origin: *`), so Sonicwave Web can be hosted
 anywhere and signed in to with the server address, a password or a Quick Connect code.
 
-Serving it from the same address as Jellyfin (for example `/sonicwave` behind the same reverse proxy) is what lets
-Jellyfin's own Music section open it later, and lets it reuse the Jellyfin web login that's saved in the same
-browser.
+### Inside Jellyfin (Music opens Sonicwave)
+
+`web/jellyfin/` serves Sonicwave Web from Jellyfin itself, at `<your Jellyfin>/web/sonicwave/`. Jellyfin's Music
+library then opens it, and movies, shows and everything else stay Jellyfin's:
+
+- `start.sh` runs at each container start, in place of Jellyfin's own start. It copies Jellyfin's web folder (the
+  container's is read-only and made fresh from the image each time), adds one script tag (`hook.js`), links
+  Sonicwave in at `sonicwave/`, and starts Jellyfin on that copy. If any of it fails, Jellyfin starts as it is.
+- `hook.js` sends Jellyfin's Music page (`#/music?topParentId=…`) to Sonicwave. It also does this in Jellyfin's
+  phone apps, which show the server's own web page.
+- Opened there for the first time, Sonicwave signs in as whoever is signed in to Jellyfin's web page in that browser.
+  It asks for a Quick Connect code and approves it with that page's sign-in, so it gets its own sign-in instead of
+  sharing the page's. Its settings are kept under `sonicwave.` so they never meet Jellyfin's in the same storage.
+- `deploy.sh` copies the build and these files to `~/jellyfin/sonicwave`, which is mounted in the container. After a
+  new build, run it again: browsers pick the new version up on the next load.
+
+The Quadlet container file (`~/.config/containers/systemd/jellyfin.container`) has three extra lines for it:
+
+```
+Volume=%h/jellyfin/sonicwave:/sonicwave:ro,Z
+Entrypoint=/bin/sh
+Exec=/sonicwave/start.sh
+```
+
+Taking those out and restarting Jellyfin (`systemctl --user daemon-reload && systemctl --user restart jellyfin`) puts
+Jellyfin back as it was.
 
 ## Browsers
 

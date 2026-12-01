@@ -46,6 +46,7 @@ import coil3.request.crossfade
 import com.andy.jellywave.core.AppState
 import com.andy.jellywave.core.AudioEngine
 import com.andy.jellywave.core.Http
+import com.andy.jellywave.core.JellyfinClient
 import com.andy.jellywave.core.Platform
 import kotlinx.coroutines.delay
 import okio.Path.Companion.toPath
@@ -135,6 +136,19 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
             .build()
     }
     LaunchedEffect(app.loaded) { if (app.loaded) app.player.restore() }
+    // Opened from inside Jellyfin's own web page the first time: signed in as whoever is signed in there. If that
+    // doesn't work, the usual sign-in screen shows.
+    var hostSignIn by remember { mutableStateOf(platform.hostLogin != null && app.accounts.isEmpty()) }
+    LaunchedEffect(Unit) {
+        val host = platform.hostLogin
+        if (hostSignIn && host != null) {
+            runCatching { JellyfinClient.fromHostLogin(app.client, host.url, host.token) }.getOrNull()?.let {
+                app.addAccount(it)
+                app.finishSetup()
+            }
+            hostSignIn = false
+        }
+    }
     // The screen stays on while music plays and the app is open; paused, it times out as usual.
     val keepOn = app.keepScreenOn && app.player.playing
     LaunchedEffect(keepOn) { app.platform.keepScreenOn(keepOn) }
@@ -142,7 +156,8 @@ fun JellywaveApp(platform: Platform, engine: AudioEngine, onState: (AppState, Na
     JellywaveTheme {
         Surface(Modifier.fillMaxSize(), color = JW.bg) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                if (!app.setupDone) SetupScreen(app, nav, firstRun = true) else MainLayout(app, nav)
+                if (hostSignIn) Text("Signing in…", Modifier.align(Alignment.Center), color = JW.dim)
+                else if (!app.setupDone) SetupScreen(app, nav, firstRun = true) else MainLayout(app, nav)
                 Message(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
                 AdventureDialog(app)
                 CreditsDialog(app)

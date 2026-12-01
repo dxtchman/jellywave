@@ -39,7 +39,16 @@ interface Platform {
     val fileStore: FileStore? get() = null
     /** Whether covers are also kept on disk (the browser keeps them in its own cache instead). */
     val diskImageCache: Boolean get() = true
+
+    /**
+     * The Jellyfin server this app is served from, with the sign-in Jellyfin's own web page has in this browser
+     * (Sonicwave Web inside Jellyfin), or null.
+     */
+    val hostLogin: HostLogin? get() = null
 }
+
+/** See [Platform.hostLogin]: the server's address and the token its web page signed in with. */
+class HostLogin(val url: String, val token: String)
 
 /** Whole files by name, for a platform without a file system. */
 interface FileStore {

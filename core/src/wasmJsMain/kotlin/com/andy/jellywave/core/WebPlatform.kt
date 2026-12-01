@@ -23,7 +23,19 @@ class WebPlatform : Platform {
         else -> "browser"
     } + ")"
     override val dataDir = "/sonicwave"
-    override val settings: Settings = StorageSettings()
+    override val settings: Settings = PrefixedSettings(StorageSettings(), "sonicwave.")
+
+    /**
+     * Served from a Jellyfin server's web folder (…/web/sonicwave/), with Jellyfin's own web page signed in in this
+     * browser: that server, and the page's sign-in (to approve a sign-in of our own with, see App.kt).
+     */
+    override val hostLogin: HostLogin? = run {
+        val path = jsPathName()
+        val at = path.indexOf("/web/")
+        if (at < 0) return@run null
+        val token = jsJellyfinToken() ?: return@run null
+        HostLogin(jsOrigin() + path.substring(0, at), token)
+    }
 
     /**
      * What browsers play as they are. Every current browser plays MP3, AAC and FLAC; Safari has no Ogg, so the server
@@ -63,6 +75,22 @@ class WebPlatform : Platform {
 }
 
 private fun jsUserAgent(): String = js("navigator.userAgent")
+
+private fun jsPathName(): String = js("location.pathname")
+
+private fun jsOrigin(): String = js("location.origin")
+
+/** The token Jellyfin's own web page signed in with in this browser (the server it used last), or null. */
+private fun jsJellyfinToken(): String? = js(
+    """(function () {
+    try {
+        const c = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+        const s = (c.Servers || []).filter(function (x) { return x.AccessToken; });
+        s.sort(function (a, b) { return (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0); });
+        return s.length ? s[0].AccessToken : null;
+    } catch (e) { return null; }
+})()"""
+)
 
 private fun jsFileGet(name: String): String? = js("(globalThis.swFiles && globalThis.swFiles.has(name)) ? globalThis.swFiles.get(name) : null")
 

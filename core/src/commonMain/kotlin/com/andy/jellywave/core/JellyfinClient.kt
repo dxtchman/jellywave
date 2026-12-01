@@ -275,6 +275,17 @@ class JellyfinClient(override val account: ServerAccount, private val client: Cl
             return parseObj(r.body).bool("Authenticated")
         }
 
+        /**
+         * Signs in as whoever is signed in to Jellyfin's own web page in this browser ([token] is that page's): a Quick
+         * Connect code approved with it. This app gets a sign-in of its own, so it never shares the page's.
+         */
+        suspend fun fromHostLogin(client: Client, server: String, token: String): ServerAccount {
+            val (secret, code) = quickConnectStart(client, server)
+            val r = Http.call("POST", "${ServerAddress.normalize(server)}/QuickConnect/Authorize?code=${urlEnc(code)}", mapOf("X-Emby-Token" to token))
+            if (!r.ok) throw ServerError("Server returned HTTP ${r.code}", r.code)
+            return quickConnectFinish(client, server, secret)
+        }
+
         suspend fun quickConnectFinish(client: Client, server: String, secret: String): ServerAccount {
             val url = ServerAddress.normalize(server)
             return account(ServerKind.JELLYFIN, url, post(ServerKind.JELLYFIN, client, "$url/Users/AuthenticateWithQuickConnect", buildJsonObject { put("Secret", secret) }), "")
