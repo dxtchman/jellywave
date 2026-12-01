@@ -45,7 +45,18 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
 
     private fun request(url: String) = Request.Builder().url(url).apply { authHeaders().forEach { (k, v) -> header(k, v) } }
 
-    private fun getJson(path: String): String {
+    private suspend fun getJson(path: String): String {
+        Server.http.newCall(request(base() + path).build()).await().use { r ->
+            if (r.code == 401) throw IOException("${kind.label} sign-in expired. Sign in again in Settings.")
+            if (!r.isSuccessful) throw IOException("${kind.label} returned HTTP ${r.code}")
+            return r.body?.string() ?: ""
+        }
+    }
+
+    private suspend fun getObj(path: String) = JSONObject(getJson(path))
+
+    // The same, waiting in place, for the few calls that can't suspend (small ones: playback reports, an artist).
+    private fun getJsonNow(path: String): String {
         Server.http.newCall(request(base() + path).build()).execute().use { r ->
             if (r.code == 401) throw IOException("${kind.label} sign-in expired. Sign in again in Settings.")
             if (!r.isSuccessful) throw IOException("${kind.label} returned HTTP ${r.code}")
@@ -53,12 +64,20 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         }
     }
 
-    private fun getObj(path: String) = JSONObject(getJson(path))
+    private fun getObjNow(path: String) = JSONObject(getJsonNow(path))
 
-    private fun send(method: String, path: String, body: JSONObject? = null) {
+    private fun sendNow(method: String, path: String, body: JSONObject? = null) {
         val rb = (body?.toString() ?: "").toRequestBody(JSON)
         val req = request(base() + path).method(method, if (method == "DELETE" && body == null) null else rb).build()
         Server.http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("${kind.label} returned HTTP ${r.code}")
+        }
+    }
+
+    private suspend fun send(method: String, path: String, body: JSONObject? = null) {
+        val rb = (body?.toString() ?: "").toRequestBody(JSON)
+        val req = request(base() + path).method(method, if (method == "DELETE" && body == null) null else rb).build()
+        Server.http.newCall(req).await().use { r ->
             if (!r.isSuccessful) throw IOException("${kind.label} returned HTTP ${r.code}")
         }
     }
@@ -183,7 +202,7 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     }
 
     override fun artistItem(name: String): ServerArtist? {
-        val o = getObj("/Artists?UserId=${uid()}&SearchTerm=${urlEnc(name)}&Fields=Overview,ProviderIds&Limit=20&EnableImages=false")
+        val o = getObjNow("/Artists?UserId=${uid()}&SearchTerm=${urlEnc(name)}&Fields=Overview,ProviderIds&Limit=20&EnableImages=false")
         val items = o.optJSONArray("Items") ?: return null
         val want = Taste.normName(name)
         val a = (0 until items.length()).map { items.getJSONObject(it) }.firstOrNull { Taste.normName(it.str("Name")) == want } ?: return null
@@ -195,7 +214,7 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
 
     override fun similarArtists(artistId: String): List<String> {
         // /Items/{id}/Similar works on both; Jellyfin's /Artists/{id}/Similar isn't in Emby.
-        val o = getObj("/Items/$artistId/Similar?UserId=${uid()}&Limit=20")
+        val o = getObjNow("/Items/$artistId/Similar?UserId=${uid()}&Limit=20")
         val items = o.optJSONArray("Items") ?: return emptyList()
         return (0 until items.length()).map { items.getJSONObject(it).str("Name") }.filter { it.isNotBlank() }
     }
@@ -273,11 +292,11 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
      * come with each line's start time.
      */
     private fun embyLyrics(id: String): String? = runCatching {
-        val o = getObj("/Users/${uid()}/Items/$id")
+        val o = getObjNow("/Users/${uid()}/Items/$id")
         val src = o.optJSONArray("MediaSources")?.optJSONObject(0) ?: return null
         val streams = src.optJSONArray("MediaStreams") ?: return null
         val sub = (0 until streams.length()).map { streams.getJSONObject(it) }.firstOrNull { it.str("Type") == "Subtitle" } ?: return null
-        embyEventsToLrc(JSONObject(getJson("/Videos/$id/${src.str("Id")}/Subtitles/${sub.optInt("Index")}/Stream.js").trimStart('\uFEFF')))
+        embyEventsToLrc(JSONObject(getJsonNow("/Videos/$id/${src.str("Id")}/Subtitles/${sub.optInt("Index")}/Stream.js").trimStart('\uFEFF')))
     }.getOrNull()
 
     // ---------- URLs ----------
@@ -338,15 +357,15 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
     private fun reporting() = Server.signedIn && !Settings.offline && !privateSession()
 
     override fun reportStart(itemId: String) {
-        if (reporting()) runCatching { send("POST", "/Sessions/Playing", playBody(itemId, 0, false)) }
+        if (reporting()) runCatching { sendNow("POST", "/Sessions/Playing", playBody(itemId, 0, false)) }
     }
 
     override fun reportProgress(itemId: String, posMs: Long, paused: Boolean) {
-        if (reporting()) runCatching { send("POST", "/Sessions/Playing/Progress", playBody(itemId, posMs, paused).put("EventName", "timeupdate")) }
+        if (reporting()) runCatching { sendNow("POST", "/Sessions/Playing/Progress", playBody(itemId, posMs, paused).put("EventName", "timeupdate")) }
     }
 
     override fun reportStop(itemId: String, posMs: Long) {
-        if (reporting()) runCatching { send("POST", "/Sessions/Playing/Stopped", JSONObject().put("ItemId", raw(itemId)).put("PositionTicks", posMs * 10_000).apply { if (emby) put("PlaySessionId", session(itemId)) }) }
+        if (reporting()) runCatching { sendNow("POST", "/Sessions/Playing/Stopped", JSONObject().put("ItemId", raw(itemId)).put("PositionTicks", posMs * 10_000).apply { if (emby) put("PlaySessionId", session(itemId)) }) }
     }
 
     companion object {

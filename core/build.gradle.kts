@@ -77,6 +77,7 @@ kotlin {
             kotlin.srcDir("src/desktopMain/kotlin").apply {
                 exclude("com/andy/jellywave/core/**")
                 exclude("org/xmlpull/**")
+                exclude("com/andy/jellywave/jvmonly/**")
             }
             kotlin.srcDir("../shared/src")
             kotlin.srcDir("../shared/dj")

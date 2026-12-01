@@ -36,6 +36,33 @@ private fun jsSyncRequest(method: String, url: String, headers: String, bodyLati
 })()"""
 )
 
+/** Sends one request in the background; [done] gets the same text as jsSyncRequest returns. */
+private fun jsAsyncRequest(method: String, url: String, headers: String, bodyLatin1: String?, hasBody: Boolean, done: (String) -> Unit): Unit = js(
+    """{
+    try {
+        var x = new XMLHttpRequest();
+        x.open(method, url, true);
+        x.overrideMimeType('text/plain; charset=x-user-defined');
+        var lines = headers ? headers.split('\n') : [];
+        for (var i = 0; i < lines.length; i++) {
+            var at = lines[i].indexOf(':');
+            if (at > 0) { try { x.setRequestHeader(lines[i].substring(0, at), lines[i].substring(at + 1)); } catch (e) {} }
+        }
+        x.onload = function () { done(x.status + '\n' + (x.statusText || '') + '\n' + x.getAllResponseHeaders().replace(/\r\n/g, '\n') + '\u0000' + x.responseText); };
+        x.onerror = function () { done('0\nnetwork error'); };
+        x.ontimeout = function () { done('0\ntimed out'); };
+        x.timeout = 120000;
+        if (hasBody) {
+            var b = new Uint8Array(bodyLatin1.length);
+            for (var j = 0; j < bodyLatin1.length; j++) b[j] = bodyLatin1.charCodeAt(j) & 255;
+            x.send(b);
+        } else x.send();
+    } catch (e) {
+        done('0\n' + (e && e.message ? e.message : String(e)));
+    }
+}"""
+)
+
 /** Headers a browser won't let a page set (it sets them itself). */
 private val forbidden = setOf("accept-charset", "accept-encoding", "connection", "content-length", "cookie", "cookie2", "date", "dnt",
     "expect", "host", "keep-alive", "origin", "referer", "te", "trailer", "transfer-encoding", "upgrade", "via", "user-agent")
@@ -144,6 +171,35 @@ class Call internal constructor(private val client: OkHttpClient, private val re
         val headers = Headers(hs)
         val type = headers["Content-Type"]?.let { MediaType.parse(it) }
         return Response(r, code, statusText, headers, ResponseBody(bytes, type))
+    }
+
+    /** Sends the request without making the page wait (the PC's await() is execute(): see jvmonly/Await.kt). */
+    suspend fun await(): Response {
+        executed = true
+        if (canceled) throw IOException("Canceled")
+        val r = req
+        val headerText = r.headers.pairs.filter { it.first.lowercase() !in forbidden }
+            .let { hs -> if (r.body?.contentType != null && hs.none { it.first.equals("Content-Type", true) }) hs + ("Content-Type" to r.body.contentType.toString()) else hs }
+            .joinToString("\n") { "${it.first}:${it.second}" }
+        val body = r.body?.bytes()
+        val latin1 = body?.let { b -> val sb = StringBuilder(b.size); for (x in b) sb.append((x.toInt() and 0xFF).toChar()); sb.toString() }
+        val out = kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
+            jsAsyncRequest(r.method, r.url.toString(), headerText, latin1, body != null) { s -> if (cont.isActive) cont.resumeWith(Result.success(s)) }
+        }
+        return parse(r, out)
+    }
+
+    private fun parse(r: Request, out: String): Response {
+        val code = out.substringBefore('\n').toIntOrNull() ?: 0
+        if (code == 0) throw IOException("Couldn't reach ${r.url.host}: ${out.substringAfter('\n')}")
+        val rest = out.substringAfter('\n')
+        val statusText = rest.substringBefore('\n')
+        val headBlock = rest.substringAfter('\n').substringBefore('\u0000')
+        val bodyText = out.substringAfter('\u0000', "")
+        val bytes = ByteArray(bodyText.length) { (bodyText[it].code and 0xFF).toByte() }
+        val hs = headBlock.split('\n').filter { ':' in it }.map { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+        val headers = Headers(hs)
+        return Response(r, code, statusText, headers, ResponseBody(bytes, headers["Content-Type"]?.let { MediaType.parse(it) }))
     }
 
     fun enqueue(callback: Callback) {
