@@ -21,4 +21,15 @@ object WebHost {
     var keepScreenOn: ((Boolean) -> Unit)? = null
     /** Signing in with the Jellyfin page's sign-in (setup shows "Signing in…" meanwhile). */
     var signingIn by mutableStateOf(false)
+
+    /** Times [block] in the web version (printed to the browser's console), to see what keeps the page busy. */
+    inline fun <T> timed(label: String, block: () -> T): T {
+        if (!isWeb) return block()
+        val t = System.currentTimeMillis()
+        try {
+            return block()
+        } finally {
+            println("Sonicwave: $label took ${System.currentTimeMillis() - t} ms")
+        }
+    }
 }

@@ -23,12 +23,12 @@ object Quality {
         q
     }
 
-    private fun fetch(t: Track): String {
+    private suspend fun fetch(t: Track): String {
         if (t.source != Source.JELLYFIN || !Server.owns(t) || !Server.signedIn || Settings.offline) return t.container.uppercase()
         val base = JellyfinApi.apiBase(Server.kind, Settings.server)
         val req = Request.Builder().url("$base/Users/${Settings.userId}/Items/${t.id.substringAfter('~')}?Fields=MediaSources")
             .apply { (Server.api.authHeaders() + ("Accept" to "application/json")).forEach { (k, v) -> header(k, v) } }.build()
-        val o = Server.http.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body!!.string()) else return "" }
+        val o = Server.http.newCall(req).await().use { r -> if (r.isSuccessful) JSONObject(r.body!!.string()) else return "" }
         val src = o.optJSONArray("MediaSources")?.optJSONObject(0) ?: return ""
         val streams = src.optJSONArray("MediaStreams")
         val audio = (0 until (streams?.length() ?: 0)).map { streams!!.getJSONObject(it) }.firstOrNull { it.optString("Type") == "Audio" }

@@ -108,13 +108,13 @@ object Library {
         scope.launch {
             val (l, r, b) = withContext(Dispatchers.IO) {
                 Analysis.init()
-                Triple(readCache("local_tracks.json"), readCache(Servers.pk("jf_tracks.json")), readCache(Servers.pk("jf_books.json")))
+                WebHost.timed("reading the saved library") { Triple(readCache("local_tracks.json"), readCache(Servers.pk("jf_tracks.json")), readCache(Servers.pk("jf_books.json"))) }
             }
             local = l
             remote = r
             audiobooks = b
             extra.putAll(b.associateBy { it.key })
-            reindex()
+            WebHost.timed("indexing the library") { reindex() }
             loaded = true
             // Which server songs are kept from playing them (they play offline).
             scope.launch(Dispatchers.IO) { runCatching { PlayedCache.refresh() } }
@@ -341,7 +341,7 @@ object Library {
                 val favs = HashSet<String>()
                 val account = Settings.serverAccount
                 val tracks = try {
-                    Server.api.fetchTracks(favs)
+                    WebHost.timed("downloading the library") { Server.api.fetchTracks(favs) }
                 } catch (e: java.io.IOException) {
                     // A Plex server reached at a home address from outside (or the other way round): try its others.
                     if (!Server.api.reconnect()) throw e

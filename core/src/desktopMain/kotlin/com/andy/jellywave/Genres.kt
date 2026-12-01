@@ -44,7 +44,7 @@ object Genres {
         // One index for the whole library: asking about a few songs (a mix, a request) looks them up in it.
         if (i != null && (i.source === tracks || tracks.all { i.families.containsKey(it.key) })) return i.families
         val all = Library.visible().let { v -> if (v.size >= tracks.size) v else tracks }
-        return build(all).also { index = it }.families
+        return WebHost.timed("sorting genres") { build(all) }.also { index = it }.families
     }
 
     /** Each song's one main family (the Genres tab files every song under exactly one). Blocking the first time. */

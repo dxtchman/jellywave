@@ -145,9 +145,9 @@ object Lyrics {
 
     private fun mainArtist(s: String) = s.split(", ", " & ", " feat. ", " ft. ", " x ", " X ", "; ").first().trim()
 
-    private fun httpGet(url: String): String? {
+    private suspend fun httpGet(url: String): String? {
         val req = Request.Builder().url(url).header("User-Agent", "Sonicwave (https://github.com/dxtchman/jellywave)").build()
-        Server.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).await().use { r ->
             if (r.code == 404) return null
             if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
             return r.body?.string()
@@ -167,7 +167,7 @@ object Lyrics {
      * exact copy is used only if it's timed; otherwise every copy is searched for a timed one of the same length,
      * and words-only lyrics are the last resort.
      */
-    private fun lrclib(t: Track): String? {
+    private suspend fun lrclib(t: Track): String? {
         // Band names can contain "&" (Above & Beyond, Simon & Garfunkel), so the full name is tried before the
         // first of several credited artists.
         val names = listOf(t.albumArtist, t.artist.split(", ", "; ").first(), mainArtist(t.artist))
@@ -181,7 +181,7 @@ object Lyrics {
         return plain
     }
 
-    private fun lrclib(t: Track, artist: String): String? {
+    private suspend fun lrclib(t: Track, artist: String): String? {
         val title = clean(t.title)
         val secs = t.durationMs / 1000.0
         val base = "https://lrclib.net/api"
@@ -195,7 +195,7 @@ object Lyrics {
         }
 
         val results = ArrayList<JSONObject>()
-        fun search(query: String) {
+        suspend fun search(query: String) {
             val body = httpGet("$base/search?$query") ?: return
             val arr = JSONArray(body)
             for (i in 0 until arr.length()) results += arr.getJSONObject(i)

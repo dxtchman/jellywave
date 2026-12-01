@@ -134,7 +134,7 @@ object YourTaste {
             val history = PlayLog.all().filter { it.at < logStart }.map { MixPlay(it.key, it.at) } +
                 History.imported().mapNotNull { l -> l.key?.let { MixPlay(it, l.at) } }
             val songs = SmartMixes.songs(tracks, emptyList(), withTaste = false)
-            val m = TasteModel.build(events, history, songs, Genres.of(tracks), Sound.map, System.currentTimeMillis() / 1000)
+            val m = WebHost.timed("learning your taste") { TasteModel.build(events, history, songs, Genres.of(tracks), Sound.map, System.currentTimeMillis() / 1000) }
             model = m
             val nope = HashSet<String>()
             for (e in events.sortedBy { it.at }) when (e.kind) { Kind.DISLIKE -> nope += e.key; Kind.UNDISLIKE -> nope -= e.key; else -> {} }

@@ -58,5 +58,5 @@ object Upcoming {
         }
     }
 
-    private fun colors(art: String) { Library.artModel(art, 300)?.let { ArtColors.colors(it.toString()) } }
+    private suspend fun colors(art: String) { Library.artModel(art, 300)?.let { ArtColors.colors(it.toString()) } }
 }

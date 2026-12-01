@@ -143,7 +143,7 @@ object Mixes {
         if (cache.isEmpty() || !mine()) restore()
         if (key == cacheKey) return cache
         // A mistake in one mix must never take the app down: keep the last mixes instead.
-        val out = runCatching { generate(tracks, counts, recent) }.getOrElse { e ->
+        val out = runCatching { WebHost.timed("making the mixes") { generate(tracks, counts, recent) } }.getOrElse { e ->
             android.util.Log.e("JW-Mixes", "making mixes failed", e)
             return cached()
         }

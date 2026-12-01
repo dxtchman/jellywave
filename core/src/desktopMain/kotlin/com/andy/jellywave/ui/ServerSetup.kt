@@ -200,7 +200,7 @@ fun ServerSignIn(kind: ServerKind, done: () -> Unit) {
 private fun PasswordSignIn(kind: ServerKind, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     val same = Settings.serverKind == kind.name
-    var server by remember { mutableStateOf(if (same) Settings.server else if (kind == ServerKind.JELLYFIN) com.andy.jellywave.WebHost.jellyfinUrl.orEmpty() else "") }
+    var server by remember { mutableStateOf(Settings.server.takeIf { same && it.isNotBlank() } ?: if (kind == ServerKind.JELLYFIN) com.andy.jellywave.WebHost.jellyfinUrl.orEmpty() else "") }
     var user by remember { mutableStateOf(if (same) Settings.userName else "") }
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

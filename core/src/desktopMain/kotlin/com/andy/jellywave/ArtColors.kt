@@ -18,31 +18,38 @@ object ArtColors {
     private val songCache = HashMap<String, IntArray>()
 
     /** The song's three colors from its cover, for the waveform, the cover's ring and the play button. */
-    fun song(url: String): IntArray? {
+    suspend fun song(url: String): IntArray? {
         synchronized(cache) { songCache[url]?.let { return it } }
         colors(url)
         return synchronized(cache) { songCache[url] }
     }
 
-    fun vibrant(url: String): Int? = colors(url)?.first
+    suspend fun vibrant(url: String): Int? = colors(url)?.first
 
     /** The cover's vivid color, and its other strong colors, most striking first. */
-    fun colors(url: String): Pair<Int, List<Int>>? {
+    suspend fun colors(url: String): Pair<Int, List<Int>>? {
         synchronized(cache) { cache[url]?.let { return it } }
         // Several parts of the window ask for the same cover at once: one of them works it out, the rest wait for it.
-        val lock = synchronized(working) { working.getOrPut(url) { Any() } }
-        synchronized(lock) {
+        val lock = synchronized(working) { working.getOrPut(url) { kotlinx.coroutines.sync.Mutex() } }
+        lock.lock()
+        try {
             synchronized(cache) { cache[url]?.let { return it } }
-            return try { load(url) } finally { synchronized(working) { working.remove(url) } }
+            return load(url)
+        } finally {
+            lock.unlock()
+            synchronized(working) { working.remove(url) }
         }
     }
 
-    private val working = HashMap<String, Any>()
+    private val working = HashMap<String, kotlinx.coroutines.sync.Mutex>()
 
-    private fun load(url: String): Pair<Int, List<Int>>? {
-        val img = runCatching {
-            Server.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
-        }.getOrNull() ?: return null
+    /** The cover picture (the request doesn't make the web version's page wait). */
+    private suspend fun image(url: String): Image? = runCatching {
+        Server.http.newCall(Request.Builder().url(url).build()).await().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
+    }.getOrNull()
+
+    private suspend fun load(url: String): Pair<Int, List<Int>>? {
+        val img = image(url) ?: return null
         // The song's colors are wanted even for a cover with no colors of its own (black and white).
         val song = runCatching { SongGradient.of(pixels(img, 48)) }.getOrNull()
         val c = ranked(img)
@@ -57,11 +64,9 @@ object ArtColors {
     private val blurCache = HashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
 
     /** The cover blurred heavily (once, small), for the player's background. */
-    fun blurred(url: String): androidx.compose.ui.graphics.ImageBitmap? {
+    suspend fun blurred(url: String): androidx.compose.ui.graphics.ImageBitmap? {
         synchronized(blurCache) { blurCache[url]?.let { return it } }
-        val img = runCatching {
-            Server.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
-        }.getOrNull() ?: return null
+        val img = image(url) ?: return null
         val n = 96
         val surf = Surface.makeRasterN32Premul(n, n)
         val paint = org.jetbrains.skia.Paint().apply { imageFilter = org.jetbrains.skia.ImageFilter.makeBlur(7f, 7f, org.jetbrains.skia.FilterTileMode.CLAMP) }
