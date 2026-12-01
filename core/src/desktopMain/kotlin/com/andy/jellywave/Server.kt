@@ -351,6 +351,33 @@ object Servers {
         }
     }
 
+    /**
+     * Puts the account signed in now back in the saved list when it isn't there (an older version could sign in without
+     * listing it), from the sign-in in use, so it can be found again after switching away.
+     */
+    fun ensureActiveListed() {
+        if (!Server.signedIn || Settings.serverAccount.isEmpty()) return
+        val list = all()
+        if (list.any { it.id == Settings.serverAccount }) return
+        save(
+            list + ServerAccount(
+                Settings.serverAccount, ServerKind.of(Settings.serverKind), Settings.server, Settings.userId, Settings.userName,
+                Settings.token, Settings.serverName, Settings.serverNs, Settings.plexMachine,
+            ),
+        )
+    }
+
+    /**
+     * Puts the active account aside without forgetting it (its saved songs, downloads and history stay for when it's
+     * used again): nothing of it shows until another account is signed in. Sonicwave Web inside Jellyfin does this when
+     * someone else is signed in to Jellyfin's page, so nobody sees the last person's music.
+     */
+    fun leave() {
+        if (Settings.serverAccount.isEmpty() && !Server.signedIn) return
+        Library.unloadRemote()
+        apply(null)
+    }
+
     /** Signs out of the active server (keeps it saved so it can be signed in again). */
     suspend fun signOut() {
         val a = active()

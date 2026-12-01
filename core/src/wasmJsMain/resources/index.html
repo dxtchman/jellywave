@@ -43,7 +43,11 @@
       try {
         var c = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
         var servers = (c.Servers || []).filter(function (x) { return x.AccessToken && x.UserId; });
-        servers.sort(function (a, b) { return (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0); });
+        var here = location.origin.toLowerCase();
+        var at = function (x) {
+          return [x.ManualAddress, x.LocalAddress, x.RemoteAddress].some(function (a) { return a && String(a).toLowerCase().indexOf(here) === 0; }) ? 1 : 0;
+        };
+        servers.sort(function (a, b) { return (at(b) - at(a)) || ((b.DateLastAccessed || 0) - (a.DateLastAccessed || 0)); });
         if (servers.length) who = servers[0].UserId;
       } catch (e) {}
       var norm = function (u) { return String(u || '').replace(/-/g, '').toLowerCase(); };
@@ -65,15 +69,25 @@
       return;
     }
     // What the loading screen says, and taking it away (the app does both once it has drawn). If something went wrong
-    // and the app never says so, it goes after a minute anyway rather than hiding the page for good.
+    // and the app never says so, it goes after a minute anyway rather than hiding the page for good, and this device
+    // gets Jellyfin's own Music for a few days (hook.js reads "sonicwave-failed"; a start that works clears it).
     globalThis.swLoading = function (text) { var w = document.getElementById('loading-what'); if (w) w.textContent = text; };
-    globalThis.swLoaded = function () {
+    var started = false;
+    function hideLoading() {
       var l = document.getElementById('loading');
       if (!l || l.classList.contains('gone')) return;
       l.classList.add('gone');
       setTimeout(function () { l.remove(); }, 400);
+    }
+    globalThis.swLoaded = function () {
+      started = true;
+      try { localStorage.removeItem('sonicwave-failed'); } catch (e) {}
+      hideLoading();
     };
-    setTimeout(globalThis.swLoaded, 60000);
+    setTimeout(function () {
+      if (!started) { try { localStorage.setItem('sonicwave-failed', String(Date.now())); } catch (e) {} }
+      hideLoading();
+    }, 60000);
     // In the color picked in the app (Settings → Look), which it leaves here for next time.
     try { var accent = localStorage.getItem('sonicwave-accent'); if (accent) document.documentElement.style.setProperty('--sw-accent', accent); } catch (e) {}
     // Stalls of the page (Chrome reports them) and the app's own timings, with when they happened (ms after the page

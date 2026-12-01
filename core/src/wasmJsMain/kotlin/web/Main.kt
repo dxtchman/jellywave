@@ -38,7 +38,7 @@ private const val DATA_DIR = "/sonicwave"
  * index.html reads the saved files in first, then loads this. A narrow window gets the phone layout, a wide one the
  * PC's, exactly as the PC app does.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun main() {
     // The loading screen (index.html) stays up until the app has drawn the library: reading a big saved library in and
     // drawing it the first time takes a few seconds on a phone, which was a blank, stuck-looking page before.
@@ -76,12 +76,13 @@ fun main() {
     WebHost.keepScreenOn = { on -> jsWakeLock(on) }
     WebHost.readTracks = { path -> readSavedTracks(path) }
     WebHost.timed("starting up") { startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") } }
-    // A picture of someone else's main screen (another account signed in since) never shows.
-    jsKeepSnapshotOf(if (Server.signedIn) com.andy.jellywave.Settings.userId else "")
     // The loading screen's wave in the color picked in Settings → Look, next time.
     runCatching { jsSaveAccent(cssColor(com.andy.jellywave.ui.JW.accent.toArgb())) }
-    val token = if (jellyfin != null) jsJellyfinToken() else null
-    if (jellyfin != null && token != null && !Server.signedIn) signInFromJellyfin(jellyfin, token)
+    // Inside Jellyfin: always whoever is signed in to Jellyfin's page (see followJellyfinUser).
+    val page = if (jellyfin != null) jsJellyfinSignIn() else null
+    if (jellyfin != null && page != null) followJellyfinUser(jellyfin, page.substringBefore('\n'), page.substringAfter('\n', ""))
+    // A picture of someone else's main screen (another account signed in since) never shows.
+    jsKeepSnapshotOf(if (Server.signedIn) com.andy.jellywave.Settings.userId else "")
     ComposeViewport(document.body!!) {
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
@@ -98,13 +99,21 @@ fun main() {
                 .focusable()
                 .onKeyEvent { e -> webKeys(e, focus, inputMode) },
         ) {
-            DesktopWindowContent(DATA_DIR)
+            // A TV remote or the keyboard's arrow keys move between buttons: the one picked shows plainly (a 30% wash, where
+            // it's a faint 10% normally). Touch and mouse don't pick buttons this way, so taps look the same as ever.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalRippleConfiguration provides androidx.compose.material3.RippleConfiguration(
+                    rippleAlpha = androidx.compose.material.ripple.RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.30f, hoveredAlpha = 0.08f, pressedAlpha = 0.10f),
+                ),
+            ) {
+                DesktopWindowContent(DATA_DIR)
+            }
         }
         androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { root.requestFocus() } }
         // Away with the loading screen once the saved library is in and has been drawn (a first visit has none to read:
         // the app's own loading page then shows the songs coming in).
         androidx.compose.runtime.LaunchedEffect(Unit) {
-            androidx.compose.runtime.snapshotFlow { com.andy.jellywave.Library.loaded }.first { it }
+            androidx.compose.runtime.snapshotFlow { com.andy.jellywave.Library.loaded && !WebHost.signingIn }.first { it }
             androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
             println("Sonicwave: library on screen")
@@ -141,11 +150,42 @@ private fun webKeys(e: KeyEvent, focus: androidx.compose.ui.focus.FocusManager, 
 }
 
 /**
- * First visit from inside Jellyfin: signed in as whoever is signed in to Jellyfin's page, by approving a Quick Connect
- * code with that page's sign-in. If it doesn't work, the usual sign-in shows (Jellyfin, with the address filled in).
+ * Inside Jellyfin, Sonicwave is always whoever is signed in to Jellyfin's page, so on a shared computer nobody sees the
+ * last person's music: the same person as before, nothing changes; someone signed in here before, their account (at
+ * this page's address); someone new, the last account is put aside (kept, not forgotten) and they're signed in with the
+ * page's sign-in, or get the usual sign-in if that doesn't work. Not knowing who it is (an older Jellyfin page), the
+ * sign-in kept here stays.
  */
-private fun signInFromJellyfin(server: String, token: String) {
+private fun followJellyfinUser(server: String, token: String, userId: String) {
+    if (!Server.signedIn) {
+        signInFromJellyfin(server, token, setupIfItFails = false)
+        return
+    }
+    if (userId.isEmpty()) return
+    fun norm(s: String) = s.replace("-", "").lowercase()
+    fun theirs(a: com.andy.jellywave.ServerAccount) = a.kind == com.andy.jellywave.ServerKind.JELLYFIN && norm(a.userId) == norm(userId)
+    // The account in use is listed (so it's found again after switching away), and if it's theirs, that's that: the
+    // sign-in in use is what counts, listed or not.
+    Servers.ensureActiveListed()
+    if (com.andy.jellywave.Settings.serverKind == com.andy.jellywave.ServerKind.JELLYFIN.name && norm(com.andy.jellywave.Settings.userId) == norm(userId)) return
+    val saved = Servers.all().firstOrNull { theirs(it) }
+    if (saved != null) {
+        val here = if (com.andy.jellywave.ServerAddress.normalize(saved.url) == com.andy.jellywave.ServerAddress.normalize(server)) saved else saved.copy(url = server)
+        if (here != saved) Servers.update(here)
+        Servers.switchTo(here)
+        return
+    }
+    Servers.leave()
+    signInFromJellyfin(server, token, setupIfItFails = true)
+}
+
+/**
+ * Signed in as whoever is signed in to Jellyfin's page, by approving a Quick Connect code with that page's sign-in. If
+ * it doesn't work, the usual sign-in shows (Jellyfin, with the address filled in).
+ */
+private fun signInFromJellyfin(server: String, token: String, setupIfItFails: Boolean) {
     WebHost.signingIn = true
+    jsLoading("Signing in…")
     UiState.scope.launch {
         delay(300) // let "Signing in…" show first
         runCatching { JellyfinApi.fromHostLogin(server, token) }
@@ -153,6 +193,7 @@ private fun signInFromJellyfin(server: String, token: String) {
                 Servers.add(a)
                 Setup.close(true)
             }
+            .onFailure { if (setupIfItFails) Setup.add() }
         WebHost.signingIn = false
     }
 }
@@ -166,14 +207,22 @@ private fun jsBackTo(home: String): Unit = js(
     "{ if (document.referrer && document.referrer.indexOf(home) === 0 && history.length > 1) history.back(); else location.assign(home); }"
 )
 
-/** The token Jellyfin's own web page signed in with in this browser (the server it used last), or null. */
-private fun jsJellyfinToken(): String? = js(
+/**
+ * Who is signed in to Jellyfin's own web page in this browser: its token and user id ("token\nuserId"), from this
+ * server's entry if it has one, else the server it used last; or null when nobody is.
+ */
+private fun jsJellyfinSignIn(): String? = js(
     """(function () {
     try {
-        const c = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
-        const s = (c.Servers || []).filter(function (x) { return x.AccessToken; });
-        s.sort(function (a, b) { return (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0); });
-        return s.length ? s[0].AccessToken : null;
+        var c = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+        var s = (c.Servers || []).filter(function (x) { return x.AccessToken; });
+        if (!s.length) return null;
+        var here = location.origin.toLowerCase();
+        var at = function (x) {
+            return [x.ManualAddress, x.LocalAddress, x.RemoteAddress].some(function (a) { return a && String(a).toLowerCase().indexOf(here) === 0; }) ? 1 : 0;
+        };
+        s.sort(function (a, b) { return (at(b) - at(a)) || ((b.DateLastAccessed || 0) - (a.DateLastAccessed || 0)); });
+        return s[0].AccessToken + '\n' + (s[0].UserId || '');
     } catch (e) { return null; }
 })()"""
 )

@@ -8,13 +8,15 @@
         if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0]))) return;
     } catch (e) { return; }
 
-    // TVs keep Jellyfin's Music for now: Sonicwave's remote-control navigation has no visible focus yet. (Jellyfin's
-    // page marks its TV layout with layout-tv; the TV apps' browsers say so in their user agent.)
-    function isTv() {
-        return document.documentElement.classList.contains('layout-tv') ||
-            /Web0S|webOS|Tizen|SMART-TV|SmartTV|HbbTV|AFT[A-Z]|CrKey|Android TV|GoogleTV|BRAVIA|Roku|PlayStation|Xbox/i.test(navigator.userAgent);
-    }
-    if (isTv()) return;
+    // Sonicwave didn't get going on this device lately (index.html notes when it doesn't start within a minute): Music
+    // stays Jellyfin's own for a few days, so nobody is stuck. A start that works clears it.
+    try {
+        var failed = +localStorage.getItem('sonicwave-failed');
+        if (failed && Date.now() - failed < 3 * 86400000) return;
+    } catch (e) {}
+
+    // TVs too (LG and Samsung's Jellyfin apps are Jellyfin's web page; recent ones have new enough browsers): the
+    // remote's arrows move between Sonicwave's buttons (the one picked shows), OK presses it, Back goes back.
 
     var sonicwave = new URL('sonicwave/', location.href.split('#')[0]).href;
 
@@ -28,7 +30,7 @@
     document.addEventListener('click', function (e) {
         if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-        if (a && isMusic(a.href) && !isTv()) {
+        if (a && isMusic(a.href)) {
             e.preventDefault();
             e.stopImmediatePropagation();
             location.assign(sonicwave);
@@ -39,7 +41,7 @@
     ['pushState', 'replaceState'].forEach(function (name) {
         var original = history[name];
         history[name] = function (state, title, url) {
-            if (url != null && isMusic(url) && !isTv()) {
+            if (url != null && isMusic(url)) {
                 location.assign(sonicwave);
                 return;
             }
@@ -48,7 +50,7 @@
     });
 
     // Back or forward onto Music, or a Music address opened directly.
-    function check() { if (isMusic(location.href) && !isTv()) location.replace(sonicwave); }
+    function check() { if (isMusic(location.href)) location.replace(sonicwave); }
     window.addEventListener('popstate', check);
     window.addEventListener('hashchange', check);
     check();

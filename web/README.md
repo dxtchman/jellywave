@@ -92,8 +92,11 @@ The DJ's voice needs the PC's voice service reachable from the browser.
   it.
 - Phone browsers' on-screen keyboards haven't been tried yet. Compose for the web 1.7 handles key presses, and
   newer versions handle on-screen keyboards better.
-- It needs WebAssembly with garbage collection: older browsers, most TVs (before about 2025) and the older Jellyfin
-  Media Player keep Jellyfin's own Music (`hook.js` checks). TVs keep it too for now: the arrow keys move focus and
-  Back works, but there's no visible focus on most buttons yet.
+- It needs WebAssembly with garbage collection: older browsers, TVs from before about 2025 and the older Jellyfin
+  Media Player keep Jellyfin's own Music (`hook.js` checks). LG and Samsung's Jellyfin apps are Jellyfin's web page,
+  so newer ones get Sonicwave: the remote's arrows move between buttons (the picked one shows), OK presses it, Back
+  goes back. Android TV's and Roku's Jellyfin apps are their own apps, not the web page, so they keep their Music.
+- A device where Sonicwave doesn't start within a minute gets Jellyfin's own Music for three days (`index.html` notes
+  it, `hook.js` reads it; a start that works clears it).
 - Heavy work (sorting genres, making mixes) runs on the page's one thread, so the page can pause for about a second
   after a sync. The browser console shows how long each step takes ("Sonicwave: … took … ms").
