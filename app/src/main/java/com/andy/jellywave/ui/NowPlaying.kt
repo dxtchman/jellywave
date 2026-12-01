@@ -670,10 +670,17 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             // The icons a size up from the rest of the player's small buttons.
             val icon = 30.dp
             androidx.compose.animation.Crossfade(t, Modifier.fillMaxWidth(), tween(SONG_FADE_MS), label = "title") { s ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    // A title that's a little too long shrinks to fit on one line (down to 17); only longer ones scroll.
+                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                    val full = remember(s.title) {
+                        measurer.measure(s.title, androidx.compose.ui.text.TextStyle(fontSize = 23.sp, fontWeight = FontWeight.Bold), softWrap = false, maxLines = 1).size.width
+                    }
+                    val room = constraints.maxWidth
+                    val size = if (full <= room || full == 0) 23.sp else (23f * room / full * 0.98f).coerceAtLeast(17f).sp
                     // The title sweeps through the song's colors.
                     Text(
-                        s.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
+                        s.title, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
                         modifier = Modifier.basicMarquee(),
                         style = if (songPalette.size >= 2) androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(songPalette)))
                         else androidx.compose.material3.LocalTextStyle.current,
