@@ -1,13 +1,28 @@
 # Sonicwave Web
 
-The same app as on the iPhone (`core/src/commonMain`), running in a browser as WebAssembly. The browser-only parts
-are in `core/src/wasmJsMain`:
+The PC app itself, running in a browser as WebAssembly: its code (`core/src/desktopMain`, `shared/src`,
+`shared/dj`) compiled for the browser too, so the web version looks and works exactly like it: the Android phone
+layout in a narrow window, the PC's sidebar layout in a wide one. The browser-only parts are in `core/src/wasmJsMain`:
 
-- `WebPlatform.kt`: settings in localStorage, the app's files (library cache, queue, history) in IndexedDB, the
-  screen kept on with the Screen Wake Lock, pictures and files saved as downloads.
-- `WebEngine.kt`: the player. Two `<audio>` elements, the next song loading while one plays, and the browser's media
-  session for media keys, the lock screen and Android's notification.
+- `kotlin/jvm/`: stand-ins, under the same names, for the Java the PC code uses: `System`, `Thread`, `String.format`
+  and friends for each package (`packages/`), `java.util` (dates, locales, executors as tasks on the page's one
+  thread), `java.io` (files kept in IndexedDB), `java.net`/`security`/`nio`/`text`/`time`, `org.json` (on the
+  browser's `JSON.parse`, fields converted on demand), OkHttp (requests through `XMLHttpRequest`; `Call.await()`
+  doesn't make the page wait), Swing's main thread, and "none available" versions of sound lines, MIDI, folder
+  pickers and tag reading. A browser can't sleep: `Thread.sleep` ends that "thread" instead of freezing the page.
+- `resources/sonicwave-audio.js` and `kotlin/web/WebEngine.kt`: the player, on Web Audio. Two players with gapless
+  changes; the PC's EQ (bands, Q, 105 Hz and 7.5 kHz shelves, headphone correction, the shared clipping guard),
+  balance, width and mono, a limiter, volume leveling, the duck and the DJ's voice; Automix and crossfade blends
+  scheduled on the audio clock with the shared `AutomixCore` curves. The DJ Deck: the browser pulls the shared
+  engine's mix block by block and decodes songs with Web Audio.
+- `kotlin/web/Main.kt`: starts the PC app (`startDesktop`, `DesktopWindowContent`) and tells it, through `WebHost`,
+  that it's in a browser (and which Jellyfin it's served from).
 - `resources/index.html`: reads the saved files out of IndexedDB before the app starts.
+
+On the PC nothing here is used: `WebHost` stays off, and `desktopMain/kotlin/com/andy/jellywave/jvmonly/` holds the
+PC-only versions of the few things the browser does differently.
+
+The iPhone app (`iosApp/`) shows this same build, bundled inside it, in a full-screen web view.
 
 ## Build and run
 
@@ -22,7 +37,7 @@ server only needs to send `.wasm` files as `application/wasm`. To try it locally
 python3 -m http.server 8099 -d core/build/dist/wasmJs/productionExecutable
 ```
 
-(`.claude/launch.json` has the same as `sonicwave-web`.) It's about 16 MB, or about 5 MB with gzip/brotli. The
+(`.claude/launch.json` has the same as `sonicwave-web`.) It's about 19 MB, or about 6 MB with gzip/brotli. The
 browser keeps it after the first visit.
 
 ## Jellyfin
@@ -63,19 +78,11 @@ Jellyfin back as it was.
 
 It needs WebAssembly garbage collection: Chrome or Edge 119+, Firefox 120+, Safari 18.2+.
 
-## Not in the web version yet
+## Not in the web version
 
-These need the Web Audio API in place of plain `<audio>`:
-- the equalizer, crossfade and Automix blends
-- even loudness above 0 dB
-- the DJ's voice over the music
-- the spectrum
-
-Not possible in a browser, or not worth it there: downloads for offline (only the browser cache), local music
-folders, exclusive or bit-perfect output.
-
-Like the iPhone app, it doesn't have the newest Android features yet. Moving them into `core/src/commonMain` brings
-them to the iPhone and the web together.
+Not possible in a browser, or not worth it there: offline downloads (only the browser cache), local music folders,
+exclusive or bit-perfect output, MIDI DJ controllers (Web MIDI could come later), room tuning with the microphone.
+The DJ's voice needs the PC's voice service reachable from the browser.
 
 ## Known limits
 
@@ -83,3 +90,7 @@ them to the iPhone and the web together.
   it.
 - Phone browsers' on-screen keyboards haven't been tried yet. Compose for the web 1.7 handles key presses, and
   newer versions handle on-screen keyboards better.
+- It needs WebAssembly with garbage collection: older browsers, most TVs and the older Jellyfin Media Player keep
+  Jellyfin's own Music (`hook.js` checks). TVs are left out until there's remote-control navigation.
+- Heavy work (sorting genres, making mixes) runs on the page's one thread, so the page can pause for about a second
+  after a sync. The browser console shows how long each step takes ("Sonicwave: … took … ms").
