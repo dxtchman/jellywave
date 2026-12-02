@@ -132,6 +132,8 @@ object Dj {
 
     /** Gets the always-ready lines made by the PC and saved on the phone (once; they're kept). */
     fun prepareFallbacks() = worker.execute {
+        // The web version has no PC voice to wait for (and a browser can't wait by sleeping).
+        if (WebHost.isWeb) return@execute
         val until = System.currentTimeMillis() + 60_000
         while (!PcVoice.usable() && System.currentTimeMillis() < until) Thread.sleep(500)
         (greetings() + setChanges + acks).forEach { if (!PcVoice.ready(it)) DjVoice.prepare(it) }
@@ -270,7 +272,8 @@ object Dj {
      * it's ready the moment it's needed), unless that song has already started.
      */
     private fun aiLater(key: String, line: String, facts: JSONObject, max: Int) {
-        if (!Settings.djAi) return
+        // Only worth it when the PC can voice it, which the web version can't.
+        if (!Settings.djAi || WebHost.isWeb) return
         writerExec.execute {
             val better = aiNow(line, facts, max)
             if (better == line) return@execute
@@ -520,6 +523,9 @@ object Dj {
      * so the voice came in late): wait for the connection first, up to a minute.
      */
     private fun voiceAhead(line: String) {
+        // The web version has no PC voice: waiting for it (by sleeping, which a browser can't do) stopped the DJ
+        // from ever being ready there.
+        if (WebHost.isWeb) return
         val until = System.currentTimeMillis() + 60_000
         while (!PcVoice.usable() && System.currentTimeMillis() < until) Thread.sleep(500)
         if (!PcVoice.ready(line)) {

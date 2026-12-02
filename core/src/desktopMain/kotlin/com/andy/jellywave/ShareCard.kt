@@ -43,7 +43,7 @@ object ShareCard {
     suspend fun cover(ctx: Context, t: Track): Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val url = Library.artModel(t.art, 600)?.toString() ?: return@withContext null
         runCatching {
-            Server.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
+            Server.http.newCall(Request.Builder().url(url).build()).await().use { r -> r.body?.bytes()?.let { Image.makeFromEncoded(it) } }
         }.getOrNull()
     }
 

@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 object WebHost {
     /** Running in a browser. */
     var isWeb = false
+    /** A browser on a touch screen (a phone or tablet): hints say "hold", not "right click". */
+    var touchScreen = false
     /** The Jellyfin server this page is served from (Sonicwave Web inside Jellyfin), or null. */
     var jellyfinUrl: String? = null
     /** Back to the Jellyfin page Sonicwave was opened from, or null when it wasn't opened from Jellyfin. */

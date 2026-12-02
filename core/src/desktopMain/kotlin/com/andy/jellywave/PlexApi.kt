@@ -149,7 +149,7 @@ class PlexApi(private val ns: String) : MediaServer {
             .associate { it.str("title").lowercase() to "plximg:${it.str("thumb")}" }
     }
 
-    override fun artistItem(name: String): ServerArtist? {
+    override suspend fun artistItem(name: String): ServerArtist? {
         val a = findArtist(name) ?: return null
         val mbid = a.optJSONArray("Guid")?.let { g ->
             (0 until g.length()).map { g.getJSONObject(it).str("id") }.firstOrNull { it.startsWith("mbid://") }?.removePrefix("mbid://")
@@ -157,7 +157,7 @@ class PlexApi(private val ns: String) : MediaServer {
         return ServerArtist(a.str("ratingKey"), a.str("title"), a.str("summary"), mbid)
     }
 
-    override fun similarArtists(artistId: String): List<String> =
+    override suspend fun similarArtists(artistId: String): List<String> =
         metadata(get("/library/metadata/$artistId")).firstOrNull()?.let { tags(it, "Similar") }.orEmpty()
 
     override suspend fun audiobooks(): List<Track> = emptyList()

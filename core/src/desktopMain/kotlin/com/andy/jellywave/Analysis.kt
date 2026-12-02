@@ -372,8 +372,8 @@ object Waveforms {
         w
     }
 
-    /** This song's bars from the server's waves file, or null if the server has none for it. */
-    private fun fetch(t: Track): ByteArray? {
+    /** This song's bars from the server's waves file, or null if the server has none for it. (await: no page wait on the web.) */
+    private suspend fun fetch(t: Track): ByteArray? {
         if (!Server.online()) return null
         val (url, range) = Analysis.serverWaveRange(t.key) ?: return null
         val req = Request.Builder()
@@ -381,7 +381,7 @@ object Waveforms {
             .header("Authorization", Server.authHeader())
             .header("Range", "bytes=${range.first}-${range.last}")
             .build()
-        Server.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).await().use { r ->
             // Anything but the exact piece (a server that ignores Range sends the whole file) is skipped.
             if (r.code != 206) return null
             val b = r.body?.bytes() ?: return null

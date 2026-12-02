@@ -79,11 +79,12 @@ object AiKaraoke {
 
     private class Reply(val code: Int, val body: JSONObject)
 
+    // await(): the web version doesn't make the page wait (Sing mode asks every few seconds while the PC works).
     private suspend fun post(path: String, body: JSONObject): Reply? = withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url(base() + path).header("Authorization", Server.authHeader())
                 .post(body.toString().toRequestBody(json)).build()
-            Server.http.newCall(req).execute().use { r ->
+            Server.http.newCall(req).await().use { r ->
                 val text = r.body?.string().orEmpty()
                 // 502/504: the PC is off or the tunnel is down. Leave it alone for a few minutes.
                 if (r.code == 502 || r.code == 503 || r.code == 504) { downUntil = System.currentTimeMillis() + 5 * 60_000; return@use null }
@@ -105,7 +106,7 @@ object AiKaraoke {
             val req = Request.Builder().url(base() + "upload?id=${uploadId(t)}&ext=$ext")
                 .header("Authorization", Server.authHeader())
                 .post(f.asRequestBody("application/octet-stream".toMediaType())).build()
-            Server.http.newCall(req).execute().use { r ->
+            Server.http.newCall(req).await().use { r ->
                 if (r.code == 413 || r.code == 404) uploadsBlocked = true // the web server doesn't take uploads (yet)
                 r.isSuccessful
             }

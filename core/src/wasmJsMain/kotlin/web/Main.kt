@@ -38,12 +38,24 @@ private const val DATA_DIR = "/sonicwave"
  * index.html reads the saved files in first, then loads this. A narrow window gets the phone layout, a wide one the
  * PC's, exactly as the PC app does.
  */
-@OptIn(ExperimentalComposeUiApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun main() {
+    // The page reads the saved files while this code loads (index.html): the app starts once they're in.
+    println("Sonicwave: app code loaded")
+    jsWhenFilesReady { startApp() }
+}
+
+private fun jsWhenFilesReady(go: () -> Unit): Unit = js("{ if (globalThis.swWhenFilesReady) globalThis.swWhenFilesReady(go); else go(); }")
+
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+private fun startApp() {
     // The loading screen (index.html) stays up until the app has drawn the library: reading a big saved library in and
     // drawing it the first time takes a few seconds on a phone, which was a blank, stuck-looking page before.
     jsLoading("Opening your library…")
     WebHost.isWeb = true
+    WebHost.touchScreen = jsTouchScreen()
+    // A browser draws the whole page again for every frame of any animation (a phone's 1440x3120 screen, for a record
+    // turning in the corner): animations go at the pace the PC uses without a graphics card (about 25-30 a second).
+    com.andy.jellywave.ui.DesktopUi.software = true
     println("Sonicwave: app started")
     jsStarted()
     // Served from a Jellyfin server's web folder (…/web/sonicwave/): that's the server, the way back is there, and
@@ -362,3 +374,6 @@ private fun jsKeepSnapshotOf(user: String): Unit = js(
     } catch (e) {}
 }"""
 )
+
+/** A touch screen as the main way in (a phone or tablet, not a computer with a touch pad). */
+private fun jsTouchScreen(): Boolean = js("!!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)")

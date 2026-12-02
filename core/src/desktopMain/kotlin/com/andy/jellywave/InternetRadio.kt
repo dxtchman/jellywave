@@ -55,36 +55,40 @@ object RadioBrowser {
     @Volatile private var host: String? = null
 
     /** The directory's servers (it asks apps to pick one of them, not a fixed one). */
-    private fun hosts(): List<String> = runCatching {
+    private suspend fun hosts(): List<String> = runCatching {
         val req = Request.Builder().url("https://all.api.radio-browser.info/json/servers").header("User-Agent", AGENT).build()
-        Server.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).await().use { r ->
             val a = JSONArray(r.body?.string() ?: "[]")
             (0 until a.length()).map { a.getJSONObject(it).str("name") }.filter { it.isNotBlank() }.distinct().shuffled()
         }
     }.getOrDefault(emptyList()).ifEmpty { fallback.shuffled() }
 
-    private fun get(path: String): String {
+    // await(): the web version doesn't make the page wait for the directory. The server that worked last time is
+    // asked first, and the list of servers only fetched when it doesn't answer.
+    private suspend fun get(path: String): String {
         val tried = ArrayList<String>()
         var last: Exception? = null
-        for (h in listOfNotNull(host) + hosts()) {
-            if (h in tried) continue
+        suspend fun attempt(h: String): String? {
+            if (h in tried || tried.size >= 3) return null
             tried += h
-            try {
+            return try {
                 val req = Request.Builder().url("https://$h$path").header("User-Agent", AGENT).build()
-                Server.http.newCall(req).execute().use { r ->
+                Server.http.newCall(req).await().use { r ->
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                     host = h
-                    return r.body?.string().orEmpty()
+                    r.body?.string().orEmpty()
                 }
             } catch (e: Exception) {
                 last = e
+                null
             }
-            if (tried.size >= 3) break
         }
+        host?.let { h -> attempt(h)?.let { return it } }
+        for (h in hosts()) attempt(h)?.let { return it }
         throw IOException("Couldn't reach the radio directory", last)
     }
 
-    private fun stations(path: String): List<Station> = parse(get(path))
+    private suspend fun stations(path: String): List<Station> = parse(get(path))
 
     /** Stations from the directory's JSON: only ones that worked when last checked. Plain JVM, so it's unit tested. */
     fun parse(json: String): List<Station> {

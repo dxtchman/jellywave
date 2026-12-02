@@ -15,6 +15,9 @@ import kotlin.math.pow
  * volume leveling, speed, the duck under the DJ's voice and the DJ's voice itself. The media session shows what's
  * playing on the lock screen and media keys.
  */
+/** How long before the next song is needed that it goes into its player (see WebEngine.nextLoaded). */
+private const val LOAD_AHEAD_MS = 45_000L
+
 class WebEngine : AudioEngine {
     override val supportsEq = true
     override val supportsCrossfade = true
@@ -27,6 +30,12 @@ class WebEngine : AudioEngine {
     private var nextItem: EngineItem? = null
     private var nextPlan: AutomixCore.Plan? = null
     private var nextFailed = false
+    /**
+     * Whether the next song is in its player yet. It's loaded only in the last [LOAD_AHEAD_MS] before it's needed: a
+     * player downloads its song straight away, and the next one downloading from the start of every song took the
+     * connection from the song playing (seeking in it, on a phone, took seconds).
+     */
+    private var nextLoaded = false
     private var volume = 1f
     private var even = false
     private var speed = 1f
@@ -55,9 +64,21 @@ class WebEngine : AudioEngine {
 
     // ------------------------------------------------------------------ blends
 
+    /** Puts the next song in the free player once the one playing is near where it hands over (see [nextLoaded]). */
+    private fun maybeLoadNext() {
+        val next = nextItem ?: return
+        if (nextLoaded || blendFrom >= 0 || curItem == null) return
+        val until = (nextPlan?.switchAt ?: durationMs()) - positionMs()
+        if (durationMs() <= 0 && nextPlan == null) return
+        if (until > LOAD_AHEAD_MS) return
+        jsLoad(other(), next.url, (nextPlan?.nextStart ?: 0L) / 1000.0)
+        nextLoaded = true
+    }
+
     private fun tick() {
         val now = jsNowMs()
         if (blendFrom >= 0 && now >= blendEndsAt) finishBlend()
+        maybeLoadNext()
         val plan = nextPlan ?: return
         val next = nextItem ?: return
         if (blendFrom >= 0 || curItem == null || jsPaused(cur)) return
@@ -87,7 +108,8 @@ class WebEngine : AudioEngine {
         val echoSec = if (plan.beatPeriod > 0f) plan.beatPeriod / 2000.0 else 0.25
         val from = cur
         val to = other()
-        if (nextFailed) { jsLoad(to, next.url, plan.nextStart / 1000.0); nextFailed = false }
+        if (nextFailed || !nextLoaded) { jsLoad(to, next.url, plan.nextStart / 1000.0); nextFailed = false }
+        nextLoaded = false
         jsLevel(to, levelOf(next))
         jsBlend(from, to, leadMs / 1000.0, fadeMs / 1000.0 / speed, json, plan.nextStart / 1000.0, (plan.ratio * speed).toDouble(), echoSec)
         blendFrom = from
@@ -114,8 +136,9 @@ class WebEngine : AudioEngine {
         blendPlan = null
         jsEndBlend(from, cur)
         jsStop(from)
-        // A next song set during the blend goes into the player that's free now.
-        nextItem?.let { jsLoad(other(), it.url, (nextPlan?.nextStart ?: 0L) / 1000.0) }
+        // A next song set during the blend goes into the player that's free now, when it's near (see [nextLoaded]).
+        nextLoaded = false
+        maybeLoadNext()
     }
 
     override fun blend(): BlendState? {
@@ -144,7 +167,8 @@ class WebEngine : AudioEngine {
         curItem = n
         nextItem = null
         nextPlan = null
-        if (nextFailed || !jsHasSource(cur)) jsLoad(cur, n.url, 0.0)
+        if (nextFailed || !nextLoaded || !jsHasSource(cur)) jsLoad(cur, n.url, 0.0)
+        nextLoaded = false
         nextFailed = false
         applyVolume()
         jsRate(cur, speed.toDouble())
@@ -166,6 +190,7 @@ class WebEngine : AudioEngine {
         nextItem = null
         nextPlan = null
         nextFailed = false
+        nextLoaded = false
         curItem = item
         val start = if (startMs > 0 && item.offsetMs == 0L) startMs / 1000.0 else 0.0
         jsLoad(cur, item.url, start)
@@ -185,7 +210,9 @@ class WebEngine : AudioEngine {
         nextItem = item
         nextPlan = plan
         nextFailed = false
-        if (item == null) jsStop(other()) else jsLoad(other(), item.url, (plan?.nextStart ?: 0L) / 1000.0)
+        nextLoaded = false
+        jsStop(other())
+        maybeLoadNext()
     }
 
     override fun pause() {

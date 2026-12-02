@@ -160,14 +160,14 @@ class SubsonicApi(private val ns: String) : MediaServer {
         out
     }
 
-    override fun artistItem(name: String): ServerArtist? {
+    override suspend fun artistItem(name: String): ServerArtist? {
         val a = findArtist(name) ?: return null
         val info = runCatching { call("getArtistInfo2", "id=${urlEnc(a.str("id"))}").optJSONObject("artistInfo2") }.getOrNull()
         val bio = info?.str("biography").orEmpty().replace(Regex("<[^>]+>"), "").trim()
         return ServerArtist(a.str("id"), a.str("name"), bio, info?.str("musicBrainzId")?.ifBlank { null })
     }
 
-    override fun similarArtists(artistId: String): List<String> =
+    override suspend fun similarArtists(artistId: String): List<String> =
         runCatching { list(call("getArtistInfo2", "id=${urlEnc(artistId)}&count=20").optJSONObject("artistInfo2"), "similarArtist").map { it.str("name") } }
             .getOrDefault(emptyList()).filter { it.isNotBlank() }
 

@@ -655,7 +655,7 @@ private fun PlayerBarContent(playerOpen: Boolean, onOpen: () -> Unit) {
                             )
                         }
                         Text(
-                            "right click", fontSize = 9.sp, color = JW.dim, maxLines = 1, softWrap = false,
+                            if (com.andy.jellywave.WebHost.touchScreen) "hold" else "right click", fontSize = 9.sp, color = JW.dim, maxLines = 1, softWrap = false,
                             modifier = Modifier.align(Alignment.BottomCenter).offset(y = 5.dp).wrapContentWidth(unbounded = true),
                         )
                     }

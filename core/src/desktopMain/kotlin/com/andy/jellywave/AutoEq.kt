@@ -79,9 +79,10 @@ object AutoEq {
         AutoEqFormat.parseParametric(e.name, e.source, text) ?: throw IllegalStateException("no filters in this profile")
     }
 
-    private fun get(url: String): String {
+    // await(): the web version doesn't make the page wait (the list of headphones is a big download).
+    private suspend fun get(url: String): String {
         val req = Request.Builder().url(url).header("User-Agent", "Sonicwave").build()
-        Server.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).await().use { r ->
             if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
             return r.body?.string() ?: throw IllegalStateException("empty response")
         }

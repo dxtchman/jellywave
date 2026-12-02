@@ -437,7 +437,9 @@ fun MiniPlayer(onOpen: () -> Unit) {
         )
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // The song playing as a small spinning record (or its cover), like the big one in the player.
-            CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 300, speed = PlayerUi.speed)
+            // Where every frame is drawn whole (the web version, a PC without a graphics card) it turns 20 times a second:
+            // it's under every screen while music plays.
+            CoverArt(t, PlayerUi.isPlaying, Modifier.size(46.dp), corner = 6.dp, artSize = 300, speed = PlayerUi.speed, fps = if (DesktopUi.software) 20 else 0)
             Spacer(Modifier.width(10.dp))
             androidx.compose.animation.Crossfade(t, Modifier.weight(1f), tween(SONG_FADE_MS), label = "mini song") { s ->
                 Column {
@@ -815,8 +817,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         )
                     }
                     // Always there: holding opens what plays after the queue (radio and more).
-                    // On a computer it's a right-click (holding still works too).
-                    Text("right click", fontSize = 10.sp, color = JW.dim, maxLines = 1, softWrap = false,
+                    // On a computer it's a right-click (holding still works too); on a touch screen, holding (like the phone app).
+                    Text(if (com.andy.jellywave.WebHost.touchScreen) "hold" else "right click", fontSize = 10.sp, color = JW.dim, maxLines = 1, softWrap = false,
                         modifier = Modifier.align(Alignment.BottomCenter).offset(y = 14.dp).wrapContentWidth(unbounded = true))
                 }
             }
@@ -1473,8 +1475,8 @@ internal fun LyricsView(t: Track, lines: List<LyricLine>?, scrubMs: Long?, modif
             LazyColumn(
                 Modifier.fillMaxSize()
                     // Lines fade out toward the top and bottom edges (not when drawing without the GPU: the
-                    // offscreen pass would redraw the whole pane on every lyric tick).
-                    .then(if (DesktopUi.software) Modifier else Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    // offscreen pass would redraw the whole pane on every lyric tick; the web version draws with it).
+                    .then(if (DesktopUi.software && !com.andy.jellywave.WebHost.isWeb) Modifier else Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
                         drawRect(

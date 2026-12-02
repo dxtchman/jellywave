@@ -138,7 +138,8 @@ object Credits {
 
     /** Fetches credits for songs coming up, so they're there when you look (the PC answers in milliseconds). */
     fun prefetch(tracks: List<Track>) {
-        if (!Server.hasCompanion) return
+        // Not in the web version: each one made the page wait for the PC, at every song change. They load when opened.
+        if (!Server.hasCompanion || WebHost.isWeb) return
         Thread {
             for (t in tracks.take(8)) if (memory[t.key] == null) runCatching { fromPc(t)?.let { r -> if (r.groups.isNotEmpty()) { memory[t.key] = r } } }
         }.apply { isDaemon = true }.start()

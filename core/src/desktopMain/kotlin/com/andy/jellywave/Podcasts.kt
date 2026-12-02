@@ -50,7 +50,7 @@ object Podcasts {
 
     suspend fun search(q: String): List<Podcast> = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("https://itunes.apple.com/search?media=podcast&limit=30&term=${Uri.encode(q)}").build()
-        val body = Server.http.newCall(req).execute().use { it.body?.string() } ?: "{}"
+        val body = Server.http.newCall(req).await().use { it.body?.string() } ?: "{}"
         val r = JSONObject(body).optJSONArray("results") ?: JSONArray()
         (0 until r.length()).map { r.getJSONObject(it) }.filter { it.str("feedUrl").isNotEmpty() }
             .map { Podcast(it.str("feedUrl"), it.str("collectionName"), it.str("artistName"), it.str("artworkUrl600").ifEmpty { it.str("artworkUrl100") }.ifEmpty { null }) }

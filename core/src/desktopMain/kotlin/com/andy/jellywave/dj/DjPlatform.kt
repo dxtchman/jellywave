@@ -115,6 +115,8 @@ object DjPlatform {
         if (scanning) return
         scanning = true
         DjMidi.init()
+        // A browser can't wait by sleeping: one look, when the deck opens.
+        if (com.andy.jellywave.WebHost.isWeb) { runCatching { scan() }; return }
         Thread({
             while (scanning) {
                 runCatching { scan() }

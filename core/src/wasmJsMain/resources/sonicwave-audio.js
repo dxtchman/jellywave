@@ -353,7 +353,25 @@
       p.el.load();
       resetFx(p);
     },
-    seek: function (i, sec) { if (players[i]) try { players[i].el.currentTime = sec; } catch (e) {} },
+    seek: function (i, sec) {
+      var p = players[i];
+      if (!p) return;
+      // How long a seek takes until the music plays again (printed, to see what's slow on a phone).
+      var t = performance.now(), el = p.el, from = el.currentTime;
+      var buffered = false;
+      try { for (var b = 0; b < el.buffered.length; b++) if (sec >= el.buffered.start(b) && sec <= el.buffered.end(b)) buffered = true; } catch (e) {}
+      var done = function (what) {
+        el.removeEventListener('seeked', onSeeked);
+        el.removeEventListener('playing', onPlaying);
+        console.log('Sonicwave: seek from ' + Math.round(from) + ' s to ' + Math.round(sec) + ' s ' + (buffered ? '(already loaded)' : '(not loaded yet)') +
+          ' took ' + Math.round(performance.now() - t) + ' ms until ' + what);
+      };
+      var onSeeked = function () { if (el.paused) done('ready'); };
+      var onPlaying = function () { done('playing'); };
+      el.addEventListener('seeked', onSeeked);
+      el.addEventListener('playing', onPlaying);
+      try { el.currentTime = sec; } catch (e) {}
+    },
     time: function (i) { return players[i] ? players[i].el.currentTime : 0; },
     duration: function (i) { var d = players[i] ? players[i].el.duration : 0; return isFinite(d) ? d : 0; },
     paused: function (i) { return players[i] ? players[i].el.paused : true; },

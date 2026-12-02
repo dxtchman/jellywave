@@ -224,8 +224,8 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         out
     }
 
-    override fun artistItem(name: String): ServerArtist? {
-        val o = getObjNow("/Artists?UserId=${uid()}&SearchTerm=${urlEnc(name)}&Fields=Overview,ProviderIds&Limit=20&EnableImages=false")
+    override suspend fun artistItem(name: String): ServerArtist? {
+        val o = getObj("/Artists?UserId=${uid()}&SearchTerm=${urlEnc(name)}&Fields=Overview,ProviderIds&Limit=20&EnableImages=false")
         val items = o.optJSONArray("Items") ?: return null
         val want = Taste.normName(name)
         val a = (0 until items.length()).map { items.getJSONObject(it) }.firstOrNull { Taste.normName(it.str("Name")) == want } ?: return null
@@ -235,9 +235,9 @@ class JellyfinApi(override val kind: ServerKind, private val ns: String = "") : 
         )
     }
 
-    override fun similarArtists(artistId: String): List<String> {
+    override suspend fun similarArtists(artistId: String): List<String> {
         // /Items/{id}/Similar works on both; Jellyfin's /Artists/{id}/Similar isn't in Emby.
-        val o = getObjNow("/Items/$artistId/Similar?UserId=${uid()}&Limit=20")
+        val o = getObj("/Items/$artistId/Similar?UserId=${uid()}&Limit=20")
         val items = o.optJSONArray("Items") ?: return emptyList()
         return (0 until items.length()).map { items.getJSONObject(it).str("Name") }.filter { it.isNotBlank() }
     }

@@ -70,9 +70,10 @@ object ArtLookup {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("""\(.*?\)|\[.*?]"""), "").replace(Regex("[^a-z0-9]"), "")
 
-    private fun search(term: String, entity: String, album: String?): String? {
+    // await(): the web version doesn't make the page wait (this runs for every cover that's missing or fails to load).
+    private suspend fun search(term: String, entity: String, album: String?): String? {
         val req = Request.Builder().url("https://itunes.apple.com/search?term=${Uri.encode(term.trim())}&entity=$entity&limit=8").build()
-        val body = Server.http.newCall(req).execute().use { it.body?.string() } ?: return null
+        val body = Server.http.newCall(req).await().use { it.body?.string() } ?: return null
         val results = JSONObject(body).optJSONArray("results") ?: return null
         val list = (0 until results.length()).map { results.getJSONObject(it) }
         val best = if (album != null) list.firstOrNull { norm(it.str("collectionName")).let { n -> n.isNotEmpty() && (n.contains(norm(album)) || norm(album).contains(n)) } } else list.firstOrNull()

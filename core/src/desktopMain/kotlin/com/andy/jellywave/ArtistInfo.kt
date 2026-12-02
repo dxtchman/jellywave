@@ -80,7 +80,7 @@ object ArtistInfo {
         result
     }
 
-    private fun fetch(name: String): ArtistAbout {
+    private suspend fun fetch(name: String): ArtistAbout {
         var bio = ""
         var source = ""
         var link: String? = null
@@ -127,7 +127,7 @@ object ArtistInfo {
     // ---------- Wikipedia ----------
 
     /** The English Wikipedia page for a MusicBrainz artist id, through Wikidata (property P434). */
-    private fun wikiTitle(mbid: String): String? {
+    private suspend fun wikiTitle(mbid: String): String? {
         val search = get("https://www.wikidata.org/w/api.php?action=query&list=search&srlimit=1&format=json&srsearch=" +
             Uri.encode("haswbstatement:P434=$mbid")) ?: return null
         val q = JSONObject(search).optJSONObject("query")?.optJSONArray("search")?.optJSONObject(0)?.str("title")
@@ -137,14 +137,14 @@ object ArtistInfo {
             ?.optJSONObject("enwiki")?.str("title")?.ifEmpty { null }
     }
 
-    private fun wikiByName(name: String): JSONObject? {
+    private suspend fun wikiByName(name: String): JSONObject? {
         for (t in listOf(name, "$name (band)", "$name (musician)", "$name (rapper)", "$name (singer)", "$name (DJ)", "$name (producer)", "$name (group)")) {
             wikiSummary(t, check = true)?.let { return it }
         }
         return null
     }
 
-    private fun wikiSummary(title: String, check: Boolean): JSONObject? {
+    private suspend fun wikiSummary(title: String, check: Boolean): JSONObject? {
         val body = get("https://en.wikipedia.org/api/rest_v1/page/summary/" + Uri.encode(title.replace(' ', '_'))) ?: return null
         val o = JSONObject(body)
         if (o.str("type") == "disambiguation" || o.str("extract").isBlank()) return null
@@ -154,7 +154,7 @@ object ArtistInfo {
 
     // ---------- Deezer ----------
 
-    private fun deezerArtist(name: String): JSONObject? {
+    private suspend fun deezerArtist(name: String): JSONObject? {
         val body = get("https://api.deezer.com/search/artist?limit=10&q=" + Uri.encode(name)) ?: return null
         val arr = JSONObject(body).optJSONArray("data") ?: return null
         val want = Taste.normName(name)
@@ -163,7 +163,7 @@ object ArtistInfo {
             .maxByOrNull { it.optInt("nb_fan") }
     }
 
-    private fun deezerRelated(id: Long): List<SimilarArtist> {
+    private suspend fun deezerRelated(id: Long): List<SimilarArtist> {
         if (id <= 0) return emptyList()
         val body = get("https://api.deezer.com/artist/$id/related?limit=25") ?: return emptyList()
         val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
@@ -178,9 +178,10 @@ object ArtistInfo {
 
     // ---------- plumbing ----------
 
-    private fun get(url: String): String? {
+    // await() (and the lookups above it suspend): the web version doesn't make the page wait for Wikipedia or Deezer.
+    private suspend fun get(url: String): String? {
         val req = Request.Builder().url(url).header("User-Agent", UA).build()
-        Server.http.newCall(req).execute().use { r ->
+        Server.http.newCall(req).await().use { r ->
             if (r.code == 404) return null
             if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
             return r.body?.string()

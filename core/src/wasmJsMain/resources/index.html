@@ -100,6 +100,59 @@
       if (arguments.length === 1 && typeof m === 'string' && m.indexOf('Sonicwave: ') === 0) return log(m + ' (at ' + Math.round(performance.now()) + ' ms)');
       return log.apply(console, arguments);
     };
+    // Requests the page had to wait for (the blocking kind: nothing else happens meanwhile), when they took a while:
+    // what and how long, without the query (it can carry a sign-in).
+    (function () {
+      var open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url, async) {
+        this.swBlocking = async === false;
+        this.swWhat = method + ' ' + String(url).split('?')[0].replace(location.origin, '');
+        return open.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function () {
+        if (!this.swBlocking) return send.apply(this, arguments);
+        var t = performance.now();
+        try { return send.apply(this, arguments); } finally {
+          var ms = performance.now() - t;
+          if (ms >= 100) log('Sonicwave: the page waited ' + Math.round(ms) + ' ms for ' + this.swWhat + ' (from ' + Math.round(t) + ' ms)');
+        }
+      };
+    })();
+    // How the drawing goes, summed up every 5 s while the app draws (printed, to see what's slow on a phone): frames
+    // drawn, the app's own time per frame (the middle one and the slowest tenth), and the slow frames (over 50 ms,
+    // under 20 a second) with how much of them was the app's own code.
+    try {
+      var slow = [], frameMs = {}, raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = function (cb) {
+        return raf(function (t) {
+          var s0 = performance.now();
+          try { cb(t); } finally { frameMs[t] = (frameMs[t] || 0) + performance.now() - s0; }
+        });
+      };
+      try {
+        new PerformanceObserver(function (list) { list.getEntries().forEach(function (e) { slow.push(e); }); })
+          .observe({ type: 'long-animation-frame', buffered: false });
+      } catch (e) {}
+      setInterval(function () {
+        var own = Object.keys(frameMs).map(function (k) { return frameMs[k]; }).sort(function (x, y) { return x - y; });
+        frameMs = {};
+        if (!own.length && !slow.length) return;
+        var line = 'Sonicwave: ' + own.length + ' frames drawn in 5 s';
+        if (own.length) line += ', the app took ' + own[own.length >> 1].toFixed(1) + ' ms per frame (slowest tenth ' +
+          own[Math.floor(own.length * 0.9)].toFixed(1) + ' ms)';
+        if (slow.length) {
+          var worst = 0, total = 0, script = 0;
+          slow.forEach(function (e) {
+            worst = Math.max(worst, e.duration); total += e.duration;
+            (e.scripts || []).forEach(function (sc) { script += sc.duration; });
+          });
+          line += '; ' + slow.length + ' slow, worst ' + Math.round(worst) + ' ms, ' + Math.round(total) + ' ms in all (' +
+            Math.round(script) + ' ms the app\'s code)';
+        }
+        log(line + (document.hidden ? ' [page hidden]' : ''));
+        slow = [];
+      }, 5000);
+    } catch (e) {}
     try {
       new PerformanceObserver(function (list) {
         list.getEntries().forEach(function (e) { if (e.duration >= 200) log('Sonicwave: page busy for ' + Math.round(e.duration) + ' ms (from ' + Math.round(e.startTime) + ' ms)'); });
@@ -131,12 +184,23 @@
     globalThis.swFiles = files;
     globalThis.swPut = (k, v) => { files.set(k, v); if (db) db.transaction('files', 'readwrite').objectStore('files').put(v, k); };
     globalThis.swDelete = (k) => { files.delete(k); if (db) db.transaction('files', 'readwrite').objectStore('files').delete(k); };
-    function start() {
-      console.log('Sonicwave: saved files read in, loading the app');
+    // The app's code downloads and compiles while the saved files are read (it took about a second each on a phone,
+    // one after the other); it starts once both are done (main() waits with swWhenFilesReady).
+    globalThis.swFilesReady = false;
+    globalThis.swWhenFilesReady = function (go) {
+      if (globalThis.swFilesReady) go(); else (globalThis.swFilesWaiting = globalThis.swFilesWaiting || []).push(go);
+    };
+    (function () {
       const s = document.createElement('script');
       s.src = 'sonicwave.js';
       s.type = 'application/javascript';
       document.body.appendChild(s);
+    })();
+    function start() {
+      if (globalThis.swFilesReady) return;
+      console.log('Sonicwave: saved files read in');
+      globalThis.swFilesReady = true;
+      (globalThis.swFilesWaiting || []).splice(0).forEach(function (go) { go(); });
     }
     let req;
     try { req = indexedDB.open('sonicwave', 1); } catch (e) { start(); return; }

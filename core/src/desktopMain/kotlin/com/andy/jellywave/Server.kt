@@ -102,9 +102,9 @@ interface MediaServer {
     /** Artist photos by lowercase name, as art strings for [imageUrl]. */
     suspend fun artistImages(): Map<String, String>
     /** Blocking. */
-    fun artistItem(name: String): ServerArtist?
+    suspend fun artistItem(name: String): ServerArtist?
     /** Blocking. */
-    fun similarArtists(artistId: String): List<String>
+    suspend fun similarArtists(artistId: String): List<String>
 
     suspend fun audiobooks(): List<Track>
     suspend fun instantMix(itemId: String): List<Track>
