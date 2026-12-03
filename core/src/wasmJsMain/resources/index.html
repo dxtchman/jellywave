@@ -141,12 +141,17 @@
         if (own.length) line += ', the app took ' + own[own.length >> 1].toFixed(1) + ' ms per frame (slowest tenth ' +
           own[Math.floor(own.length * 0.9)].toFixed(1) + ' ms)';
         if (slow.length) {
-          var worst = 0, total = 0, script = 0;
+          var worst = null, total = 0, script = 0;
           slow.forEach(function (e) {
-            worst = Math.max(worst, e.duration); total += e.duration;
+            if (!worst || e.duration > worst.duration) worst = e;
+            total += e.duration;
             (e.scripts || []).forEach(function (sc) { script += sc.duration; });
           });
-          line += '; ' + slow.length + ' slow, worst ' + Math.round(worst) + ' ms, ' + Math.round(total) + ' ms in all (' +
+          // What the worst one was doing: drawing a frame, a reply from the server, a timer, ...
+          var top = null;
+          (worst.scripts || []).forEach(function (sc) { if (!top || sc.duration > top.duration) top = sc; });
+          var what = top ? ' (' + (top.invoker || top.invokerType || 'code') + ' ' + Math.round(top.duration) + ' ms)' : ' (not the app\'s code)';
+          line += '; ' + slow.length + ' slow, worst ' + Math.round(worst.duration) + ' ms' + what + ', ' + Math.round(total) + ' ms in all (' +
             Math.round(script) + ' ms the app\'s code)';
         }
         log(line + (document.hidden ? ' [page hidden]' : ''));

@@ -1,5 +1,7 @@
 package com.andy.jellywave
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -130,9 +132,34 @@ object Mixes {
         }
     }
 
-    /** Builds the mixes. Seconds for a big library: call it off the main thread. */
+    /**
+     * Builds the mixes. Seconds for a big library: call it off the main thread. On the web (one thread for the page
+     * and everything else) it never makes them: it gives what's there and has fresh ones made in pieces ([buildSoft]).
+     */
     @Synchronized
     fun build(): List<Mix> {
+        if (WebHost.isWeb) {
+            if (cache.isEmpty() || !mine()) restore()
+            if (!softQueued) {
+                softQueued = true
+                softScope.launch { try { buildSoft() } finally { softQueued = false } }
+            }
+            return cached()
+        }
+        return kotlinx.coroutines.runBlocking { make() }
+    }
+
+    /**
+     * [build], made in pieces on the web so the page keeps drawing meanwhile: building them in one go froze it for
+     * seconds on a phone (when the app opened, and again after every song, as play counts are part of them).
+     */
+    suspend fun buildSoft(): List<Mix> = if (!WebHost.isWeb) build() else softLock.withLock { make() }
+
+    @Volatile private var softQueued = false
+    private val softLock = kotlinx.coroutines.sync.Mutex()
+    private val softScope by lazy { kotlinx.coroutines.MainScope() }
+
+    private suspend fun make(): List<Mix> {
         // Thumbs-down songs stay out of every mix (Made for you, moods, decades, the daylist).
         val nope = YourTaste.disliked
         val all = Library.visible()
@@ -150,13 +177,39 @@ object Mixes {
         // yet: when nothing else changed, last time's mixes stand. Once it is, the key says whether they still do.
         if (YourTaste.stamp.isEmpty() && cache.isNotEmpty() && cacheKey.startsWith("$base|y")) return cache
         // A mistake in one mix must never take the app down: keep the last mixes instead.
-        val out = runCatching { WebHost.timed("making the mixes") { generate(tracks, counts, recent) } }.getOrElse { e ->
+        val out = try {
+            WebHost.timed("making the mixes") { generate(tracks, counts, recent) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
             android.util.Log.e("JW-Mixes", "making mixes failed", e)
             return cached()
         }
         cacheKey = key
         cache = out
         save(key, out)
+        return out
+    }
+
+    @Volatile private var breathAt = 0L
+
+    /** On the web, lets the page draw a frame after every ~12 ms of work (a browser has one thread for both). */
+    private suspend fun breathe() {
+        if (!WebHost.isWeb) return
+        val now = System.currentTimeMillis()
+        if (now - breathAt < 12) return
+        kotlinx.coroutines.delay(1)
+        breathAt = System.currentTimeMillis()
+    }
+
+    /** filter, pausing on the web as it goes (see [breathe]). */
+    private suspend fun List<Track>.keep(test: (Track) -> Boolean): List<Track> {
+        val out = ArrayList<Track>()
+        for (i in indices) {
+            val t = this[i]
+            if (test(t)) out += t
+            if (i and 255 == 255) breathe()
+        }
         return out
     }
 
@@ -237,13 +290,15 @@ object Mixes {
         return out
     }
 
-    private fun generate(tracks: List<Track>, counts: Map<String, Int>, recent: List<String>): List<Mix> {
+    private suspend fun generate(tracks: List<Track>, counts: Map<String, Int>, recent: List<String>): List<Mix> {
         if (tracks.isEmpty()) return emptyList()
         val out = ArrayList<Mix>()
         val byKey = tracks.associateBy { it.key }
 
         // Daylist: changes with the time of day (see shared/common SmartMix.kt).
-        runCatching { SmartMixes.daylist(tracks) }.getOrNull()?.let { out += it }
+        val daylist = try { SmartMixes.daylist(tracks, ::breathe) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
+        daylist?.let { out += it }
+        breathe()
         val recentTop = recent.take(60).toSet()
 
         // On Repeat: what you've played most lately.
@@ -256,7 +311,7 @@ object Mixes {
         val pickedGenres = TasteProfile.genres.toSet()
         fun isPicked(t: Track) = pickedArtists.isNotEmpty() && Taste.artistOf(t)?.let { Taste.normName(it) in pickedArtists } == true
         if (pickedArtists.isNotEmpty()) {
-            val list = spread(knownFirst(tracks.filter { isPicked(it) }, counts, rnd("picks")), 4, 50)
+            val list = spread(knownFirst(tracks.keep { isPicked(it) }, counts, rnd("picks")), 4, 50)
             val names = list.map { it.artistOrAlbumArtist }.distinct().take(3).joinToString(", ")
             if (list.size >= 8) out += Mix("picks", "picks", "Your Top Artists", names, 0xFFB66CF0, 0xFF3B1E6E, list)
         }
@@ -266,10 +321,10 @@ object Mixes {
         if (taste.sounds.size >= 2) {
             // Daily Mixes, the way Spotify makes them: one per sound you listen to (learned from what you play
             // through and what you skip), mostly songs you love in that sound plus some you haven't found yet.
-            taste.sounds.take(6).forEachIndexed { i, sound ->
+            for ((i, sound) in taste.sounds.take(6).withIndex()) {
                 val r = rnd("daily$i")
-                val near = tracks.filter { it.key !in taste.avoid && taste.fitTo(i, it.key) > 1.4f && taste.soundOf(it.key) == i }
-                if (near.size < 10) return@forEachIndexed
+                val near = tracks.keep { it.key !in taste.avoid && taste.fitTo(i, it.key) > 1.4f && taste.soundOf(it.key) == i }
+                if (near.size < 10) continue
                 val liked = near.filter { (taste.songs[it.key] ?: 0f) > 0.5f }.map { it to (taste.songs[it.key] ?: 0f) + r.nextFloat() * 2f }.sortedByDescending { it.second }.map { it.first }
                 val unknown = near.filter { (taste.songs[it.key] ?: 0f) == 0f }.map { it to taste.fitTo(i, it.key) + r.nextFloat() }.sortedByDescending { it.second }.map { it.first }
                 val mixed = ArrayList<Track>()
@@ -281,15 +336,16 @@ object Mixes {
                     if (ui.hasNext()) mixed += ui.next()
                 }
                 val list = spread(mixed, 3, 40)
-                if (list.size < 10) return@forEachIndexed
+                if (list.size < 10) continue
                 val artists = (sound.topArtists + list.map { it.artistOrAlbumArtist }).distinct().take(3).joinToString(", ")
                 val (a, b) = dailyColors[i % dailyColors.size]
                 out += Mix("daily$i", "daily", "Daily Mix ${i + 1}", artists, a, b, list)
             }
             // Discover: songs in your library you've never played, picked by how well they fit your taste.
             val r = rnd("discover")
-            val never = tracks.filter { (counts[it.key] ?: 0) == 0 && it.key !in taste.songs && it.key !in taste.avoid && it.durationMs >= 90_000 }
-            val songs = SmartMixes.songs(never, emptyList())
+            val never = tracks.keep { (counts[it.key] ?: 0) == 0 && it.key !in taste.songs && it.key !in taste.avoid && it.durationMs >= 90_000 }
+            val songs = SmartMixes.songs(never, emptyList(), breathe = ::breathe)
+            breathe()
             val byKey2 = never.associateBy { it.key }
             val ranked = songs.map { it to it.taste + r.nextFloat() * 0.8f }.sortedByDescending { it.second }.mapNotNull { byKey2[it.first.key] }
             val disc = spread(ranked.take(120), 2, 30)
@@ -297,9 +353,10 @@ object Mixes {
         } else {
             // Daily Mixes: built around your top genres (or biggest genres if there's no history yet).
             val genreScore = HashMap<String, Int>()
-            tracks.forEach { t ->
+            tracks.keep { t ->
                 val g = t.genre.trim().lowercase()
                 if (g.isNotEmpty()) genreScore[g] = (genreScore[g] ?: 0) + 1 + (counts[t.key] ?: 0) * 5
+                false
             }
             // Genres you picked come first.
             if (pickedGenres.isNotEmpty()) genreScore.keys.toList().forEach { g ->
@@ -307,10 +364,10 @@ object Mixes {
             }
             val topGenres = genreScore.entries.sortedByDescending { it.value }.map { it.key }.take(4)
             val dailyColors = listOf(0xFF7F00FF to 0xFFE100FF, 0xFF00B09B to 0xFF96C93D, 0xFFFC466B to 0xFF3F5EFB, 0xFFF12711 to 0xFFF5AF19)
-            topGenres.forEachIndexed { i, g ->
+            for ((i, g) in topGenres.withIndex()) {
                 val r = rnd("daily$i")
-                val pool = tracks.filter { it.genre.trim().lowercase() == g }
-                if (pool.size < 8) return@forEachIndexed
+                val pool = tracks.keep { it.genre.trim().lowercase() == g }
+                if (pool.size < 8) continue
                 val known = pool.filter { (counts[it.key] ?: 0) > 0 || Library.isFavorite(it) }.shuffled(r)
                 val unknown = pool.filter { (counts[it.key] ?: 0) == 0 && !Library.isFavorite(it) }.shuffled(r)
                 val mixed = ArrayList<Track>()
@@ -329,13 +386,14 @@ object Mixes {
         }
 
         // A mix for each genre you picked, leaning on the artists you picked.
-        TasteProfile.genres.take(4).forEach { id ->
-            val g = Taste.genre(id) ?: return@forEach
-            val pool = tracks.filter { id in Taste.genresOf(it) }
-            if (pool.size < 15) return@forEach
+        for (id in TasteProfile.genres.take(4)) {
+            val g = Taste.genre(id) ?: continue
+            val pool = tracks.keep { id in Taste.genresOf(it) }
+            if (pool.size < 15) continue
             val r = rnd("genre_$id")
-            val fav = pool.filter { isPicked(it) }.shuffled(r)
-            val rest = knownFirst(pool.filter { !isPicked(it) }, counts, r)
+            val fav = pool.keep { isPicked(it) }.shuffled(r)
+            val rest = knownFirst(pool.keep { !isPicked(it) }, counts, r)
+            breathe()
             val mixed = ArrayList<Track>()
             val fi = fav.iterator()
             val ri = rest.iterator()
@@ -350,35 +408,38 @@ object Mixes {
         }
 
         // Rediscover: songs you used to play or hearted but haven't heard lately.
-        val rediscover = tracks.filter { ((counts[it.key] ?: 0) >= 1 || Library.isFavorite(it)) && it.key !in recentTop }
+        val rediscover = tracks.keep { ((counts[it.key] ?: 0) >= 1 || Library.isFavorite(it)) && it.key !in recentTop }
             .shuffled(rnd("rediscover"))
         val rd = spread(rediscover, 2, 40)
         if (rd.size >= 8) out += Mix("rediscover", "rediscover", "Rediscover", "Old favorites worth another spin", 0xFF4568DC, 0xFFB06AB3, rd)
 
         // Fresh finds: recently added and never played.
-        val newest = tracks.filter { (counts[it.key] ?: 0) == 0 }.sortedByDescending { it.addedAt }.take(150).shuffled(rnd("fresh"))
+        breathe()
+        val newest = tracks.keep { (counts[it.key] ?: 0) == 0 }.sortedByDescending { it.addedAt }.take(150).shuffled(rnd("fresh"))
         val fresh = spread(newest, 3, 40)
         if (fresh.size >= 8) out += Mix("fresh", "fresh", "Fresh Finds", "New in your library", 0xFF56AB2F, 0xFFA8E063, fresh)
 
         // Favorites shuffled.
-        val favs = tracks.filter { Library.isFavorite(it) }.shuffled(rnd("favs"))
+        breathe()
+        val favs = tracks.keep { Library.isFavorite(it) }.shuffled(rnd("favs"))
         if (favs.size >= 8) out += Mix("favorites", "favorites", "Liked Mix", "Your hearted songs, shuffled", 0xFFED213A, 0xFF93291E, favs.take(60))
 
         // Moods
-        moods.forEach { m ->
-            val pool = tracks.filter { matches(it, m) }.shuffled(rnd(m.id))
+        for (m in moods) {
+            val pool = tracks.keep { matches(it, m) }.shuffled(rnd(m.id))
             val list = spread(pool, 3, 50)
             if (list.size >= 8) out += Mix("mood_${m.id}", "mood", m.title, m.sub, m.c1, m.c2, list)
         }
 
         // Decades
-        tracks.filter { it.year in 1950..2100 }.groupBy { it.year / 10 * 10 }
+        val byDecade = tracks.keep { it.year in 1950..2100 }.groupBy { it.year / 10 * 10 }
             .entries.sortedByDescending { it.key }
-            .forEach { (decade, ts) ->
-                if (ts.size < 20) return@forEach
-                val list = spread(ts.shuffled(rnd("dec$decade")), 3, 50)
-                out += Mix("decade_$decade", "decade", "${decade % 100}s Mix".let { if (decade >= 2000) "${decade}s Mix" else it }, "Throwbacks from the ${decade}s", 0xFF16222A, 0xFF3A6073, list)
-            }
+        for ((decade, ts) in byDecade) {
+            breathe()
+            if (ts.size < 20) continue
+            val list = spread(ts.shuffled(rnd("dec$decade")), 3, 50)
+            out += Mix("decade_$decade", "decade", "${decade % 100}s Mix".let { if (decade >= 2000) "${decade}s Mix" else it }, "Throwbacks from the ${decade}s", 0xFF16222A, 0xFF3A6073, list)
+        }
 
         return out
     }

@@ -100,7 +100,8 @@ fun ForYouTab() {
     val mixes by produceState(Mixes.cached(), mixKey) {
         if (value.isEmpty()) withContext(Dispatchers.Default) { Mixes.restore() }.let { if (it.isNotEmpty()) value = it }
         if (value.isNotEmpty()) delay(2_000)
-        value = withContext(Dispatchers.Default) { Mixes.build() }
+        // On the web they're made in pieces, so the page keeps drawing (buildSoft).
+        value = withContext(Dispatchers.Default) { Mixes.buildSoft() }
     }
     val personal = mixes.filter { it.kind in personalKinds }
     val moods = mixes.filter { it.kind == "mood" }

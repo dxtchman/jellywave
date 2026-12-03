@@ -22,12 +22,28 @@ object SmartMixes {
 
     /** The library as the shared playlist makers see it, with plays, favorites and measurements. */
     fun songs(tracks: List<Track>, history: List<PlayLog.Play>, withTaste: Boolean = true): List<MixSong> {
+        val make = songMaker(tracks, history, withTaste)
+        return tracks.map(make)
+    }
+
+    /** [songs], with [breathe] called as it goes (on the web it lets the page draw: see Mixes). */
+    suspend fun songs(tracks: List<Track>, history: List<PlayLog.Play>, withTaste: Boolean = true, breathe: suspend () -> Unit): List<MixSong> {
+        val make = songMaker(tracks, history, withTaste)
+        val out = ArrayList<MixSong>(tracks.size)
+        for (i in tracks.indices) {
+            out += make(tracks[i])
+            if (i and 255 == 255) breathe()
+        }
+        return out
+    }
+
+    private fun songMaker(tracks: List<Track>, history: List<PlayLog.Play>, withTaste: Boolean): (Track) -> MixSong {
         val last = HashMap<String, Long>()
         history.forEach { p -> if (p.at > (last[p.key] ?: 0L)) last[p.key] = p.at }
         val counts = Library.playCounts
         val families = Genres.of(tracks)
         val taste = YourTaste.model
-        return tracks.map { t ->
+        return { t ->
             val f = Analysis.get(t.key)
             MixSong(
                 key = t.key, title = t.title, artist = t.artist, albumArtist = t.albumArtist, album = t.album,
@@ -40,10 +56,22 @@ object SmartMixes {
 
     fun daylist(tracks: List<Track>): Mix? {
         val history = PlayLog.all()
+        return daylistOf(tracks, history, songs(tracks, history))
+    }
+
+    /** [daylist], with [breathe] called as it goes (see [songs]). */
+    suspend fun daylist(tracks: List<Track>, breathe: suspend () -> Unit): Mix? {
+        val history = PlayLog.all()
+        val songs = songs(tracks, history, breathe = breathe)
+        breathe()
+        return daylistOf(tracks, history, songs)
+    }
+
+    private fun daylistOf(tracks: List<Track>, history: List<PlayLog.Play>, songs: List<MixSong>): Mix? {
         val c = Calendar.getInstance()
         val dow = ((c.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1 // Monday = 1
         val r = Daylist.build(
-            songs(tracks, history), history.map { MixPlay(it.key, it.at) }, dow, c.get(Calendar.HOUR_OF_DAY),
+            songs, history.map { MixPlay(it.key, it.at) }, dow, c.get(Calendar.HOUR_OF_DAY),
             TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000, c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR),
         ) ?: return null
         val byKey = tracks.associateBy { it.key }

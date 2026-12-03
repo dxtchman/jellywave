@@ -201,6 +201,8 @@ class WebEngine : AudioEngine {
     }
 
     override fun setNext(item: EngineItem?, plan: AutomixCore.Plan?) {
+        // Downloaded whole once the song playing is (sonicwave-audio.js, wholeSongs): seeking in it is then instant.
+        jsPrefetch(item?.url)
         if (blendFrom >= 0) {
             // Mid-blend the other player is still fading out: the next song is loaded once it's done.
             nextItem = item
@@ -238,6 +240,7 @@ class WebEngine : AudioEngine {
         if (blendFrom >= 0) finishBlend()
         jsStop(0)
         jsStop(1)
+        jsPrefetch(null)
         curItem = null
         nextItem = null
         nextPlan = null
@@ -369,6 +372,7 @@ private fun jsLoad(i: Int, url: String, startSec: Double): Unit = js("globalThis
 private fun jsPlay(i: Int): Unit = js("globalThis.SwAudio.play(i)")
 private fun jsPause(i: Int): Unit = js("globalThis.SwAudio.pause(i)")
 private fun jsStop(i: Int): Unit = js("globalThis.SwAudio.stop(i)")
+private fun jsPrefetch(url: String?): Unit = js("globalThis.SwAudio.prefetch(url)")
 private fun jsSeek(i: Int, sec: Double): Unit = js("globalThis.SwAudio.seek(i, sec)")
 private fun jsTime(i: Int): Double = js("globalThis.SwAudio.time(i)")
 private fun jsDuration(i: Int): Double = js("globalThis.SwAudio.duration(i)")

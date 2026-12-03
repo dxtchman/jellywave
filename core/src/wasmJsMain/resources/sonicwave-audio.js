@@ -150,6 +150,8 @@
     p.level.connect(p.fade);
     p.fade.connect(master.input);
     a.addEventListener('ended', function () { if (cb.ended) cb.ended(i); });
+    // Once a song is really playing (its start has loaded), it's downloaded whole in the background (see wholeSongs).
+    a.addEventListener('playing', function () { if (p.url) { playingUrl = p.url; planWhole(); } });
     a.addEventListener('error', function () {
       if (!a.getAttribute('src')) return;
       var e = a.error;
@@ -320,6 +322,104 @@
     }).catch(function () { onDone(false); });
   }
 
+  // ------------------------------------------------------------------ whole songs, kept ready
+  //
+  // A player streams its song, and a seek to a part that isn't loaded yet asks the server again, a few times while it
+  // finds the spot: through a far-away proxy that took seconds on a phone. Like the phone app saving songs ahead, the
+  // song playing is downloaded whole in the background (once it has started), then the next one, one at a time. A
+  // seek in a downloaded song is instant (the player moves to the downloaded copy), and a song that's already here
+  // plays from it.
+  var WHOLE_KEEP = 3;
+  var WHOLE_MAX_BYTES = 200 * 1024 * 1024;
+  var whole = {};        // url -> { blob: object URL once downloaded, done }
+  var wholeOrder = [];   // urls, oldest first
+  var wholeBusy = null;  // { url, entry, ctrl } of the download running
+  var playingUrl = null; // the song that started playing last
+  var nextUrl = null;    // the song after it (prefetch)
+
+  function wholeInUse(u) { return u === playingUrl || u === nextUrl || players.some(function (p) { return p.url === u; }); }
+
+  function dropWhole(u) {
+    var e = whole[u];
+    if (!e) return;
+    delete whole[u];
+    wholeOrder = wholeOrder.filter(function (x) { return x !== u; });
+    if (wholeBusy && wholeBusy.url === u) {
+      try { if (wholeBusy.ctrl) wholeBusy.ctrl.abort(); } catch (x) {}
+      wholeBusy = null;
+    }
+    if (e.blob) URL.revokeObjectURL(e.blob);
+  }
+
+  /** Keeps the downloads to the song playing and the next one (in that order), and the newest few done. */
+  function planWhole() {
+    if (!window.fetch || !window.URL || !URL.createObjectURL) return;
+    if (navigator.connection && navigator.connection.saveData) return;
+    // Nothing until music plays: opening the app (its last song ready, paused) downloads nothing.
+    if (!playingUrl) return;
+    var want = [];
+    if (playingUrl) want.push(playingUrl);
+    if (nextUrl && nextUrl !== playingUrl) want.push(nextUrl);
+    // A download that's no longer wanted, or the next song's while the one playing isn't here yet, stops.
+    if (wholeBusy) {
+      var first = want[0] && !(whole[want[0]] && whole[want[0]].done) ? want[0] : null;
+      if (want.indexOf(wholeBusy.url) < 0 || (first && wholeBusy.url !== first)) dropWhole(wholeBusy.url);
+    }
+    want.forEach(function (u) { if (!whole[u]) { whole[u] = { blob: null, done: false }; wholeOrder.push(u); } });
+    // Forget the oldest finished ones no player needs.
+    var extra = wholeOrder.filter(function (u) { return whole[u] && whole[u].done && !wholeInUse(u); });
+    var keep = wholeOrder.filter(function (u) { return whole[u] && whole[u].done; }).length;
+    while (keep > WHOLE_KEEP && extra.length) { dropWhole(extra.shift()); keep--; }
+    // Unfinished ones nobody wants any more go too.
+    wholeOrder.slice().forEach(function (u) { if (whole[u] && !whole[u].done && want.indexOf(u) < 0) dropWhole(u); });
+    if (wholeBusy) return;
+    var u = null;
+    for (var k = 0; k < want.length; k++) if (whole[want[k]] && !whole[want[k]].done) { u = want[k]; break; }
+    if (u) downloadWhole(u);
+  }
+
+  function downloadWhole(u) {
+    var e = whole[u];
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var job = { url: u, entry: e, ctrl: ctrl };
+    wholeBusy = job;
+    var t0 = performance.now();
+    fetch(u, ctrl ? { signal: ctrl.signal } : {}).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var len = +(r.headers.get('content-length') || 0);
+      if (len > WHOLE_MAX_BYTES) throw new Error('too big');
+      return r.blob();
+    }).then(function (b) {
+      if (whole[u] !== e) return;
+      e.blob = URL.createObjectURL(b);
+      e.done = true;
+      console.log('Sonicwave: song downloaded whole (' + (b.size / 1e6).toFixed(1) + ' MB in ' + Math.round(performance.now() - t0) +
+        ' ms): seeking in it is instant');
+    }).catch(function () {
+      // Not possible (too big, another site that doesn't allow it, offline): it just streams, as before.
+      if (whole[u] === e) { delete whole[u]; wholeOrder = wholeOrder.filter(function (x) { return x !== u; }); }
+    }).then(function () {
+      if (wholeBusy === job) { wholeBusy = null; planWhole(); }
+    });
+  }
+
+  /** Moves player [i] to its downloaded copy at [sec] (a seek to a part the stream hasn't loaded). */
+  function moveToWhole(p, sec, done) {
+    var el = p.el, e = whole[p.url];
+    var wasPlaying = !el.paused, rate = el.playbackRate;
+    p.pendingSeek = sec;
+    el.src = e.blob;
+    el.addEventListener('loadedmetadata', function () {
+      try { el.currentTime = sec; } catch (x) {}
+      p.pendingSeek = null;
+      el.playbackRate = rate;
+      el.preservesPitch = true;
+      if (wasPlaying) el.play().catch(function () {});
+      else done('ready');
+    }, { once: true });
+    el.load();
+  }
+
   // ------------------------------------------------------------------ what the app calls
 
   globalThis.SwAudio = {
@@ -339,15 +439,24 @@
       ensure();
       var p = players[i];
       resetFx(p);
-      p.el.src = url;
+      p.url = url;
+      p.pendingSeek = null;
+      var e = whole[url];
+      p.el.src = e && e.done ? e.blob : url;
       if (startSec > 0) p.el.addEventListener('loadedmetadata', function () { try { p.el.currentTime = startSec; } catch (e) {} }, { once: true });
       p.el.load();
     },
     play: play,
+    /** The song after the one playing ([url], or null for none): it's downloaded whole after the one playing. */
+    prefetch: function (url) { nextUrl = url || null; planWhole(); },
+    /** For looking into from the browser's console: the players and the downloaded songs. */
+    inspect: function () { return { players: players, whole: whole, playing: playingUrl, next: nextUrl, busy: wholeBusy && wholeBusy.url }; },
     pause: function (i) { if (players[i]) players[i].el.pause(); },
     stop: function (i) {
       var p = players[i];
       if (!p) return;
+      p.url = null;
+      p.pendingSeek = null;
       p.el.pause();
       p.el.removeAttribute('src');
       p.el.load();
@@ -360,19 +469,26 @@
       var t = performance.now(), el = p.el, from = el.currentTime;
       var buffered = false;
       try { for (var b = 0; b < el.buffered.length; b++) if (sec >= el.buffered.start(b) && sec <= el.buffered.end(b)) buffered = true; } catch (e) {}
+      var w = p.url ? whole[p.url] : null;
+      var move = !buffered && w && w.done && el.getAttribute('src') !== w.blob;
+      var how = buffered ? '(already loaded)' : move ? '(from the downloaded copy)' : el.getAttribute('src') && w && el.getAttribute('src') === w.blob ? '(downloaded)' : '(not loaded yet)';
+      var finished = false;
       var done = function (what) {
+        if (finished) return;
+        finished = true;
         el.removeEventListener('seeked', onSeeked);
         el.removeEventListener('playing', onPlaying);
-        console.log('Sonicwave: seek from ' + Math.round(from) + ' s to ' + Math.round(sec) + ' s ' + (buffered ? '(already loaded)' : '(not loaded yet)') +
+        console.log('Sonicwave: seek from ' + Math.round(from) + ' s to ' + Math.round(sec) + ' s ' + how +
           ' took ' + Math.round(performance.now() - t) + ' ms until ' + what);
       };
       var onSeeked = function () { if (el.paused) done('ready'); };
       var onPlaying = function () { done('playing'); };
       el.addEventListener('seeked', onSeeked);
       el.addEventListener('playing', onPlaying);
+      if (move) { moveToWhole(p, sec, done); return; }
       try { el.currentTime = sec; } catch (e) {}
     },
-    time: function (i) { return players[i] ? players[i].el.currentTime : 0; },
+    time: function (i) { var p = players[i]; return !p ? 0 : p.pendingSeek != null ? p.pendingSeek : p.el.currentTime; },
     duration: function (i) { var d = players[i] ? players[i].el.duration : 0; return isFinite(d) ? d : 0; },
     paused: function (i) { return players[i] ? players[i].el.paused : true; },
     hasSource: function (i) { return !!(players[i] && players[i].el.getAttribute('src')); },
