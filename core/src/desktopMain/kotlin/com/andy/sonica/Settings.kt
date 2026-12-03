@@ -154,6 +154,8 @@ object Settings {
     var vizPulse by Pref("viz_pulse_v2", false)
     /** The song shown as a spinning record (true) or its square cover: tap the big one in the player to switch. */
     var discArt by Pref("np_disc", true)
+    /** The AI visualizer in the player in place of the record or cover (tapping the picture goes round all three). */
+    var artViz by Pref("np_ai_viz", false)
     /** Light mode (dark is the default). The full-screen player stays dark either way. */
     var lightMode by Pref("light_mode", false)
     /** Keeps the screen from going dark while music plays and Sonica is open in front. */

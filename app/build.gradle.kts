@@ -14,6 +14,8 @@ android {
     sourceSets.getByName("main").java.srcDir("../shared/common")
     // The DJ Deck: the same engine and screen as the desktop app (core/).
     sourceSets.getByName("main").java.srcDir("../shared/dj")
+    // Screens shared with the desktop and web app (core/): the AI visualizer.
+    sourceSets.getByName("main").java.srcDir("../shared/ui")
 
     defaultConfig {
         applicationId = "com.andy.sonica"

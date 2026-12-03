@@ -78,6 +78,17 @@ private fun app() {
         runCatching { org.jetbrains.skiko.Library.load() }
     }
     val platform = DesktopPlatform()
+    // The first start brings everything over from the app under its old name, which mustn't be running meanwhile.
+    if (platform.oldDataWaiting() && platform.oldAppRunning()) {
+        javax.swing.JOptionPane.showMessageDialog(
+            null,
+            "Sonicwave is still open.\nClose it, then open Sonica again: the first time, Sonica brings over your library, downloads and settings from it.",
+            "Sonica",
+            javax.swing.JOptionPane.INFORMATION_MESSAGE,
+        )
+        return
+    }
+    platform.carryOverOldData()
     val engine = DesktopEngine()
     AudioDecode.impl = FfmpegPcm::decode
     OutputRoute.detect = SystemOutput::detect

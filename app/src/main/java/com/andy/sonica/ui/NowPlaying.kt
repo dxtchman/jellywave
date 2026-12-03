@@ -475,7 +475,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     }
     var showLyrics by remember { mutableStateOf(Settings.lyricsOpen) }
     // One reading of the music for the waveform, the cover's border and the play button.
-    LiveVizDriver((Settings.visualizer || Settings.vizPulse) && !com.andy.sonica.Engine.casting)
+    LiveVizDriver((Settings.visualizer || Settings.vizPulse || Settings.artViz) && !com.andy.sonica.Engine.casting)
     // Whatever's in memory already (the songs around this one are got ready in advance: Upcoming) shows at once.
     var lyricLines by remember(t?.key) { mutableStateOf(t?.let { Lyrics.cached(it.key) }) }
     LaunchedEffect(t?.key, Lyrics.updated) { if (t != null) lyricLines = Lyrics.load(t) }
@@ -592,32 +592,43 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             val place = Alignment.TopCenter
                             val ringTop = artTop - ring / 2
                             val lyricTop = artBottom + ring / 2
-                            // The song as a spinning disc (the cover printed on it) or its square cover: tap to switch.
-                            // With the beat ring (or border) round it when the visualizer is on.
-                            if (pulse) { if (Settings.discArt) DiscVizRing(side, songPalette, Modifier.align(place).offset(y = ringTop).size(side + 28.dp)) else ArtVizBorder(side, songPalette, Modifier.align(place).offset(y = ringTop).size(side + 28.dp)) }
-                            CoverArt(
-                                t,
-                                PlayerUi.isPlaying,
-                                Modifier.align(place).offset(y = artTop).size(side)
-                                    .pointerInput("viz") {
-                                        detectTapGestures(onTap = { Settings.discArt = !Settings.discArt }, onLongPress = {
-                                            Settings.vizPulse = !Settings.vizPulse
-                                            Library.toast(if (Settings.vizPulse) "Cover and play button visualizer on" else "Cover and play button visualizer off")
-                                        })
-                                    }
-                                    .pointerInput(t.key) {
-                                        detectHorizontalDragGestures(
-                                            onDragEnd = {
-                                                if (drag < -150) PlayerUi.next() else if (drag > 150) PlayerUi.previous()
-                                                drag = 0f
-                                            },
-                                            onHorizontalDrag = { _, a -> drag += a },
-                                        )
-                                    },
-                                corner = 18.dp,
-                                artSize = 1000,
-                                speed = PlayerUi.speed,
-                            )
+                            // The song as a spinning disc (the cover printed on it), its square cover, or the AI
+                            // visualizer: tap to go round them. With the beat ring (or border) round the record or
+                            // cover when the visualizer is on.
+                            val pictureGestures = Modifier
+                                .pointerInput("viz") {
+                                    detectTapGestures(onTap = { nextPicture() }, onLongPress = {
+                                        Settings.vizPulse = !Settings.vizPulse
+                                        Library.toast(if (Settings.vizPulse) "Cover and play button visualizer on" else "Cover and play button visualizer off")
+                                    })
+                                }
+                                .pointerInput(t.key) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            if (drag < -150) PlayerUi.next() else if (drag > 150) PlayerUi.previous()
+                                            drag = 0f
+                                        },
+                                        onHorizontalDrag = { _, a -> drag += a },
+                                    )
+                                }
+                            if (Settings.artViz) {
+                                AiVisualizer(
+                                    t,
+                                    songPalette,
+                                    Modifier.align(place).offset(y = artTop).size(side).clip(RoundedCornerShape(18.dp)).then(pictureGestures),
+                                    smooth = true,
+                                )
+                            } else {
+                                if (pulse) { if (Settings.discArt) DiscVizRing(side, songPalette, Modifier.align(place).offset(y = ringTop).size(side + 28.dp)) else ArtVizBorder(side, songPalette, Modifier.align(place).offset(y = ringTop).size(side + 28.dp)) }
+                                CoverArt(
+                                    t,
+                                    PlayerUi.isPlaying,
+                                    Modifier.align(place).offset(y = artTop).size(side).then(pictureGestures),
+                                    corner = 18.dp,
+                                    artSize = 1000,
+                                    speed = PlayerUi.speed,
+                                )
+                            }
                             // Sing (left) and the DJ (right).
                             Box(Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = buttonsTop)) {
                                 LabeledSideButton(Icons.Rounded.Mic, "Sing", Karaoke.on) { val was = Karaoke.on; Karaoke.toggle(); if (!was) { showLyrics = true; Settings.lyricsOpen = true } }
@@ -1154,6 +1165,15 @@ object LiveViz {
         val lo = sorted[(sorted.size * 0.1).toInt().coerceIn(0, sorted.size - 1)]
         val hi = sorted.last().coerceAtLeast(lo + 0.01f)
         return FloatArray(w.size) { i -> 0.14f + 0.46f * ((w[i] - lo) / (hi - lo)).coerceIn(0f, 1f).let { Math.pow(it.toDouble(), 1.4).toFloat() } }
+    }
+}
+
+/** The big picture in the player, round the three: the record, the square cover, the AI visualizer. */
+internal fun nextPicture() {
+    when {
+        Settings.artViz -> { Settings.artViz = false; Settings.discArt = true }
+        Settings.discArt -> Settings.discArt = false
+        else -> Settings.artViz = true
     }
 }
 

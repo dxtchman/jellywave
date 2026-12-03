@@ -56,6 +56,8 @@ kotlin {
             kotlin.srcDir("../shared/src")
             // The DJ Deck: the same engine and screen as the Android app.
             kotlin.srcDir("../shared/dj")
+            // Screens shared with the Android app: the AI visualizer.
+            kotlin.srcDir("../shared/ui")
             dependencies {
                 implementation("io.ktor:ktor-client-okhttp:3.0.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
@@ -81,6 +83,7 @@ kotlin {
             }
             kotlin.srcDir("../shared/src")
             kotlin.srcDir("../shared/dj")
+            kotlin.srcDir("../shared/ui")
             dependencies {
                 implementation(compose.materialIconsExtended)
                 implementation(compose.animation)

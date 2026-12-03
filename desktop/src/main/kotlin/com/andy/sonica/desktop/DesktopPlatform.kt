@@ -31,36 +31,52 @@ class DesktopPlatform : Platform {
         (System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull())
             ?.takeIf { it.isNotBlank() } ?: "$name computer"
 
-    override val dataDir: String = run {
-        val home = System.getProperty("user.home")
-        fun folder(n: String) = when (name) {
-            "Windows" -> File(System.getenv("APPDATA") ?: "$home/AppData/Roaming", n)
-            "macOS" -> File(home, "Library/Application Support/$n")
-            else -> File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: "$home/.local/share", n.lowercase())
-        }
-        val dir = folder("Sonica")
-        // Until the app became Sonica (December 2026) everything was kept under its first name, Jellywave: moved over
-        // once, so settings, sign-ins, downloads and history carry over.
-        if (!dir.exists()) folder("Jellywave").takeIf { it.isDirectory }?.let { old -> runCatching { old.renameTo(dir) } }
-        dir.mkdirs()
-        dir.absolutePath
+    private val home = System.getProperty("user.home")
+
+    private fun folder(n: String) = when (name) {
+        "Windows" -> File(System.getenv("APPDATA") ?: "$home/AppData/Roaming", n)
+        "macOS" -> File(home, "Library/Application Support/$n")
+        else -> File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: "$home/.local/share", n.lowercase())
     }
 
-    override val settings: Settings = PreferencesSettings(preferences())
+    override val dataDir: String = folder("Sonica").apply { mkdirs() }.absolutePath
 
-    /** The app's Java preferences, with those kept under its first name copied over once (see [dataDir]). */
-    private fun preferences(): Preferences {
-        val node = Preferences.userRoot().node("com/andy/sonica")
+    override val settings: Settings = PreferencesSettings(Preferences.userRoot().node("com/andy/sonica"))
+
+    /**
+     * Until the app became Sonica (December 2026) everything was kept under its first name, Jellywave: moved over once
+     * (settings, sign-ins, downloads and history, and the Java preferences), when the app's window starts and Sonica's
+     * folder has nothing in it yet. Not on the startup check: the old app may still be running then.
+     */
+    fun carryOverOldData() {
+        val dir = File(dataDir)
+        val old = folder("Jellywave")
+        if (oldDataWaiting()) {
+            dir.delete()
+            if (!old.renameTo(dir)) dir.mkdirs()
+        }
         runCatching {
             val root = Preferences.userRoot()
+            val node = root.node("com/andy/sonica")
             if (node.keys().isEmpty() && root.nodeExists("com/andy/jellywave")) {
-                val old = root.node("com/andy/jellywave")
-                for (k in old.keys()) old.get(k, null)?.let { node.put(k, it) }
+                val prev = root.node("com/andy/jellywave")
+                for (k in prev.keys()) prev.get(k, null)?.let { node.put(k, it) }
                 node.flush()
             }
         }
-        return node
     }
+
+    /** Whether the old app's data is still to come over (see [carryOverOldData]). */
+    fun oldDataWaiting(): Boolean = folder("Jellywave").isDirectory && File(dataDir).list().isNullOrEmpty()
+
+    /** Whether the app under its old name (Sonicwave, or Jellywave before that) is running on this computer. */
+    fun oldAppRunning(): Boolean = runCatching {
+        val me = ProcessHandle.current().pid()
+        ProcessHandle.allProcesses().anyMatch { p ->
+            val cmd = p.info().command().orElse("")
+            p.pid() != me && (cmd.contains("Sonicwave") || cmd.contains("Jellywave"))
+        }
+    }.getOrDefault(false)
 
     /** FFmpeg plays everything, and Opus is the best converted format. */
     override val stream = StreamProfile(direct = null, opus = true)
