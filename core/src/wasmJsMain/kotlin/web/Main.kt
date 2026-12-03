@@ -1,4 +1,4 @@
-package com.andy.jellywave.core
+package com.andy.sonica.core
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,14 +16,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.ComposeViewport
-import com.andy.jellywave.JellyfinApi
-import com.andy.jellywave.Server
-import com.andy.jellywave.Servers
-import com.andy.jellywave.WebHost
-import com.andy.jellywave.ui.DesktopWindowContent
-import com.andy.jellywave.ui.Setup
-import com.andy.jellywave.ui.UiState
-import com.andy.jellywave.ui.startDesktop
+import com.andy.sonica.JellyfinApi
+import com.andy.sonica.Server
+import com.andy.sonica.Servers
+import com.andy.sonica.WebHost
+import com.andy.sonica.ui.DesktopWindowContent
+import com.andy.sonica.ui.Setup
+import com.andy.sonica.ui.UiState
+import com.andy.sonica.ui.startDesktop
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Where the app keeps its files in the browser (IndexedDB, through the java.io.File stand-in). */
-private const val DATA_DIR = "/sonicwave"
+private const val DATA_DIR = "/sonica"
 
 /**
  * The web version: the PC app itself (its code compiled for the browser, see jvm/), with the browser's audio player.
@@ -40,7 +40,7 @@ private const val DATA_DIR = "/sonicwave"
  */
 fun main() {
     // The page reads the saved files while this code loads (index.html): the app starts once they're in.
-    println("Sonicwave: app code loaded")
+    println("Sonica: app code loaded")
     jsWhenFilesReady { startApp() }
 }
 
@@ -55,10 +55,10 @@ private fun startApp() {
     WebHost.touchScreen = jsTouchScreen()
     // A browser draws the whole page again for every frame of any animation (a phone's 1440x3120 screen, for a record
     // turning in the corner): animations go at the pace the PC uses without a graphics card (about 25-30 a second).
-    com.andy.jellywave.ui.DesktopUi.software = true
-    println("Sonicwave: app started")
+    com.andy.sonica.ui.DesktopUi.software = true
+    println("Sonica: app started")
     jsStarted()
-    // Served from a Jellyfin server's web folder (…/web/sonicwave/): that's the server, the way back is there, and
+    // Served from a Jellyfin server's web folder (…/web/sonica/): that's the server, the way back is there, and
     // Jellyfin's page may have a sign-in to reuse.
     val path = jsPath()
     val at = path.indexOf("/web/")
@@ -69,15 +69,15 @@ private fun startApp() {
     }
     WebHost.sharePicture = { png, name, text -> jsSharePng(latin1(png), name, text) }
     // The DJ Deck: the browser's audio pulls the mix block by block, and decodes the songs.
-    com.andy.jellywave.dj.DjPlatform.pull = { render ->
+    com.andy.sonica.dj.DjPlatform.pull = { render ->
         jsDjStart { n ->
             val buf = FloatArray(n * 2)
             render(buf, n)
             CharArray(n * 2) { (buf[it].coerceIn(-1f, 1f) * 32767f).toInt().toChar() }.concatToString()
         }
     }
-    com.andy.jellywave.dj.DjPlatform.pullStop = { jsDjStop() }
-    com.andy.jellywave.dj.DjPlatform.decoder = { src, chunk, done ->
+    com.andy.sonica.dj.DjPlatform.pullStop = { jsDjStop() }
+    com.andy.sonica.dj.DjPlatform.decoder = { src, chunk, done ->
         var rate = 44_100
         jsDecode(src, { r -> rate = r }, { s, frames ->
             val sb = java.nio.ShortBuffer.allocate(frames * 2)
@@ -91,12 +91,12 @@ private fun startApp() {
     WebHost.compactAnalysis = { path -> compactAnalysis(path) }
     WebHost.timed("starting up") { startDesktop(DATA_DIR, WebEngine()) { url -> window.open(url, "_blank") } }
     // The loading screen's wave in the color picked in Settings → Look, next time.
-    runCatching { jsSaveAccent(cssColor(com.andy.jellywave.ui.JW.accent.toArgb())) }
+    runCatching { jsSaveAccent(cssColor(com.andy.sonica.ui.JW.accent.toArgb())) }
     // Inside Jellyfin: always whoever is signed in to Jellyfin's page (see followJellyfinUser).
     val page = if (jellyfin != null) jsJellyfinSignIn() else null
     if (jellyfin != null && page != null) followJellyfinUser(jellyfin, page.substringBefore('\n'), page.substringAfter('\n', ""))
     // A picture of someone else's main screen (another account signed in since) never shows.
-    jsKeepSnapshotOf(if (Server.signedIn) com.andy.jellywave.Settings.userId else "")
+    jsKeepSnapshotOf(if (Server.signedIn) com.andy.sonica.Settings.userId else "")
     ComposeViewport(document.body!!) {
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
@@ -127,10 +127,10 @@ private fun startApp() {
         // Away with the loading screen once the saved library is in and has been drawn (a first visit has none to read:
         // the app's own loading page then shows the songs coming in).
         androidx.compose.runtime.LaunchedEffect(Unit) {
-            androidx.compose.runtime.snapshotFlow { com.andy.jellywave.Library.loaded && !WebHost.signingIn }.first { it }
+            androidx.compose.runtime.snapshotFlow { com.andy.sonica.Library.loaded && !WebHost.signingIn }.first { it }
             androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
-            println("Sonicwave: library on screen")
+            println("Sonica: library on screen")
             jsLoaded()
             keepSnapshots(redraw)
         }
@@ -147,9 +147,9 @@ private fun webKeys(e: KeyEvent, focus: androidx.compose.ui.focus.FocusManager, 
     if (e.type != KeyEventType.KeyDown) return false
     val mod = e.isCtrlPressed || e.isMetaPressed
     return when {
-        e.key == Key.Spacebar || e.key == Key.MediaPlayPause -> { com.andy.jellywave.PlayerUi.toggle(); true }
-        e.key == Key.MediaNext || (mod && e.key == Key.DirectionRight) -> { com.andy.jellywave.PlayerUi.next(); true }
-        e.key == Key.MediaPrevious || (mod && e.key == Key.DirectionLeft) -> { com.andy.jellywave.PlayerUi.previous(); true }
+        e.key == Key.Spacebar || e.key == Key.MediaPlayPause -> { com.andy.sonica.PlayerUi.toggle(); true }
+        e.key == Key.MediaNext || (mod && e.key == Key.DirectionRight) -> { com.andy.sonica.PlayerUi.next(); true }
+        e.key == Key.MediaPrevious || (mod && e.key == Key.DirectionLeft) -> { com.andy.sonica.PlayerUi.previous(); true }
         // Escape and Back (index.html turns the Back key of LG and Samsung remotes into Escape).
         e.key == Key.Escape || e.key == Key.Back -> {
             if (!androidx.activity.compose.BackDispatcher.back()) WebHost.backToJellyfin?.invoke()
@@ -164,7 +164,7 @@ private fun webKeys(e: KeyEvent, focus: androidx.compose.ui.focus.FocusManager, 
 }
 
 /**
- * Inside Jellyfin, Sonicwave is always whoever is signed in to Jellyfin's page, so on a shared computer nobody sees the
+ * Inside Jellyfin, Sonica is always whoever is signed in to Jellyfin's page, so on a shared computer nobody sees the
  * last person's music: the same person as before, nothing changes; someone signed in here before, their account (at
  * this page's address); someone new, the last account is put aside (kept, not forgotten) and they're signed in with the
  * page's sign-in, or get the usual sign-in if that doesn't work. Not knowing who it is (an older Jellyfin page), the
@@ -177,14 +177,14 @@ private fun followJellyfinUser(server: String, token: String, userId: String) {
     }
     if (userId.isEmpty()) return
     fun norm(s: String) = s.replace("-", "").lowercase()
-    fun theirs(a: com.andy.jellywave.ServerAccount) = a.kind == com.andy.jellywave.ServerKind.JELLYFIN && norm(a.userId) == norm(userId)
+    fun theirs(a: com.andy.sonica.ServerAccount) = a.kind == com.andy.sonica.ServerKind.JELLYFIN && norm(a.userId) == norm(userId)
     // The account in use is listed (so it's found again after switching away), and if it's theirs, that's that: the
     // sign-in in use is what counts, listed or not.
     Servers.ensureActiveListed()
-    if (com.andy.jellywave.Settings.serverKind == com.andy.jellywave.ServerKind.JELLYFIN.name && norm(com.andy.jellywave.Settings.userId) == norm(userId)) return
+    if (com.andy.sonica.Settings.serverKind == com.andy.sonica.ServerKind.JELLYFIN.name && norm(com.andy.sonica.Settings.userId) == norm(userId)) return
     val saved = Servers.all().firstOrNull { theirs(it) }
     if (saved != null) {
-        val here = if (com.andy.jellywave.ServerAddress.normalize(saved.url) == com.andy.jellywave.ServerAddress.normalize(server)) saved else saved.copy(url = server)
+        val here = if (com.andy.sonica.ServerAddress.normalize(saved.url) == com.andy.sonica.ServerAddress.normalize(server)) saved else saved.copy(url = server)
         if (here != saved) Servers.update(here)
         Servers.switchTo(here)
         return
@@ -303,7 +303,7 @@ private fun arrow(dir: FocusDirection, focus: androidx.compose.ui.focus.FocusMan
 private fun jsLoading(text: String): Unit = js("{ if (globalThis.swLoading) globalThis.swLoading(text); }")
 private fun jsLoaded(): Unit = js("{ if (globalThis.swLoaded) globalThis.swLoaded(); }")
 private fun jsStarted(): Unit = js("{ if (globalThis.swStarted) globalThis.swStarted(); }")
-private fun jsSaveAccent(css: String): Unit = js("{ try { localStorage.setItem('sonicwave-accent', css); } catch (e) {} }")
+private fun jsSaveAccent(css: String): Unit = js("{ try { localStorage.setItem('sonica-accent', css); } catch (e) {} }")
 
 /** A color as CSS ("#ff7a1a"). */
 private fun cssColor(argb: Int): String = "#" + (argb and 0xFFFFFF).toString(16).padStart(6, '0')
@@ -321,13 +321,13 @@ private suspend fun keepSnapshots(redraw: androidx.compose.runtime.MutableIntSta
         delay(if (last == 0L) 5_000 else 2_000)
         val now = jvmcompat.JSystem.currentTimeMillis()
         if (!WebHost.atHome || now - last < 120_000 || !Server.signedIn) return@collect
-        if (com.andy.jellywave.Library.filling || com.andy.jellywave.Library.visible().isEmpty()) return@collect
+        if (com.andy.sonica.Library.filling || com.andy.sonica.Library.visible().isEmpty()) return@collect
         last = now
         // Drawn again, and the picture taken right after (the browser clears what was drawn once it's on screen). A
         // frame that wasn't drawn gives a blank picture, which isn't kept: then another try.
         for (attempt in 0 until 3) {
             redraw.intValue++
-            androidx.compose.runtime.withFrameNanos { jsSnapshotAfterDraw(com.andy.jellywave.Settings.userId) }
+            androidx.compose.runtime.withFrameNanos { jsSnapshotAfterDraw(com.andy.sonica.Settings.userId) }
             delay(200)
             if (jsSnapshotTaken()) break
         }
@@ -356,10 +356,10 @@ private fun jsSnapshotAfterDraw(user: String): Unit = js(
             var px = g.getImageData(Math.floor(w / 2), Math.floor(h / 2), 1, 1).data, corner = g.getImageData(1, 1, 1, 1).data;
             if (px[3] < 255 || corner[3] < 255) return;
             var img = o.toDataURL('image/jpeg', 0.72);
-            localStorage.setItem('sonicwave-snapshot', JSON.stringify({ img: img, w: innerWidth, h: innerHeight, user: user, at: Date.now() }));
+            localStorage.setItem('sonica-snapshot', JSON.stringify({ img: img, w: innerWidth, h: innerHeight, user: user, at: Date.now() }));
             globalThis.swSnapTaken = true;
         } catch (e) {
-            try { localStorage.removeItem('sonicwave-snapshot'); } catch (x) {}
+            try { localStorage.removeItem('sonica-snapshot'); } catch (x) {}
         }
     });
 }"""
@@ -369,8 +369,8 @@ private fun jsSnapshotAfterDraw(user: String): Unit = js(
 private fun jsKeepSnapshotOf(user: String): Unit = js(
     """{
     try {
-        var s = JSON.parse(localStorage.getItem('sonicwave-snapshot') || 'null');
-        if (s && (!user || s.user !== user)) localStorage.removeItem('sonicwave-snapshot');
+        var s = JSON.parse(localStorage.getItem('sonica-snapshot') || 'null');
+        if (s && (!user || s.user !== user)) localStorage.removeItem('sonica-snapshot');
     } catch (e) {}
 }"""
 )

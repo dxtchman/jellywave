@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0b12">
-  <title>Sonicwave</title>
-  <script src="sonicwave-audio.js"></script>
+  <title>Sonica</title>
+  <script src="sonica-audio.js"></script>
   <style>
     html, body { margin: 0; height: 100%; background: #0b0b12; overflow: hidden; }
     /* The loading screen: up from the first moment until the app has drawn your library. Its wave moves on the
@@ -31,13 +31,29 @@
   </style>
 </head>
 <body>
-<div id="loading"><img id="loading-snap" alt=""><div class="bar"></div><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><div class="name">Sonicwave</div><div class="what" id="loading-what">Loading…</div></div>
+<div id="loading"><img id="loading-snap" alt=""><div class="bar"></div><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><div class="name">Sonica</div><div class="what" id="loading-what">Loading…</div></div>
+<script>
+  // Until December 2026 the app was Sonicwave (and before that Jellywave): what it kept in this browser under those
+  // names (settings, the picture of the main screen, the accent colour) is copied to its new name once.
+  (function () {
+    try {
+      var keys = [];
+      for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+      keys.forEach(function (k) {
+        var m = /^(?:sonicwave|jellywave)([.-])([\s\S]*)$/.exec(k || '');
+        if (!m) return;
+        var to = 'sonica' + m[1] + m[2];
+        if (localStorage.getItem(to) == null) localStorage.setItem(to, localStorage.getItem(k));
+      });
+    } catch (e) {}
+  })();
+</script>
 <script>
   // The main screen as it was last time (the app keeps a picture of it), shown at once while the app gets ready: only
   // at the same window size, and only to the same person (whoever is signed in to Jellyfin's page, when it is).
   (function () {
     try {
-      var s = JSON.parse(localStorage.getItem('sonicwave-snapshot') || 'null');
+      var s = JSON.parse(localStorage.getItem('sonica-snapshot') || 'null');
       if (!s || !s.img || s.w !== innerWidth || s.h !== innerHeight) return;
       var who = null;
       try {
@@ -61,17 +77,17 @@
   // The app's saved files (library cache, queue, history) live in this browser's IndexedDB. They're all read
   // before the app starts, so the app can read them right away the way it reads files on a phone or computer.
   (function () {
-    // Browsers too old for Sonicwave Web (it needs WebAssembly with garbage collection) get a message, not a blank page.
+    // Browsers too old for Sonica Web (it needs WebAssembly with garbage collection) get a message, not a blank page.
     let gc = false;
     try { gc = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0])); } catch (e) {}
     if (!gc) {
-      document.getElementById('loading').textContent = 'Sonicwave needs a newer browser: Chrome or Edge 119+, Firefox 120+ or Safari 18.2+.';
+      document.getElementById('loading').textContent = 'Sonica needs a newer browser: Chrome or Edge 119+, Firefox 120+ or Safari 18.2+.';
       return;
     }
     // What the loading screen says, and taking it away (the app does both once it has drawn). If the app never says
     // so, it goes after a minute anyway rather than hiding the page for good. Only when the app's code never even ran
     // (it couldn't load on this device) on a page that stayed in view does this device get Jellyfin's own Music for a
-    // few days (hook.js reads "sonicwave-failed"); a slow start, or switching away meanwhile, isn't that. A start
+    // few days (hook.js reads "sonica-failed"); a slow start, or switching away meanwhile, isn't that. A start
     // that works clears it.
     globalThis.swLoading = function (text) { var w = document.getElementById('loading-what'); if (w) w.textContent = text; };
     var started = false, hidden = document.visibilityState !== 'visible';
@@ -84,20 +100,20 @@
     }
     globalThis.swStarted = function () {
       started = true;
-      try { localStorage.removeItem('sonicwave-failed'); } catch (e) {}
+      try { localStorage.removeItem('sonica-failed'); } catch (e) {}
     };
     globalThis.swLoaded = function () { globalThis.swStarted(); hideLoading(); };
     setTimeout(function () {
-      if (!started && !hidden) { try { localStorage.setItem('sonicwave-failed', String(Date.now())); } catch (e) {} }
+      if (!started && !hidden) { try { localStorage.setItem('sonica-failed', String(Date.now())); } catch (e) {} }
       hideLoading();
     }, 60000);
     // In the color picked in the app (Settings → Look), which it leaves here for next time.
-    try { var accent = localStorage.getItem('sonicwave-accent'); if (accent) document.documentElement.style.setProperty('--sw-accent', accent); } catch (e) {}
+    try { var accent = localStorage.getItem('sonica-accent'); if (accent) document.documentElement.style.setProperty('--sw-accent', accent); } catch (e) {}
     // Stalls of the page (Chrome reports them) and the app's own timings, with when they happened (ms after the page
     // started loading): printed so slow spots show up in the console.
     var log = console.log.bind(console);
     console.log = function (m) {
-      if (arguments.length === 1 && typeof m === 'string' && m.indexOf('Sonicwave: ') === 0) return log(m + ' (at ' + Math.round(performance.now()) + ' ms)');
+      if (arguments.length === 1 && typeof m === 'string' && m.indexOf('Sonica: ') === 0) return log(m + ' (at ' + Math.round(performance.now()) + ' ms)');
       return log.apply(console, arguments);
     };
     // Requests the page had to wait for (the blocking kind: nothing else happens meanwhile), when they took a while:
@@ -114,7 +130,7 @@
         var t = performance.now();
         try { return send.apply(this, arguments); } finally {
           var ms = performance.now() - t;
-          if (ms >= 100) log('Sonicwave: the page waited ' + Math.round(ms) + ' ms for ' + this.swWhat + ' (from ' + Math.round(t) + ' ms)');
+          if (ms >= 100) log('Sonica: the page waited ' + Math.round(ms) + ' ms for ' + this.swWhat + ' (from ' + Math.round(t) + ' ms)');
         }
       };
     })();
@@ -137,7 +153,7 @@
         var own = Object.keys(frameMs).map(function (k) { return frameMs[k]; }).sort(function (x, y) { return x - y; });
         frameMs = {};
         if (!own.length && !slow.length) return;
-        var line = 'Sonicwave: ' + own.length + ' frames drawn in 5 s';
+        var line = 'Sonica: ' + own.length + ' frames drawn in 5 s';
         if (own.length) line += ', the app took ' + own[own.length >> 1].toFixed(1) + ' ms per frame (slowest tenth ' +
           own[Math.floor(own.length * 0.9)].toFixed(1) + ' ms)';
         if (slow.length) {
@@ -160,7 +176,7 @@
     } catch (e) {}
     try {
       new PerformanceObserver(function (list) {
-        list.getEntries().forEach(function (e) { if (e.duration >= 200) log('Sonicwave: page busy for ' + Math.round(e.duration) + ' ms (from ' + Math.round(e.startTime) + ' ms)'); });
+        list.getEntries().forEach(function (e) { if (e.duration >= 200) log('Sonica: page busy for ' + Math.round(e.duration) + ' ms (from ' + Math.round(e.startTime) + ' ms)'); });
       }).observe({ type: 'longtask', buffered: true });
     } catch (e) {}
     // Keys reach the app even when nothing on the page has been clicked yet (a TV remote, a keyboard): the app's canvas
@@ -197,26 +213,52 @@
     };
     (function () {
       const s = document.createElement('script');
-      s.src = 'sonicwave.js';
+      s.src = 'sonica.js';
       s.type = 'application/javascript';
       document.body.appendChild(s);
     })();
     function start() {
       if (globalThis.swFilesReady) return;
-      console.log('Sonicwave: saved files read in');
+      console.log('Sonica: saved files read in');
       globalThis.swFilesReady = true;
       (globalThis.swFilesWaiting || []).splice(0).forEach(function (go) { go(); });
     }
     let req;
-    try { req = indexedDB.open('sonicwave', 1); } catch (e) { start(); return; }
+    try { req = indexedDB.open('sonica', 1); } catch (e) { start(); return; }
     req.onupgradeneeded = () => req.result.createObjectStore('files');
     req.onerror = () => start();
     req.onsuccess = () => {
       db = req.result;
       const c = db.transaction('files').objectStore('files').openCursor();
-      c.onsuccess = () => { const cur = c.result; if (cur) { files.set(cur.key, cur.value); cur.continue(); } else start(); };
+      c.onsuccess = () => { const cur = c.result; if (cur) { files.set(cur.key, cur.value); cur.continue(); } else if (files.size) start(); else carryOver(); };
       c.onerror = () => start();
     };
+    // Nothing saved under the new name yet: the files saved while the app was Sonicwave (its library, settings, mixes)
+    // are copied over once, so opening Sonica the first time doesn't sync everything again. All or nothing: closing
+    // the page partway leaves the new database empty, and it's copied again next time.
+    function carryOver() {
+      let old;
+      try { old = indexedDB.open('sonicwave'); } catch (e) { start(); return; }
+      old.onupgradeneeded = () => old.transaction.abort(); // there's no old one: don't make one
+      old.onerror = () => start();
+      old.onsuccess = () => {
+        const odb = old.result;
+        if (!odb.objectStoreNames.contains('files')) { odb.close(); start(); return; }
+        const c = odb.transaction('files').objectStore('files').openCursor();
+        c.onsuccess = () => {
+          const cur = c.result;
+          if (cur) { files.set(String(cur.key).replace(/^([a-z]):\/sonicwave(?=\/|$)/, '$1:/sonica'), cur.value); cur.continue(); return; }
+          odb.close();
+          if (!files.size) { start(); return; }
+          const tx = db.transaction('files', 'readwrite');
+          const store = tx.objectStore('files');
+          files.forEach((v, k) => store.put(v, k));
+          tx.oncomplete = () => { console.log('Sonica: ' + files.size + ' saved files carried over from Sonicwave'); start(); };
+          tx.onerror = tx.onabort = () => start();
+        };
+        c.onerror = () => { odb.close(); start(); };
+      };
+    }
   })();
 </script>
 </body>

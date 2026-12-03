@@ -3,7 +3,7 @@ package androidx.media3.common
 import android.net.Uri
 import android.os.Bundle
 
-// Desktop stand-ins for the parts of Media3 the Android code uses. The real work is in com.andy.jellywave.QueuePlayer.
+// Desktop stand-ins for the parts of Media3 the Android code uses. The real work is in com.andy.sonica.QueuePlayer.
 
 object C {
     const val TIME_UNSET = Long.MIN_VALUE + 1
@@ -156,7 +156,7 @@ interface Player {
     }
 }
 
-/** The queue's order (no shuffle order: Sonicwave shuffles the queue itself). */
+/** The queue's order (no shuffle order: Sonica shuffles the queue itself). */
 class Timeline(private val count: Int) {
     fun getNextWindowIndex(i: Int, repeatMode: Int, shuffle: Boolean): Int = when {
         repeatMode == Player.REPEAT_MODE_ONE -> i

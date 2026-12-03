@@ -1,7 +1,7 @@
 package android.util
 
 object Log {
-    private val on = System.getenv("JELLYWAVE_LOG") != null
+    private val on = System.getenv("SONICA_LOG") != null
     fun i(tag: String, msg: String): Int { if (on) System.err.println("I/$tag: $msg"); return 0 }
     fun d(tag: String, msg: String): Int { if (on) System.err.println("D/$tag: $msg"); return 0 }
     fun w(tag: String, msg: String): Int { System.err.println("W/$tag: $msg"); return 0 }

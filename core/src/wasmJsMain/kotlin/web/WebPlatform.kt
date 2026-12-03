@@ -1,4 +1,4 @@
-package com.andy.jellywave.core
+package com.andy.sonica.core
 
 import com.russhwolf.settings.Settings
 import com.russhwolf.settings.StorageSettings
@@ -15,18 +15,18 @@ class WebPlatform : Platform {
     private val safari = "Safari" in agent && "Chrome" !in agent && "Chromium" !in agent && "Android" !in agent
 
     override val name = "Web"
-    override val deviceName: String = "Sonicwave Web (" + when {
+    override val deviceName: String = "Sonica Web (" + when {
         "Edg/" in agent -> "Edge"
         "Firefox/" in agent -> "Firefox"
         "Chrome/" in agent -> "Chrome"
         safari -> "Safari"
         else -> "browser"
     } + ")"
-    override val dataDir = "/sonicwave"
-    override val settings: Settings = PrefixedSettings(StorageSettings(), "sonicwave.")
+    override val dataDir = "/sonica"
+    override val settings: Settings = PrefixedSettings(StorageSettings(), "sonica.")
 
     /**
-     * Served from a Jellyfin server's web folder (…/web/sonicwave/): that server, and the sign-in Jellyfin's own web
+     * Served from a Jellyfin server's web folder (…/web/sonica/): that server, and the sign-in Jellyfin's own web
      * page has in this browser if any (to approve a sign-in of our own with, see App.kt).
      */
     override val hostServer: HostServer? = run {

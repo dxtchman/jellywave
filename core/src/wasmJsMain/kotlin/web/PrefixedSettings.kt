@@ -1,9 +1,9 @@
-package com.andy.jellywave.core
+package com.andy.sonica.core
 
 import com.russhwolf.settings.Settings
 
 /**
- * [base] with every key starting with [prefix]. Served from inside Jellyfin, Sonicwave Web shares localStorage
+ * [base] with every key starting with [prefix]. Served from inside Jellyfin, Sonica Web shares localStorage
  * with Jellyfin's own web page, so its keys ("volume", "servers"…) mustn't meet that page's.
  */
 class PrefixedSettings(private val base: Settings, private val prefix: String) : Settings {

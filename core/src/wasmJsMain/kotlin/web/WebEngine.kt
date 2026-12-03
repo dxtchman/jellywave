@@ -1,15 +1,15 @@
-package com.andy.jellywave.core
+package com.andy.sonica.core
 
-import com.andy.jellywave.AutomixCore
-import com.andy.jellywave.EqMath
-import com.andy.jellywave.SoundSettings
+import com.andy.sonica.AutomixCore
+import com.andy.sonica.EqMath
+import com.andy.sonica.SoundSettings
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.pow
 
 /**
- * The web version's player, on the browser's Web Audio (resources/sonicwave-audio.js): two players taking turns,
+ * The web version's player, on the browser's Web Audio (resources/sonica-audio.js): two players taking turns,
  * the next song loaded ahead so changes are gapless, Automix and crossfade blends with the same curves as the PC app
  * (scheduled on the audio clock), the EQ with the PC's bands, shelves and clipping guard, balance and stereo width,
  * volume leveling, speed, the duck under the DJ's voice and the DJ's voice itself. The media session shows what's
@@ -201,7 +201,7 @@ class WebEngine : AudioEngine {
     }
 
     override fun setNext(item: EngineItem?, plan: AutomixCore.Plan?) {
-        // Downloaded whole once the song playing is (sonicwave-audio.js, wholeSongs): seeking in it is then instant.
+        // Downloaded whole once the song playing is (sonica-audio.js, wholeSongs): seeking in it is then instant.
         jsPrefetch(item?.url)
         if (blendFrom >= 0) {
             // Mid-blend the other player is still fading out: the next song is loaded once it's done.

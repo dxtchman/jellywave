@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.dxtchman.Sonica</id>
+  <name>Sonica</name>
+  <summary>Music player for Jellyfin, Emby and Plex</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <description>
+    <p>Plays your music from a Jellyfin, Emby or Plex server: gapless or crossfaded, with synced lyrics, a 10-band equalizer and several servers to switch between.</p>
+  </description>
+  <launchable type="desktop-id">io.github.dxtchman.Sonica.desktop</launchable>
+  <url type="homepage">https://github.com/dxtchman/jellywave</url>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -9,4 +9,4 @@ local.properties
 hs_err_pid*.log
 
 # The iPhone app's copy of the web build (CI makes it)
-iosApp/Jellywave/web/
+iosApp/Sonica/web/

@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.andy.jellywave"
+    namespace = "com.andy.sonica"
     compileSdk = 35
 
     // Song analysis math shared with the PC analyzer (analyzer/).
@@ -16,7 +16,7 @@ android {
     sourceSets.getByName("main").java.srcDir("../shared/dj")
 
     defaultConfig {
-        applicationId = "com.andy.jellywave"
+        applicationId = "com.andy.sonica"
         minSdk = 30
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()

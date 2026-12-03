@@ -1,4 +1,4 @@
-# Sonicwave analyzer
+# Sonica analyzer
 
 Measures every song in a Jellyfin music library on the computer that has the files, so phones don't have to
 stream songs to measure them. It uses the same math as the app (`shared/src`), so DJ beat-matching lines up
@@ -14,13 +14,13 @@ each song's waveform, so streamed songs get the waveform seek bar too.
 gradle :analyzer:analyzerJar
 ```
 
-This makes `analyzer/build/libs/jellywave-analyzer.jar`. Running it needs Java 17 or newer, plus `ffmpeg`
+This makes `analyzer/build/libs/sonica-analyzer.jar`. Running it needs Java 17 or newer, plus `ffmpeg`
 and `ffprobe`.
 
 ## Run
 
 ```
-java -jar jellywave-analyzer.jar --songs songs.tsv --cache cache.tsv --out analysis.json [--waves waves.tsv] [--threads N]
+java -jar sonica-analyzer.jar --songs songs.tsv --cache cache.tsv --out analysis.json [--waves waves.tsv] [--threads N]
 ```
 
 - `songs.tsv`: one song per line, tab-separated: Jellyfin item id, length in ms (0 if unknown), a version
@@ -45,18 +45,18 @@ sign-in with Jellyfin first. With nginx:
 
 ```nginx
 location = /jellywave/analysis.json {
-    auth_request /_jellywave_auth;
+    auth_request /_sonica_auth;
     alias /var/www/jellywave/analysis.json;
     default_type application/json;
     gzip on;
     gzip_types application/json;
 }
 location ~ "^/jellywave/(waves-[0-9a-f]{16}\.bin)$" {
-    auth_request /_jellywave_auth;
+    auth_request /_sonica_auth;
     alias /var/www/jellywave/$1;
     default_type application/octet-stream;
 }
-location = /_jellywave_auth {
+location = /_sonica_auth {
     internal;
     proxy_pass http://127.0.0.1:8096/Users/Me;
     proxy_pass_request_body off;

@@ -1,7 +1,7 @@
-package com.andy.jellywave.core.ui
+package com.andy.sonica.core.ui
 
 import coil3.toBitmap
-import com.andy.jellywave.SongGradient
+import com.andy.sonica.SongGradient
 
 internal actual fun coil3.Image.songColors(): IntArray? {
     val n = 48

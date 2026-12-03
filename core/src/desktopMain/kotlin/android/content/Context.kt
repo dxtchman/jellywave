@@ -9,13 +9,18 @@ import java.io.OutputStream
 /** Desktop stand-in: where the app keeps its files and settings. */
 open class Context(val filesDir: File, val cacheDir: File) {
     open val applicationContext: Context get() = this
-    open val packageName: String get() = "com.andy.jellywave"
+    open val packageName: String get() = "com.andy.sonica"
     val contentResolver = ContentResolver()
     private val prefs = HashMap<String, SharedPreferences>()
 
     @Synchronized
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-        prefs.getOrPut(name) { FilePrefs(File(filesDir, "$name.prefs.json")) }
+        prefs.getOrPut(name) {
+            val f = File(filesDir, "$name.prefs.json")
+            // The settings were jellywave.prefs.json until the app became Sonica: renamed once, so they carry over.
+            if (name == "sonica" && !f.exists()) File(filesDir, "jellywave.prefs.json").takeIf { it.exists() }?.renameTo(f)
+            FilePrefs(f)
+        }
 
     open fun getSystemService(name: String): Any? = when (name) {
         CONNECTIVITY_SERVICE -> android.net.ConnectivityManager()

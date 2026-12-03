@@ -52,56 +52,57 @@ dependencies {
 /** Developer check: decodes a file or URL with the bundled FFmpeg (gradle :desktop:ffmpegCheck -Pinput=...). */
 tasks.register<JavaExec>("ffmpegCheck") {
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.andy.jellywave.desktop.FfmpegCheckKt")
+    mainClass.set("com.andy.sonica.desktop.FfmpegCheckKt")
     args(project.findProperty("input")?.toString() ?: "")
 }
 
 tasks.register<JavaExec>("seekCheck") {
     classpath = sourceSets.main.get().runtimeClasspath
-    mainClass.set("com.andy.jellywave.desktop.SeekCheck")
+    mainClass.set("com.andy.sonica.desktop.SeekCheck")
     args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
 }
 
 tasks.register<JavaExec>("engineCheck") {
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.andy.jellywave.desktop.EngineCheckKt")
+    mainClass.set("com.andy.sonica.desktop.EngineCheckKt")
     args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
 }
 
 tasks.register<JavaExec>("shots") {
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.andy.jellywave.desktop.ShotsKt")
+    mainClass.set("com.andy.sonica.desktop.ShotsKt")
     args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
 }
 
-/** The installers. CI sets JELLYWAVE_BUILD (its run number) so each build has a higher version. */
+/** The installers. CI sets SONICA_BUILD (its run number) so each build has a higher version. */
 compose.desktop {
     application {
-        mainClass = "com.andy.jellywave.desktop.MainKt"
+        mainClass = "com.andy.sonica.desktop.MainKt"
         (project.findProperty("runJavaHome") as String?)?.let { javaHome = it }
         jvmArgs += listOf("-Xmx768m", "-Dfile.encoding=UTF-8")
         (project.findProperty("jvmExtra") as String?)?.split(' ')?.filter { it.isNotBlank() }?.let { jvmArgs += it }
         buildTypes.release.proguard { isEnabled.set(false) }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
-            packageName = "Sonicwave"
-            packageVersion = "1.0." + (System.getenv("JELLYWAVE_BUILD") ?: "0")
+            packageName = "Sonica"
+            packageVersion = "1.0." + (System.getenv("SONICA_BUILD") ?: "0")
             description = "Music player for Jellyfin, Emby and Plex"
-            vendor = "Sonicwave"
-            copyright = "Sonicwave contributors"
+            vendor = "Sonica"
+            copyright = "Sonica contributors"
             modules("java.desktop", "java.prefs", "java.naming", "java.sql", "java.management", "jdk.unsupported", "jdk.crypto.ec", "jdk.zipfs")
             linux {
-                // The package keeps the old name, so installing a new build upgrades the one already there.
-                packageName = "jellywave"
-                iconFile.set(project.file("icons/jellywave.png"))
+                // Named jellywave until the app became Sonica (December 2026): the sonica package installs beside it, and
+                // the old one can be removed (sudo dnf remove jellywave). Builds from here on upgrade sonica in place.
+                packageName = "sonica"
+                iconFile.set(project.file("icons/sonica.png"))
                 debMaintainer = "dxtchman@users.noreply.github.com"
                 menuGroup = "AudioVideo;Audio;Player"
                 appCategory = "sound"
                 rpmLicenseType = "Proprietary"
             }
             windows {
-                iconFile.set(project.file("icons/jellywave.ico"))
-                menuGroup = "Sonicwave"
+                iconFile.set(project.file("icons/sonica.ico"))
+                menuGroup = "Sonica"
                 menu = true
                 shortcut = true
                 perUserInstall = true
@@ -110,19 +111,20 @@ compose.desktop {
                 upgradeUuid = "6c3b6f43-2d0e-4c1a-9a55-6f8a1b8f4e21"
             }
             macOS {
-                // Never change: it's how macOS knows a new build is the same app (and keeps its permissions).
-                bundleID = "com.andy.jellywave"
-                dockName = "Sonicwave"
+                // It's how macOS knows a new build is the same app (and keeps its permissions): changed once, when the app
+                // became Sonica (it was com.andy.jellywave); never again.
+                bundleID = "com.andy.sonica"
+                dockName = "Sonica"
                 // Room tuning listens through the microphone; macOS closes apps that ask without saying why.
                 infoPlist {
                     extraKeysRawXml = """
                         <key>NSMicrophoneUsageDescription</key>
-                        <string>Sonicwave listens to a test sound through the microphone to tune the EQ to your room.</string>
+                        <string>Sonica listens to a test sound through the microphone to tune the EQ to your room.</string>
                         <key>LSApplicationCategoryType</key>
                         <string>public.app-category.music</string>
                     """
                 }
-                project.file("icons/jellywave.icns").takeIf { it.exists() }?.let { iconFile.set(it) }
+                project.file("icons/sonica.icns").takeIf { it.exists() }?.let { iconFile.set(it) }
             }
         }
     }
@@ -130,12 +132,12 @@ compose.desktop {
 
 tasks.register<JavaExec>("featureShots") {
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.andy.jellywave.desktop.FeatureShotsKt")
+    mainClass.set("com.andy.sonica.desktop.FeatureShotsKt")
     args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
 }
 
 tasks.register<JavaExec>("promptCheck") {
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.andy.jellywave.desktop.PromptCheckKt")
+    mainClass.set("com.andy.sonica.desktop.PromptCheckKt")
     args((project.findProperty("checkArgs")?.toString() ?: "").split(' '))
 }

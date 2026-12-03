@@ -53,7 +53,7 @@ def library_artists(db):
 def lookup(name):
     """Fans on Deezer for the artist with this exact name (the biggest one if several share it), else 0."""
     url = "https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": 10})
-    req = urllib.request.Request(url, headers={"User-Agent": "jellywave-popularity/1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "sonica-popularity/1"})
     with urllib.request.urlopen(req, timeout=15) as r:
         d = json.load(r)
     if "error" in d:

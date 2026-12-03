@@ -21,7 +21,7 @@ import org.xmlpull.v1.XmlPullParser
 
 private val files = mapOf(
         "drawable/ic_launcher_foreground.xml" to """<?xml version="1.0" encoding="utf-8"?>
-<!-- Sonicwave: a row of equalizer bars cresting into a wave. -->
+<!-- Sonica: a row of equalizer bars cresting into a wave. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -87,7 +87,7 @@ private val files = mapOf(
 </vector>
 """,
         "drawable/ic_logo_subsonic.xml" to """<?xml version="1.0" encoding="utf-8"?>
-<!-- Sonicwave's own mark for Navidrome and other Subsonic servers: a music note on a server (not any server's logo). -->
+<!-- Sonica's own mark for Navidrome and other Subsonic servers: a music note on a server (not any server's logo). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="#FF2E86DE" android:pathData="M5,2h14a3,3 0,0 1,3,3v14a3,3 0,0 1,-3,3h-14a3,3 0,0 1,-3,-3v-14a3,3 0,0 1,3,-3z" />

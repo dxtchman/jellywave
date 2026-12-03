@@ -1,7 +1,7 @@
-package com.andy.jellywave.core
+package com.andy.sonica.core
 
-import com.andy.jellywave.Source
-import com.andy.jellywave.Track
+import com.andy.sonica.Source
+import com.andy.sonica.Track
 
 /**
  * The saved library read the fast way, for the web version (WebHost.readTracks). The usual way reads each song's line

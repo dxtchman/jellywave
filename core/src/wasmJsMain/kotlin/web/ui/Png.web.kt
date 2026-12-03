@@ -1,4 +1,4 @@
-package com.andy.jellywave.core.ui
+package com.andy.sonica.core.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap

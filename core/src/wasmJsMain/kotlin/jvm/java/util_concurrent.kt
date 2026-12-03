@@ -109,7 +109,7 @@ class BrowserExecutor : ScheduledExecutorService {
     private var shut = false
 
     private fun run(f: () -> Unit) {
-        try { f() } catch (t: Throwable) { jsWarn("Sonicwave task failed: ${t.stackTraceToString()}") }
+        try { f() } catch (t: Throwable) { jsWarn("Sonica task failed: ${t.stackTraceToString()}") }
     }
 
     override fun execute(command: Runnable) {

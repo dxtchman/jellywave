@@ -15,15 +15,15 @@ kotlin {
     // The web version: the same app in a browser (WebAssembly), see web/README.md.
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmJs {
-        moduleName = "sonicwave"
+        moduleName = "sonica"
         browser {
-            commonWebpackConfig { outputFileName = "sonicwave.js" }
+            commonWebpackConfig { outputFileName = "sonica.js" }
         }
         binaries.executable()
     }
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
         it.binaries.framework {
-            baseName = "JellywaveCore"
+            baseName = "SonicaCore"
             isStatic = true
         }
     }
@@ -75,9 +75,9 @@ kotlin {
             // gets stand-ins for the Java it uses (src/wasmJsMain/kotlin/jvm). Left out: the iPhone side's desktop
             // bits (core/), which the browser has its own of, and the PC's XML reader (the browser has its own).
             kotlin.srcDir("src/desktopMain/kotlin").apply {
-                exclude("com/andy/jellywave/core/**")
+                exclude("com/andy/sonica/core/**")
                 exclude("org/xmlpull/**")
-                exclude("com/andy/jellywave/jvmonly/**")
+                exclude("com/andy/sonica/jvmonly/**")
             }
             kotlin.srcDir("../shared/src")
             kotlin.srcDir("../shared/dj")

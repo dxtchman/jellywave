@@ -1,6 +1,6 @@
 # Desktop sources
 
-`kotlin/com/andy/jellywave/` is the Android app's own code (features and screens), so the Windows, macOS and
+`kotlin/com/andy/sonica/` is the Android app's own code (features and screens), so the Windows, macOS and
 Linux apps do exactly what the phone does. Files there are kept as close to `app/src/main/java/...` as possible;
 the differences are where the desktop has no Android (playback runs on `DesktopPlayback` and the desktop audio
 engine instead of Media3, files are picked with the desktop's dialogs).

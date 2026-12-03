@@ -3,5 +3,5 @@
 -ignorewarnings
 # Tag editor library uses reflection.
 -keep class org.jaudiotagger.** { *; }
--keep class com.andy.jellywave.** { *; }
+-keep class com.andy.sonica.** { *; }
 -keep class com.google.android.gms.cast.** { *; }

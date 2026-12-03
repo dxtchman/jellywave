@@ -39,17 +39,19 @@ jobs:
           msg=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' errs.txt)
           echo "::error title=Build errors::$msg"
 
-      # Jellywave.apk is the same file under the app's old name: phones on builds from before the rename
+      # Sonicwave.apk and Jellywave.apk are the same file under the app's old names: phones on builds from before the renames
       # look for that name to update.
       - name: Rename APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Sonicwave.apk
-          cp Sonicwave.apk Jellywave.apk
+          cp app/build/outputs/apk/release/app-release.apk Sonica.apk
+          cp Sonica.apk Sonicwave.apk
+          cp Sonica.apk Jellywave.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: android
           path: |
+            Sonica.apk
             Sonicwave.apk
             Jellywave.apk
 
@@ -59,9 +61,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Sonicwave build ${{ github.run_number }}
-          body: Tap Sonicwave.apk below to download, then open it to install.
+          name: Sonica build ${{ github.run_number }}
+          body: Tap Sonica.apk below to download, then open it to install.
           files: |
+            Sonica.apk
             Sonicwave.apk
             Jellywave.apk
           make_latest: true
@@ -88,7 +91,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
-      JELLYWAVE_BUILD: ${{ github.run_number }}
+      SONICA_BUILD: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -109,13 +112,13 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          set=$(mktemp -d)/jellywave.iconset
+          set=$(mktemp -d)/sonica.iconset
           mkdir -p "$set"
           for s in 16 32 128 256 512; do
-            sips -z $s $s desktop/icons/jellywave.png --out "$set/icon_${s}x${s}.png" >/dev/null
-            sips -z $((s*2)) $((s*2)) desktop/icons/jellywave.png --out "$set/icon_${s}x${s}@2x.png" >/dev/null
+            sips -z $s $s desktop/icons/sonica.png --out "$set/icon_${s}x${s}.png" >/dev/null
+            sips -z $((s*2)) $((s*2)) desktop/icons/sonica.png --out "$set/icon_${s}x${s}@2x.png" >/dev/null
           done
-          iconutil -c icns "$set" -o desktop/icons/jellywave.icns
+          iconutil -c icns "$set" -o desktop/icons/sonica.icns
 
       - name: Build
         shell: bash
@@ -137,13 +140,13 @@ jobs:
         shell: bash
         run: |
           app=desktop/build/compose/binaries/main/app
-          if [ -d "$app/Sonicwave.app" ]; then "$app/Sonicwave.app/Contents/MacOS/Sonicwave" --check; else "$app/Sonicwave/bin/Sonicwave" --check; fi
+          if [ -d "$app/Sonica.app" ]; then "$app/Sonica.app/Contents/MacOS/Sonica" --check; else "$app/Sonica/bin/Sonica" --check; fi
       - name: Check the app starts (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "desktop/build/compose/binaries/main/app/Sonicwave/Sonicwave.exe" -ArgumentList "--check" -Wait -PassThru -NoNewWindow
-          if ($p.ExitCode -ne 0) { throw "Sonicwave --check failed: $($p.ExitCode)" }
+          $p = Start-Process -FilePath "desktop/build/compose/binaries/main/app/Sonica/Sonica.exe" -ArgumentList "--check" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Sonica --check failed: $($p.ExitCode)" }
 
       - name: Collect installers
         shell: bash
@@ -153,9 +156,9 @@ jobs:
           for f in $(find desktop/build/compose/binaries/main -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' \)); do
             ext="${f##*.}"
             case "${{ matrix.name }}" in
-              linux) cp "$f" "out/Sonicwave-$n-linux-x86_64.$ext" ;;
-              windows) cp "$f" "out/Sonicwave-$n-windows-setup.$ext" ;;
-              *) cp "$f" "out/Sonicwave-$n-${{ matrix.name }}.$ext" ;;
+              linux) cp "$f" "out/Sonica-$n-linux-x86_64.$ext" ;;
+              windows) cp "$f" "out/Sonica-$n-windows-setup.$ext" ;;
+              *) cp "$f" "out/Sonica-$n-${{ matrix.name }}.$ext" ;;
             esac
           done
           ls -la out
@@ -167,7 +170,7 @@ jobs:
           wget -q -O appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           desktop/linux/make-appimage.sh "$PWD/appimagetool"
-          mv Sonicwave-x86_64.AppImage "out/Sonicwave-${{ github.run_number }}-linux-x86_64.AppImage"
+          mv Sonica-x86_64.AppImage "out/Sonica-${{ github.run_number }}-linux-x86_64.AppImage"
 
       # The Flatpak is built in its own job (it needs Flatpak's build container). Packed as a tar so file
       # permissions survive the trip.
@@ -176,8 +179,8 @@ jobs:
         shell: bash
         run: |
           src=$(mktemp -d)
-          cp -r desktop/build/compose/binaries/main/app/Sonicwave "$src/app"
-          cp desktop/icons/jellywave.png desktop/linux/io.github.dxtchman.Jellywave.* "$src/"
+          cp -r desktop/build/compose/binaries/main/app/Sonica "$src/app"
+          cp desktop/icons/sonica.png desktop/linux/io.github.dxtchman.Sonica.* "$src/"
           tar czf flatpak-src.tar.gz -C "$src" .
 
       - uses: actions/upload-artifact@v4
@@ -205,8 +208,8 @@ jobs:
         run: mkdir flatpak-src && tar xzf flatpak-src.tar.gz -C flatpak-src
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: Sonicwave-${{ github.run_number }}-linux-x86_64.flatpak
-          manifest-path: flatpak-src/io.github.dxtchman.Jellywave.yml
+          bundle: Sonica-${{ github.run_number }}-linux-x86_64.flatpak
+          manifest-path: flatpak-src/io.github.dxtchman.Sonica.yml
           cache: false
 
   # ---------------- iPhone / iPad ----------------
@@ -231,9 +234,9 @@ jobs:
           set -o pipefail
           gradle :core:iosSimulatorArm64Test :core:linkReleaseFrameworkIosArm64 :core:wasmJsBrowserDistribution --no-daemon --stacktrace 2>&1 | tee build.log
           # The iPhone app shows the web build (the same app as on Android): it goes into the app as its "web" folder.
-          mkdir -p iosApp/Jellywave/web
-          cp -r core/build/dist/wasmJs/productionExecutable/. iosApp/Jellywave/web/
-          rm -f iosApp/Jellywave/web/*.map
+          mkdir -p iosApp/Sonica/web
+          cp -r core/build/dist/wasmJs/productionExecutable/. iosApp/Sonica/web/
+          rm -f iosApp/Sonica/web/*.map
 
       - name: Report build errors
         if: failure()
@@ -250,13 +253,13 @@ jobs:
           brew install xcodegen
           cd iosApp
           xcodegen generate
-          xcodebuild -project Jellywave.xcodeproj -scheme Jellywave -configuration Release -sdk iphoneos \
+          xcodebuild -project Sonica.xcodeproj -scheme Sonica -configuration Release -sdk iphoneos \
             -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee xcode.log | grep -E "error:|warning: .*JellywaveCore|BUILD" || true
-          test -d build/Build/Products/Release-iphoneos/Jellywave.app
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee xcode.log | grep -E "error:|warning: .*SonicaCore|BUILD" || true
+          test -d build/Build/Products/Release-iphoneos/Sonica.app
           mkdir Payload
-          cp -r build/Build/Products/Release-iphoneos/Jellywave.app Payload/
-          zip -qr "../Sonicwave-${{ github.run_number }}-ios-unsigned.ipa" Payload
+          cp -r build/Build/Products/Release-iphoneos/Sonica.app Payload/
+          zip -qr "../Sonica-${{ github.run_number }}-ios-unsigned.ipa" Payload
 
       - name: Report Xcode errors
         if: failure()
@@ -269,7 +272,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ios
-          path: Sonicwave-*-ios-unsigned.ipa
+          path: Sonica-*-ios-unsigned.ipa
 
   # ---------------- Adds the desktop and iPhone files to main's release ----------------
   publish-apps:
@@ -282,13 +285,13 @@ jobs:
           path: dist
           merge-multiple: true
       - name: List files
-        run: rm -f dist/flatpak-src.tar.gz dist/Sonicwave.apk dist/Jellywave.apk; ls -la dist
+        run: rm -f dist/flatpak-src.tar.gz dist/Sonica.apk dist/Sonicwave.apk dist/Jellywave.apk; ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Sonicwave build ${{ github.run_number }}
+          name: Sonica build ${{ github.run_number }}
           body: |
-            **Android:** tap Sonicwave.apk below to download, then open it to install.
+            **Android:** tap Sonica.apk below to download, then open it to install.
 
             **Windows:** the `windows-setup.msi` (or `.exe`). **Mac:** the `.dmg` for your Mac (Apple Silicon = M1 and newer, Intel = older); right-click the app and choose Open the first time, since it isn't signed by Apple.
             **Linux:** `.rpm` (Fedora, openSUSE), `.deb` (Ubuntu, Debian, Mint), `.AppImage` (any distro: make it executable and run it) or `.flatpak` (`flatpak install --user` the file).

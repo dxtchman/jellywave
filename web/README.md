@@ -1,4 +1,4 @@
-# Sonicwave Web
+# Sonica Web
 
 The PC app itself, running in a browser as WebAssembly: its code (`core/src/desktopMain`, `shared/src`,
 `shared/dj`) compiled for the browser too, so the web version looks and works exactly like it: the Android phone
@@ -10,7 +10,7 @@ layout in a narrow window, the PC's sidebar layout in a wide one. The browser-on
   browser's `JSON.parse`, fields converted on demand), OkHttp (requests through `XMLHttpRequest`; `Call.await()`
   doesn't make the page wait), Swing's main thread, and "none available" versions of sound lines, MIDI, folder
   pickers and tag reading. A browser can't sleep: `Thread.sleep` ends that "thread" instead of freezing the page.
-- `resources/sonicwave-audio.js` and `kotlin/web/WebEngine.kt`: the player, on Web Audio. Two players with gapless
+- `resources/sonica-audio.js` and `kotlin/web/WebEngine.kt`: the player, on Web Audio. Two players with gapless
   changes; the PC's EQ (bands, Q, 105 Hz and 7.5 kHz shelves, headphone correction, the shared clipping guard),
   balance, width and mono, a limiter, volume leveling, the duck and the DJ's voice; Automix and crossfade blends
   scheduled on the audio clock with the shared `AutomixCore` curves. The DJ Deck: the browser pulls the shared
@@ -21,7 +21,7 @@ layout in a narrow window, the PC's sidebar layout in a wide one. The browser-on
   until the app has drawn the library (its wave runs on the browser's compositor, so it keeps moving while the app
   reads a big library in). A first visit then shows the app's own loading page, and the songs as they arrive.
 
-On the PC nothing here is used: `WebHost` stays off, and `desktopMain/kotlin/com/andy/jellywave/jvmonly/` holds the
+On the PC nothing here is used: `WebHost` stays off, and `desktopMain/kotlin/com/andy/sonica/jvmonly/` holds the
 PC-only versions of the few things the browser does differently.
 
 The iPhone app (`iosApp/`) shows this same build, bundled inside it, in a full-screen web view.
@@ -39,38 +39,38 @@ server only needs to send `.wasm` files as `application/wasm`. To try it locally
 python3 -m http.server 8099 -d core/build/dist/wasmJs/productionExecutable
 ```
 
-(`.claude/launch.json` has the same as `sonicwave-web`.) It's about 19 MB, or about 6 MB with gzip/brotli. The
+(`.claude/launch.json` has the same as `sonica-web`.) It's about 19 MB, or about 6 MB with gzip/brotli. The
 browser keeps it after the first visit.
 
 ## Jellyfin
 
-Jellyfin answers browsers from any address (`Access-Control-Allow-Origin: *`), so Sonicwave Web can be hosted
+Jellyfin answers browsers from any address (`Access-Control-Allow-Origin: *`), so Sonica Web can be hosted
 anywhere and signed in to with the server address, a password or a Quick Connect code.
 
-### Inside Jellyfin (Music opens Sonicwave)
+### Inside Jellyfin (Music opens Sonica)
 
-`web/jellyfin/` serves Sonicwave Web from Jellyfin itself, at `<your Jellyfin>/web/sonicwave/`. Jellyfin's Music
+`web/jellyfin/` serves Sonica Web from Jellyfin itself, at `<your Jellyfin>/web/sonica/`. Jellyfin's Music
 library then opens it, and movies, shows and everything else stay Jellyfin's:
 
 - `start.sh` runs at each container start, in place of Jellyfin's own start. It copies Jellyfin's web folder (the
   container's is read-only and made fresh from the image each time), adds one script tag (`hook.js`), links
-  Sonicwave in at `sonicwave/`, and starts Jellyfin on that copy. If any of it fails, Jellyfin starts as it is.
-- `hook.js` sends Jellyfin's Music page (`#/music?topParentId=…`) to Sonicwave: Music links and tiles, and the
+  Sonica in at `sonica/`, and starts Jellyfin on that copy. If any of it fails, Jellyfin starts as it is.
+- `hook.js` sends Jellyfin's Music page (`#/music?topParentId=…`) to Sonica: Music links and tiles, and the
   page switches Jellyfin makes with `history.pushState` (which no browser event reports). It also does this in Jellyfin's
   phone apps, which show the server's own web page.
-- Opened there for the first time, Sonicwave signs in as whoever is signed in to Jellyfin's web page in that browser.
+- Opened there for the first time, Sonica signs in as whoever is signed in to Jellyfin's web page in that browser.
   It asks for a Quick Connect code and approves it with that page's sign-in (the `Authorization` header: newer servers
   turn `X-Emby-Token` off), so it gets its own sign-in instead of
-  sharing the page's. Its settings are kept under `sonicwave.` so they never meet Jellyfin's in the same storage.
-- `deploy.sh` copies the build and these files to `~/jellyfin/sonicwave`, which is mounted in the container. After a
+  sharing the page's. Its settings are kept under `sonica.` so they never meet Jellyfin's in the same storage.
+- `deploy.sh` copies the build and these files to `~/jellyfin/sonica`, which is mounted in the container. After a
   new build, run it again: browsers pick the new version up on the next load.
 
 The Quadlet container file (`~/.config/containers/systemd/jellyfin.container`) has three extra lines for it:
 
 ```
-Volume=%h/jellyfin/sonicwave:/sonicwave:ro,Z
+Volume=%h/jellyfin/sonica:/sonica:ro,Z
 Entrypoint=/bin/sh
-Exec=/sonicwave/start.sh
+Exec=/sonica/start.sh
 ```
 
 Taking those out and restarting Jellyfin (`systemctl --user daemon-reload && systemctl --user restart jellyfin`) puts
@@ -94,9 +94,9 @@ The DJ's voice needs the PC's voice service reachable from the browser.
   newer versions handle on-screen keyboards better.
 - It needs WebAssembly with garbage collection: older browsers, TVs from before about 2025 and the older Jellyfin
   Media Player keep Jellyfin's own Music (`hook.js` checks). LG and Samsung's Jellyfin apps are Jellyfin's web page,
-  so newer ones get Sonicwave: the remote's arrows move between buttons (the picked one shows), OK presses it, Back
+  so newer ones get Sonica: the remote's arrows move between buttons (the picked one shows), OK presses it, Back
   goes back. Android TV's and Roku's Jellyfin apps are their own apps, not the web page, so they keep their Music.
-- A device where Sonicwave doesn't start within a minute gets Jellyfin's own Music for three days (`index.html` notes
+- A device where Sonica doesn't start within a minute gets Jellyfin's own Music for three days (`index.html` notes
   it, `hook.js` reads it; a start that works clears it).
 - Heavy work (sorting genres, making mixes) runs on the page's one thread, so the page can pause for about a second
-  after a sync. The browser console shows how long each step takes ("Sonicwave: … took … ms").
+  after a sync. The browser console shows how long each step takes ("Sonica: … took … ms").

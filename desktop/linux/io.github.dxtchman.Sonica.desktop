@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sonica
+GenericName=Music Player
+Comment=Music player for Jellyfin, Emby and Plex
+Exec=sonica
+Icon=io.github.dxtchman.Sonica
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;jellyfin;emby;plex;lyrics;
+StartupWMClass=com-andy-sonica-desktop-MainKt

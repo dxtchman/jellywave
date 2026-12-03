@@ -34,7 +34,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Jellywave"
+rootProject.name = "Sonica"
 include(":app")
 // Measures songs on the computer that has the files (see analyzer/README.md).
 include(":analyzer")

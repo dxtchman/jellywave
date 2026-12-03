@@ -1,4 +1,4 @@
-package com.andy.jellywave.core.ui
+package com.andy.sonica.core.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier

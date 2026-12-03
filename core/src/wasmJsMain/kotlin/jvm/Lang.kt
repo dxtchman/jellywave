@@ -19,7 +19,7 @@ internal fun jsWarn(s: String): Unit = js("console.warn(s)")
 
 /** Runs [f] soon, on the browser's one thread (what starting a thread or posting to the main thread becomes). */
 fun runSoon(f: () -> Unit) {
-    jsLater(0) { runCatching(f).onFailure { jsWarn("Sonicwave: ${it.stackTraceToString()}") } }
+    jsLater(0) { runCatching(f).onFailure { jsWarn("Sonica: ${it.stackTraceToString()}") } }
 }
 
 object JSystem {
