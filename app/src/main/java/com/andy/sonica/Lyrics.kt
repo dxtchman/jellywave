@@ -146,7 +146,7 @@ object Lyrics {
     private fun mainArtist(s: String) = s.split(", ", " & ", " feat. ", " ft. ", " x ", " X ", "; ").first().trim()
 
     private fun httpGet(url: String): String? {
-        val req = Request.Builder().url(url).header("User-Agent", "Sonica (https://github.com/dxtchman/jellywave)").build()
+        val req = Request.Builder().url(url).header("User-Agent", "Sonica (https://github.com/dxtchman/sonica)").build()
         Server.http.newCall(req).execute().use { r ->
             if (r.code == 404) return null
             if (!r.isSuccessful) throw Exception("HTTP ${r.code}")

@@ -41,7 +41,7 @@ object SystemUpdater : Updater.Installer {
     }
 
     override val elsewhere: String?
-        get() = if (Outputs.isLinux && flatpak) "Install the new .flatpak from github.com/dxtchman/jellywave/releases to update." else null
+        get() = if (Outputs.isLinux && flatpak) "Install the new .flatpak from github.com/dxtchman/sonica/releases to update." else null
 
     override fun pick(names: List<String>): String? {
         val arm = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }

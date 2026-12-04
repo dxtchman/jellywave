@@ -16,7 +16,7 @@ import java.io.File
  * new version. How it's installed depends on the system ([Installer], set by the desktop app).
  */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/dxtchman/jellywave/releases/latest"
+    private const val LATEST = "https://api.github.com/repos/dxtchman/sonica/releases/latest"
     private const val EVERY_MS = 6 * 3600_000L
 
     /** What the desktop app does for its system: which file it needs and how to put it in place. */

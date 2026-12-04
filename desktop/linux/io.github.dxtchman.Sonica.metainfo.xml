@@ -9,6 +9,6 @@
     <p>Plays your music from a Jellyfin, Emby or Plex server: gapless or crossfaded, with synced lyrics, a 10-band equalizer and several servers to switch between.</p>
   </description>
   <launchable type="desktop-id">io.github.dxtchman.Sonica.desktop</launchable>
-  <url type="homepage">https://github.com/dxtchman/jellywave</url>
+  <url type="homepage">https://github.com/dxtchman/sonica</url>
   <content_rating type="oars-1.1"/>
 </component>

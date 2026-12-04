@@ -36,7 +36,7 @@ data class ArtistAbout(
 object ArtistInfo {
     private const val KEEP_MS = 30L * 24 * 3600 * 1000
     private const val RETRY_MS = 3L * 24 * 3600 * 1000
-    private const val UA = "Sonica (https://github.com/dxtchman/jellywave)"
+    private const val UA = "Sonica (https://github.com/dxtchman/sonica)"
     private val memory = HashMap<String, ArtistAbout?>()
     private val musicWords = Regex(
         """\b(band|musician|singer|rapper|dj|disc jockey|producer|group|duo|trio|songwriter|composer|vocalist|guitarist|drummer|pianist|record|music|hip hop|rock|pop|electronic)\b""",

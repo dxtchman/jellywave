@@ -11,7 +11,7 @@ object Credits {
     data class Person(val name: String, val role: String)
     data class Result(val groups: List<Pair<String, List<Person>>>, val link: String?, val source: String = "MusicBrainz")
 
-    private const val UA = "Sonica/0.2 (https://github.com/dxtchman/jellywave)"
+    private const val UA = "Sonica/0.2 (https://github.com/dxtchman/sonica)"
     private val cache = HashMap<String, Result?>()
 
     private suspend fun fromPc(app: AppState, t: Track): Result? {
