@@ -6,7 +6,6 @@ import com.andy.sonica.core.AppState
 import com.andy.sonica.core.AudioEngine
 import com.andy.sonica.core.Client
 import com.andy.sonica.core.EngineItem
-import com.andy.sonica.core.EqSettings
 import com.andy.sonica.core.JellyfinClient
 import com.andy.sonica.core.Platform
 import com.andy.sonica.core.ServerAccount
@@ -33,7 +32,7 @@ private class FakeEngine : AudioEngine {
     private var item: EngineItem? = null
     override fun setListener(listener: AudioEngine.Listener) {}
     override fun play(item: EngineItem, startMs: Long, autoPlay: Boolean) { this.item = item; base = startMs; startedAt = System.currentTimeMillis(); playing = autoPlay }
-    override fun setNext(item: EngineItem?) {}
+    override fun setNext(item: EngineItem?, plan: com.andy.sonica.AutomixCore.Plan?) {}
     override fun pause() { base = positionMs(); playing = false }
     override fun resume() { startedAt = System.currentTimeMillis(); playing = true }
     override fun seek(ms: Long) { base = ms; startedAt = System.currentTimeMillis() }
@@ -42,8 +41,7 @@ private class FakeEngine : AudioEngine {
     override fun positionMs() = if (playing) base + System.currentTimeMillis() - startedAt else base
     override fun durationMs() = item?.durationMs ?: 0
     override fun setVolume(volume: Float) {}
-    override fun setEq(eq: EqSettings) {}
-    override fun setCrossfade(seconds: Int) {}
+    override fun setSound(sound: com.andy.sonica.SoundSettings) {}
 }
 
 private class ShotPlatform(override val dataDir: String, override val settings: PreferencesSettings, override val isPhone: Boolean) : Platform {

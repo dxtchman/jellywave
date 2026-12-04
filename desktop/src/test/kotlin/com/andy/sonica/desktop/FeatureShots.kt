@@ -6,7 +6,6 @@ import com.andy.sonica.core.AppState
 import com.andy.sonica.core.AudioEngine
 import com.andy.sonica.core.Client
 import com.andy.sonica.core.EngineItem
-import com.andy.sonica.core.EqSettings
 import com.andy.sonica.core.JellyfinClient
 import com.andy.sonica.core.Platform
 import com.andy.sonica.core.ServerAccount
@@ -36,7 +35,7 @@ private class SilentEngine : AudioEngine {
     private var playing = false
     override fun setListener(listener: AudioEngine.Listener) {}
     override fun play(item: EngineItem, startMs: Long, autoPlay: Boolean) { this.item = item; playing = autoPlay }
-    override fun setNext(item: EngineItem?) {}
+    override fun setNext(item: EngineItem?, plan: com.andy.sonica.AutomixCore.Plan?) {}
     override fun pause() { playing = false }
     override fun resume() { playing = true }
     override fun seek(ms: Long) {}
@@ -45,8 +44,7 @@ private class SilentEngine : AudioEngine {
     override fun positionMs() = 0L
     override fun durationMs() = item?.durationMs ?: 0
     override fun setVolume(volume: Float) {}
-    override fun setEq(eq: EqSettings) {}
-    override fun setCrossfade(seconds: Int) {}
+    override fun setSound(sound: com.andy.sonica.SoundSettings) {}
 }
 
 /** Draws the daylist and "make a playlist" screens to PNGs (args: server user password outDir). */
